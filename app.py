@@ -3086,15 +3086,21 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
         # Đếm số người thiếu
         missing_count = 11 - len(valid_starters)
 
-        # For rating builds, formations must be compared using the final value of
-        # all 23 players after their real booster tier is applied. ``Score`` is a
+        # Compare formations using final boosted ratings. ``Score`` is only a
         # selection aid and can otherwise contain a stale/intermediate value.
         boosted_total = _get_squad_total_boosted_rating(squad)
+        starter_boosted_total = sum(
+            rating
+            for player, rating in _calculate_squad_final_ratings(squad)
+            if player.get('Is_Starter', False) and player.get('Player') != '---'
+        )
         build_score = sum(p.get('Score', 0) for p in valid_starters)
         if sort_mode == 'rating_desc':
-            current_objective = boosted_total
+            # Choose the formation with the strongest legal XI first. The
+            # complete 23-player rating remains the tie-breaker below.
+            current_objective = starter_boosted_total
         elif sort_mode == 'rating_asc':
-            current_objective = -boosted_total
+            current_objective = -starter_boosted_total
         else:
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
