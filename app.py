@@ -2215,18 +2215,18 @@ def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=
     return None
 
 
-def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
-    """Promote random bench players into random starter slots for the second half.
+def _plan_second_half(squad, required_positions, seed=None, swap_count=5):
+    """Plan exactly ``swap_count`` position-valid second-half substitutions.
 
-    Exactly ``swap_count`` bench players enter the starting XI and the starters
-    they replace move to the bench, provided a position-valid matching exists.
-    Returns ``(new_squad, swaps)`` where each swap is
-    ``(bench_player_name, starter_player_name, position)``.
+    Returns ``(starters, bench, promoted_by_slot)`` where
+    ``promoted_by_slot`` maps a starter slot index to the bench player who
+    enters that slot in the second half, or ``None`` when no valid matching
+    exists.
     """
     starters = [player for player in squad if player.get('Is_Starter') and player.get('Player') != '---']
     bench = [player for player in squad if not player.get('Is_Starter') and player.get('Player') != '---']
     if len(starters) != len(required_positions) or len(bench) < swap_count:
-        return squad, []
+        return None
 
     def primary_position(player):
         data = player.get('Data', {}) or {}
@@ -2267,7 +2267,6 @@ def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
             bench_idx for bench_idx in bench_order
             if bench_idx not in used_bench and required_position in bench_eligibility[bench_idx]
         ]
-        # Randomly decide whether to use this slot when enough slots remain.
         slot_choices = [True, False] if remaining_slots > swap_count - len(assignments) else [True]
         rng.shuffle(slot_choices)
         for use_slot in slot_choices:
@@ -2285,9 +2284,52 @@ def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
         return False
 
     if not search(0):
-        return squad, []
-
+        return None
     promoted_by_slot = {slot_idx: bench[bench_idx] for slot_idx, bench_idx in assignments}
+    return starters, bench, promoted_by_slot
+
+
+def _primary_position_of(player):
+    data = player.get('Data', {}) or {}
+    return str(data.get('Position') or player.get('Real_Position') or player.get('Position', '')).strip().upper()
+
+
+def second_half_replacements(squad, required_positions, seed=None, swap_count=5):
+    """Return ``({slot_idx: second_half_player}, swaps)`` for tap-to-flip cards.
+
+    The pitch keeps showing the first-half XI; tapping a card with a planned
+    substitution flips it to the second-half player for that slot. ``swaps``
+    entries are ``(bench_player_name, starter_player_name, position)``.
+    """
+    plan = _plan_second_half(squad, required_positions, seed=seed, swap_count=swap_count)
+    if plan is None:
+        return {}, []
+    starters, _bench, promoted_by_slot = plan
+    replacements = {}
+    swaps = []
+    for slot_idx, promoted in promoted_by_slot.items():
+        promoted_copy = dict(promoted)
+        promoted_copy['Is_Starter'] = True
+        promoted_copy['Position'] = required_positions[slot_idx]
+        promoted_copy['Real_Position'] = _primary_position_of(promoted)
+        promoted_copy['Second_Half_Status'] = 'IN'
+        replacements[slot_idx] = promoted_copy
+        swaps.append((promoted.get('Player'), starters[slot_idx].get('Player'), required_positions[slot_idx]))
+    return replacements, swaps
+
+
+def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
+    """Promote random bench players into random starter slots for the second half.
+
+    Exactly ``swap_count`` bench players enter the starting XI and the starters
+    they replace move to the bench, provided a position-valid matching exists.
+    Returns ``(new_squad, swaps)`` where each swap is
+    ``(bench_player_name, starter_player_name, position)``.
+    """
+    plan = _plan_second_half(squad, required_positions, seed=seed, swap_count=swap_count)
+    if plan is None:
+        return squad, []
+    starters, bench, promoted_by_slot = plan
     promoted_names = {player.get('Player') for player in promoted_by_slot.values()}
     new_starters = []
     demoted = []
@@ -2300,13 +2342,13 @@ def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
         promoted_copy = dict(promoted)
         promoted_copy['Is_Starter'] = True
         promoted_copy['Position'] = required_positions[slot_idx]
-        promoted_copy['Real_Position'] = primary_position(promoted)
+        promoted_copy['Real_Position'] = _primary_position_of(promoted)
         promoted_copy['Second_Half_Status'] = 'IN'
         new_starters.append(promoted_copy)
 
         demoted_copy = dict(starter)
         demoted_copy['Is_Starter'] = False
-        demoted_copy['Position'] = primary_position(starter)
+        demoted_copy['Position'] = _primary_position_of(starter)
         demoted_copy.pop('Real_Position', None)
         demoted_copy['Second_Half_Status'] = 'OUT'
         demoted.append(demoted_copy)
@@ -2970,7 +3012,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
 
 
 
-def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
+def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', second_half_by_slot=None):
     """
     Vẽ sơ đồ sân bóng: SỬ DỤNG TỌA ĐỘ CỐ ĐỊNH.
     FIX: Fallback an toàn về 4-4-2 nếu không tìm thấy tọa độ, tránh vỡ hình.
@@ -3007,6 +3049,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     # --- 2. TÁCH ĐÁ CHÍNH & DỰ BỊ ---
     starters = squad_list[:11]
     raw_subs = squad_list[11:]
+    # Players planned to enter in the second half hide behind the starter
+    # cards (tap to flip), so the bench only shows the unused substitutes:
+    # 12 - 5 = 7 in Randomize Squad.
+    second_half_by_slot = second_half_by_slot or {}
+    second_half_names = {player.get('Player') for player in second_half_by_slot.values()}
+    if second_half_names:
+        raw_subs = [player for player in raw_subs if player.get('Player') not in second_half_names]
 
     # --- 3. SORT DỰ BỊ ---
     def get_sort_value(p, key):
@@ -3025,7 +3074,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     else: subs = sorted(raw_subs, key=lambda x: x.get('Rating', 0), reverse=True)
 
     # --- 4. HTML GENERATOR ---
-    def create_card_html(p, top=None, left=None, is_sub=False):
+    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None):
         full_name = p['Player'].strip()
         name_parts = full_name.split()
         display_name = name_parts[-1].upper() if len(name_parts) > 1 else full_name.upper()
@@ -3049,7 +3098,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
 
         substitution_badge = ""
         second_half_status = p.get('Second_Half_Status')
-        if second_half_status == 'IN':
+        if flip_player is not None:
+            substitution_badge = (
+                '<div style="position:absolute; top:22px; right:2px; background:rgba(22,163,74,0.92); '
+                'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H2 \u21c4</div>'
+            )
+        elif second_half_status == 'IN':
             substitution_badge = (
                 '<div style="position:absolute; top:22px; right:2px; background:#16a34a; '
                 'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
@@ -3123,8 +3178,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
 
         if p['Player'] == "---": return f'<div class="empty-slot {card_class}" style="{position_css}"></div>'
 
-        return f"""
-        <div class="p-card {card_class}" style="{position_css}; --accent: {accent}; --shadow: {shadow};">
+        face_html = f"""
             {booster_badge}
             {substitution_badge}
             {badge_html}
@@ -3132,6 +3186,22 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
             <div class="p-header"><span class="p-pos">{pos}</span><span class="p-rating" style="color: {accent}">{rating}</span></div>
             <div class="p-img-box"><img src="{img}" loading="lazy" onerror="this.src='https://pesdb.net/assets/img/card/f0.png'"></div>
             <div class="p-name">{display_name}</div>
+        """
+        if flip_player is not None:
+            back_html = create_card_html(flip_player, top=top, left=left, is_sub=is_sub)
+            # The back face is a plain card; strip its outer positioning wrapper
+            # by rendering it inside the flip container instead.
+            return f"""
+        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onclick="this.classList.toggle('flipped')" title="Chạm để xem cầu thủ hiệp 2">
+            <div class="flip-inner">
+                <div class="flip-face flip-front">{face_html}</div>
+                <div class="flip-face flip-back">{back_html}</div>
+            </div>
+        </div>
+        """
+        return f"""
+        <div class="p-card {card_class}" style="{position_css}; --accent: {accent}; --shadow: {shadow};">
+            {face_html}
         </div>
         """
 
@@ -3158,7 +3228,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     for i, p in enumerate(starters):
         if i < 11:
             t, l = coords[i]
-            html_starters += create_card_html(p, t, l)
+            html_starters += create_card_html(p, t, l, flip_player=second_half_by_slot.get(i))
 
     # =========================================================================
 
@@ -3186,6 +3256,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
         .card-pitch { position: absolute; }
         .card-sub { position: relative; margin-bottom: 5px; width: 80px; height: 110px; }
         .card-sub:hover { transform: scale(1.05) !important; }
+        .flip-card { perspective: 600px; }
+        .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.45s cubic-bezier(0.4, 0.2, 0.2, 1); transform-style: preserve-3d; }
+        .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
+        .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        .flip-back { transform: rotateY(180deg); }
+        .flip-back .p-card { position: absolute !important; top: 0 !important; left: 0 !important; width: 100%; height: 100%; transform: none !important; }
+        .flip-back .p-card:hover { transform: none !important; }
         .p-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(30,41,59,0.9) 0%, rgba(15,23,42,1) 100%); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); border-bottom: 3px solid var(--accent); border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
         .p-header { position: absolute; top: 3px; left: 3px; right: 3px; display: flex; justify-content: space-between; align-items: center; z-index: 3; }
         .p-pos { font-family: 'Exo 2'; font-size: 9px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.6); padding: 1px 4px; border-radius: 3px; }
@@ -5561,29 +5638,23 @@ def main():
                 # ... (Phần code tính toán logic metric_to_show ở trên giữ nguyên) ...
 
                 display_squad = best_squad
+                second_half_by_slot = {}
                 if build_mode == "🎲 Randomize Squad":
-                    _, toggle_col, _ = st.columns([1, 2, 1])
-                    with toggle_col:
-                        half_view = st.radio(
-                            "Xem đội hình:",
-                            ["Hiệp 1", "Hiệp 2"],
-                            horizontal=True,
-                            label_visibility="collapsed",
-                            key="random_squad_half_view",
-                        )
-                    if half_view == "Hiệp 2":
-                        display_squad, second_half_swaps = apply_second_half_swaps(
-                            best_squad,
-                            ALL_FORMATIONS.get(found_name, []),
-                            seed=st.session_state.random_squad_seed + 1,
-                            swap_count=5,
-                        )
-                        st.session_state['random_squad_second_half_swaps'] = second_half_swaps
-                        if len(second_half_swaps) != 5:
-                            st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
+                    second_half_by_slot, second_half_swaps = second_half_replacements(
+                        best_squad,
+                        ALL_FORMATIONS.get(found_name, []),
+                        seed=st.session_state.random_squad_seed + 1,
+                        swap_count=5,
+                    )
+                    st.session_state['random_squad_second_half_swaps'] = second_half_swaps
+                    st.session_state['random_squad_second_half_by_slot'] = second_half_by_slot
+                    if len(second_half_swaps) != 5:
+                        st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
+                    else:
+                        st.caption("👆 Chạm 1 lần vào card có badge **H2 ⇄** để xem cầu thủ hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
                     st.session_state['last_built_squad'] = display_squad
 
-                render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode)
+                render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode, second_half_by_slot=second_half_by_slot)
                
 
         # Manual squad tab removed.
