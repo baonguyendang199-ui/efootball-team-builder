@@ -2255,12 +2255,14 @@ def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
         promoted_copy['Is_Starter'] = True
         promoted_copy['Position'] = required_positions[slot_idx]
         promoted_copy['Real_Position'] = primary_position(promoted)
+        promoted_copy['Second_Half_Status'] = 'IN'
         new_starters.append(promoted_copy)
 
         demoted_copy = dict(starter)
         demoted_copy['Is_Starter'] = False
         demoted_copy['Position'] = primary_position(starter)
         demoted_copy.pop('Real_Position', None)
+        demoted_copy['Second_Half_Status'] = 'OUT'
         demoted.append(demoted_copy)
         swaps.append((promoted.get('Player'), starter.get('Player'), required_positions[slot_idx]))
 
@@ -2878,6 +2880,21 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
                 'color:white; font-size:7px; font-weight:bold; padding:1px 4px; '
                 'border-radius:3px; z-index:21;">&#9889;</div>'
             )
+
+        substitution_badge = ""
+        second_half_status = p.get('Second_Half_Status')
+        if second_half_status == 'IN':
+            substitution_badge = (
+                '<div style="position:absolute; top:22px; right:2px; background:#16a34a; '
+                'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">↑ H2</div>'
+            )
+        elif second_half_status == 'OUT':
+            substitution_badge = (
+                '<div style="position:absolute; top:22px; right:2px; background:#dc2626; '
+                'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">↓ H2</div>'
+            )
         
         # Logic Stat Tag
         val_display = ""
@@ -2943,6 +2960,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
         return f"""
         <div class="p-card {card_class}" style="{position_css}; --accent: {accent}; --shadow: {shadow};">
             {booster_badge}
+            {substitution_badge}
             {badge_html}
             <div class="p-bg"></div>
             <div class="p-header"><span class="p-pos">{pos}</span><span class="p-rating" style="color: {accent}">{rating}</span></div>
@@ -5033,10 +5051,13 @@ def main():
                             other_formations = [name for name in formation_choices if name != current_formation]
                             st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                        second_half_enabled = st.checkbox(
-                            "Hiệp 2: random 5 dự bị vào sân, 5 đá chính xuống bench",
-                            key="random_squad_second_half",
+                        half_view = st.radio(
+                            "Xem đội hình:",
+                            ["Hiệp 1", "Hiệp 2"],
+                            horizontal=True,
+                            key="random_squad_half_view",
                         )
+                        second_half_enabled = half_view == "Hiệp 2"
                     elif build_mode == "By Stats":
                         # Giao diện chọn loại Squad
                         stat_category = st.radio(
@@ -5131,13 +5152,6 @@ def main():
 
                 if found_name:
                     st.success(f"✅ {'Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)'}: **{found_name}**")
-                    second_half_swaps = st.session_state.get('random_squad_second_half_swaps', [])
-                    if second_half_swaps:
-                        swap_text = " · ".join(
-                            f"{bench_name} vào {position}, {starter_name} xuống bench"
-                            for bench_name, starter_name, position in second_half_swaps
-                        )
-                        st.info(f"🔄 **Hiệp 2:** {swap_text}")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
                     missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
