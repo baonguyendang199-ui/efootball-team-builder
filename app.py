@@ -529,10 +529,8 @@ def show_player_modal(row):
 
     # --- 2. XỬ LÝ SKILLS ---
     base_skills = [s.strip() for s in str(row.get('Skills','')).split(',') if s.strip()]
-    added_skills = [s.strip() for s in str(row.get('Added Skills','')).split(',') if s.strip()]
     skills_html = ""
     for s in base_skills: skills_html += f'<span class="pf-skill">{s}</span>'
-    for s in added_skills: skills_html += f'<span class="pf-skill added" title="Added Skill">+{s}</span>'
     if not skills_html: skills_html = '<span style="color:#64748b; font-style:italic;">No skills yet</span>'
 
     # --- 3. REASONS BLOCK ---
@@ -567,7 +565,6 @@ def show_player_modal(row):
 .skill-container {{ display: flex; flex-wrap: wrap; gap: 6px; }}
 .pf-skill {{ font-size: 0.8rem; padding: 4px 10px; border-radius: 20px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #e2e8f0; transition: all 0.2s; }}
 .pf-skill:hover {{ background: {accent_color}33; border-color: {accent_color}; color: white; }}
-.pf-skill.added {{ border-left: 3px solid #4ade80; background: rgba(74, 222, 128, 0.1); }}
 </style>
 <div class="profile-container">
 <div class="pf-hero">
@@ -730,13 +727,14 @@ def load_data_from_gsheet():
         sheet = client.open_by_key(st.secrets["spreadsheet_id"]).sheet1
         data = sheet.get_all_records()
         df = pd.DataFrame(data)
-        legacy_body_columns = [
+        legacy_columns = [
+            "Added Skills",
             "BMI", "Arm Length", "Shoulder Width", "Neck Length", "Chest Measurement",
             "Neck Size", "Shoulder Height", "Leg Length", "Thigh Size", "Waist Size",
             "Arm Size", "Calf Size", "Leg Coverage Radius", "Arm Coverage Radius",
             "Jumping Height", "Torso Collision", "Leg Length Based Height",
         ]
-        df = df.drop(columns=legacy_body_columns, errors='ignore')
+        df = df.drop(columns=legacy_columns, errors='ignore')
         
         # Ensure required columns (THÊM Secondary Positions VÀO ĐÂY)
         required_cols = [
@@ -744,7 +742,7 @@ def load_data_from_gsheet():
             "Nation", "Club", "League",
             "Region", "Height", "Weight", "Age", "Foot",
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
-            "Player URL", "Player ID", "Skills", "Added Skills", "Secondary Positions",
+            "Player URL", "Player ID", "Skills", "Secondary Positions",
             "Is Bench", "National Booster", "Booster Type", "Booster Rating 1-7", "Booster Rating 8-10", "Booster Rating 11-23",
         ]
         for col in required_cols:
@@ -766,7 +764,7 @@ def load_data_from_gsheet():
             "Nation", "Club", "League",
             "Region", "Height", "Weight", "Age", "Foot",
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
-            "Player URL", "Player ID", "Skills", "Added Skills", "Secondary Positions", "Is Bench", "Booster Type",
+            "Player URL", "Player ID", "Skills", "Secondary Positions", "Is Bench", "Booster Type",
         ]:
             if col in df.columns:
                 df[col] = df[col].fillna('').astype(str).replace(['nan', 'None', 'NaN', '<NA>'], '').str.strip()
@@ -990,97 +988,48 @@ def normalize_player_type(value: str) -> str:
     
     return 'NON-EPIC'
 
-def get_all_skills(base_skills: str, added_skills: str) -> list:
-    """Kết hợp skills gốc và skills đã thêm thành một list"""
-    all_skills = []
-    
-    if base_skills and base_skills.strip():
-        all_skills.extend([s.strip() for s in base_skills.split(',') if s.strip()])
-    
-    if added_skills and added_skills.strip():
-        all_skills.extend([s.strip() for s in added_skills.split(',') if s.strip()])
-    
-    return all_skills
-
 def is_bench_player(value) -> bool:
     """Trả về True nếu player đang ở chế độ cầu thủ dự bị."""
     if isinstance(value, bool):
         return value
     if value is None:
         return False
-    text = str(value).strip().lower()
-    return text in {'1', 'true', 'yes', 'y', 'bench', 'substitute', 'reserve'}
+    return str(value).strip().lower() in {'1', 'true', 'yes', 'y', 'bench', 'substitute', 'reserve'}
 
 
-def get_recommended_skills(position: str, base_skills: str, added_skills: str, max_total_skills: int = 15, is_bench: bool = False) -> list:
-    """Trả về danh sách skills được đề xuất cho một vị trí.
-    Nếu là bench player, skill thứ 5 luôn cố định là Super Sub và không dựa vào bảng priority.
+def get_recommended_skills(position: str, base_skills: str, count: int = 5, is_bench: bool = False) -> list:
+    """Trả về đúng `count` skill nên thêm, chỉ dựa trên skill gốc và vị trí.
+
+    Cầu thủ Bench luôn có Super Sub ở vị trí cuối nếu skill gốc chưa có.
     """
-    if position not in POSITION_SKILLS_PRIORITY:
+    if position not in POSITION_SKILLS_PRIORITY or count <= 0:
         return []
 
-    all_current_skills = get_all_skills(base_skills, added_skills)
-    current_skills_normalized = [normalize_skill_name(s) for s in all_current_skills]
+    base = [x.strip() for x in str(base_skills or '').split(',') if x.strip()]
+    base_normalized = {normalize_skill_name(x) for x in base}
+    missing = [
+        skill for skill in POSITION_SKILLS_PRIORITY[position]
+        if normalize_skill_name(skill) not in base_normalized
+    ]
 
-    if is_bench:
-        priority_skills = [
-            s for s in POSITION_SKILLS_PRIORITY[position]
-            if normalize_skill_name(s) != normalize_skill_name('Super Sub')
+    if is_bench and normalize_skill_name('Super Sub') not in base_normalized:
+        missing_without_super = [
+            skill for skill in missing
+            if normalize_skill_name(skill) != normalize_skill_name('Super Sub')
         ]
-        missing_priority = [
-            s for s in priority_skills
-            if normalize_skill_name(s) not in current_skills_normalized
-        ]
+        return (missing_without_super[:max(0, count - 1)] + ['Super Sub'])[:count]
 
-        fixed_super_sub = []
-        if normalize_skill_name('Super Sub') not in current_skills_normalized:
-            fixed_super_sub = ['Super Sub']
-
-        required_slots = max_total_skills - len(fixed_super_sub)
-        missing_priority = missing_priority[:required_slots]
-
-        return (missing_priority + fixed_super_sub)[:max_total_skills]
-
-    current_count = len(all_current_skills)
-    remaining_slots = max_total_skills - current_count
-
-    if remaining_slots <= 0:
-        return []
-
-    priority_skills = POSITION_SKILLS_PRIORITY[position]
-    missing_skills = [s for s in priority_skills
-                     if normalize_skill_name(s) not in current_skills_normalized]
-
-    return missing_skills[:remaining_slots]
+    return missing[:count]
 
 
-def get_bench_target_skills(position: str, base_skills: str, added_skills: str, remaining_slots: int) -> list:
-    """Tạo target cho bench: luôn ép Super Sub vào slot cuối nếu chưa có."""
-    if remaining_slots <= 0:
-        return []
-
-    all_missing = get_recommended_skills(position, base_skills, added_skills, 15, is_bench=True)
-    if not all_missing:
-        return []
-
-    existing = [normalize_skill_name(s) for s in get_all_skills(base_skills, added_skills)]
-    if normalize_skill_name('Super Sub') not in existing:
-        non_super = [s for s in all_missing if normalize_skill_name(s) != normalize_skill_name('Super Sub')]
-        return (non_super[:max(0, remaining_slots - 1)] + ['Super Sub'])[:remaining_slots]
-
-    return all_missing[:remaining_slots]
-
-
-def get_skill_targets_for_player(row, default_max=5):
-    """Trả về danh sách skills cần ưu tiên cho player, tùy theo bench mode."""
-    p_pos = str(row.get('Position', '')).strip()
-    p_skills = str(row.get('Skills', ''))
-    p_added = str(row.get('Added Skills', ''))
-    bench_mode = is_bench_player(row.get('Is Bench', False))
-    if bench_mode:
-        return get_recommended_skills(p_pos, p_skills, p_added, default_max, is_bench=True)
-    return get_recommended_skills(p_pos, p_skills, p_added, default_max)
-
+def get_skill_targets_for_player(row, count=5):
+    """Trả về 5 skill nên thêm cho player, tùy theo bench mode."""
+    return get_recommended_skills(
+        str(row.get('Position', '')).strip(),
+        str(row.get('Skills', '')),
+        count=count,
+        is_bench=is_bench_player(row.get('Is Bench', False)),
+    )
 
 def get_player_rank(df, row, group_by, max_size=23):
     """Trả về rank của 1 cầu thủ trong group (Club/Nation/League) theo Top 23."""
@@ -4674,22 +4623,15 @@ def main():
     elif current_tab == 'skills':
         st.header("🎮 Skill gợi ý cho cầu thủ")
         
-        # --- CONFIG ---
-        MAX_SKILLS = 10  # Efootball giới hạn 10 skills (5 gốc + 5 thêm)
-        MAX_ADDED_SLOTS = 5
         ITEMS_PER_PAGE = 24
 
-        # --- HELPER: Dialog xem skill cần thêm ---
-        @st.dialog("🎯 Skill cần thêm")
-        def show_skill_targets_modal(idx, row):
-            """Hiển thị các skill còn cần thêm cho một cầu thủ, không dùng kho."""
-            p_name = row['Player']
+        # --- HELPER: Dialog xem 5 skill cần thêm ---
+        @st.dialog("🎯 5 skill cần thêm")
+        def show_skill_targets_modal(row):
+            """Hiển thị đúng 5 skill nên thêm cho một cầu thủ."""
             p_pos = str(row['Position']).strip()
-            is_potw = "POTW" in str(row.get('Player Type', '')).upper()
             base_skills = [x.strip() for x in str(row.get('Skills', '')).split(',') if x.strip()]
-            added_skills = [x.strip() for x in str(row.get('Added Skills', '')).split(',') if x.strip()]
-            used_slots = len(added_skills)
-            remaining_slots = MAX_ADDED_SLOTS - used_slots
+            target_skills = get_skill_targets_for_player(row, count=5)
 
             c1, c2 = st.columns([1, 3])
             with c1:
@@ -4697,59 +4639,21 @@ def main():
                 img_url = f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else "https://pesdb.net/assets/img/card/f0.png"
                 st.image(img_url, width=80)
             with c2:
-                st.subheader(p_name)
+                st.subheader(row['Player'])
                 st.caption(f"{p_pos} | {row['Rating']} | {row['Club']}")
-                st.progress(min(used_slots, MAX_ADDED_SLOTS) / MAX_ADDED_SLOTS, text=f"Added Skills: {used_slots}/{MAX_ADDED_SLOTS}")
+                if is_bench_player(row.get('Is Bench', False)):
+                    st.caption("🪑 Bench")
 
             st.markdown("**Skill gốc:**")
             st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
-            st.markdown("**Skill đã thêm:**")
-            st.write(", ".join(added_skills) if added_skills else "Chưa thêm skill nào")
             st.divider()
-
-            if remaining_slots <= 0:
-                st.success("✅ Cầu thủ này đã đủ 5 Added Skills.")
-                return
-
-            bench_mode = is_bench_player(row.get('Is Bench', False))
-            if bench_mode:
-                target_skills = get_bench_target_skills(
-                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), remaining_slots
-                )
-            else:
-                target_skills = get_recommended_skills(
-                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), 15, is_bench=False
-                )[:remaining_slots]
-
-            if not target_skills:
-                st.success("✅ Không còn skill ưu tiên nào cần thêm.")
-                return
-
-            st.markdown(f"#### 🎯 {len(target_skills)} skill cần thêm")
+            st.markdown("#### 🎯 5 skill cần thêm")
             for number, skill in enumerate(target_skills, start=1):
                 st.markdown(f"**{number}. {skill}**")
 
-            if is_potw:
-                st.info("🔒 Thẻ POTW không thêm skill được; danh sách trên chỉ để tham khảo.")
-                return
-
-            selected = st.multiselect(
-                "Đánh dấu skill đã thêm trong game:",
-                options=target_skills,
-                default=[],
-                max_selections=remaining_slots,
-            )
-            if st.button("💾 Lưu skill đã thêm", type="primary", use_container_width=True, disabled=len(selected) == 0):
-                df.at[idx, 'Added Skills'] = ", ".join(added_skills + selected)
-                if save_data_to_gsheet(df):
-                    st.toast("Đã lưu!", icon="🎉")
-                    st.cache_data.clear()
-                    time.sleep(0.5)
-                    st.rerun()
-
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
         with st.container(border=True):
-            f1, f2, f3 = st.columns([3, 1, 1.2])
+            f1, f2 = st.columns([3, 1])
             with f1:
                 search_txt = st.text_input(
                     "🔍 Search toàn diện", 
@@ -4758,15 +4662,6 @@ def main():
                 )
             with f2:
                 ft_pos = st.multiselect("Position", sorted(df['Position'].unique().tolist()), placeholder="Position", label_visibility="collapsed")
-            with f3:
-                # CẬP NHẬT OPTIONS ĐÚNG YÊU CẦU
-                status_opts = ["Chưa đủ skill", "Đủ skill", "All"]
-                ft_status = st.selectbox(
-                    "Status", 
-                    status_opts, 
-                    index=0, # Mặc định hiển thị những người train được ngay
-                    label_visibility="collapsed"
-                )
             
             with st.expander("🌪️ Advanced filters (Card Type / Rating)"):
                 ef1, ef2 = st.columns(2)
@@ -4786,8 +4681,7 @@ def main():
                 filtered_df['Player'].astype(str) + " " + 
                 filtered_df['Club'].astype(str) + " " + 
                 filtered_df['Nation'].astype(str) + " " + 
-                filtered_df['Skills'].astype(str) + " " +
-                filtered_df['Added Skills'].astype(str)
+                filtered_df['Skills'].astype(str)
             ).str.lower()
             filtered_df = filtered_df[filtered_df['Search_Data'].str.contains(query)]
 
@@ -4798,34 +4692,7 @@ def main():
             
         filtered_df = filtered_df[(filtered_df['Rating'] >= rt_range[0]) & (filtered_df['Rating'] <= rt_range[1])]
 
-        # --- B. PHÂN LOẠI THEO SỐ SKILL CÒN THIẾU ---
-        def classify_status_smart(row):
-            is_potw = "POTW" in str(row['Player Type']).upper()
-            added = [x for x in str(row.get('Added Skills', '')).split(',') if x.strip()]
-            remaining_slots = MAX_ADDED_SLOTS - len(added)
-            if is_potw or remaining_slots <= 0:
-                return "Đủ skill"
-
-            p_pos = str(row['Position']).strip()
-            bench_mode = is_bench_player(row.get('Is Bench', False))
-            if bench_mode:
-                strict_targets = get_bench_target_skills(
-                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), remaining_slots
-                )
-            else:
-                strict_targets = get_recommended_skills(
-                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), 15, is_bench=False
-                )[:remaining_slots]
-            return "Chưa đủ skill" if strict_targets else "Đủ skill"
-
-        # Áp dụng logic
-        filtered_df['Train_Status'] = filtered_df.apply(classify_status_smart, axis=1)
-
-        # Lọc theo Status người dùng chọn
-        if ft_status != "All":
-            filtered_df = filtered_df[filtered_df['Train_Status'] == ft_status]
-
-        # --- C. LOGIC SẮP XẾP (BARCELONA FIRST) ---
+        # --- B. LOGIC SẮP XẾP (BARCELONA FIRST) ---
         filtered_df['Is_Barca'] = filtered_df['Club'].apply(lambda x: 1 if str(x).strip() == "FC Barcelona" else 0)
         filtered_df = filtered_df.sort_values(
             ['Is_Barca', 'Rating', 'Epic_Priority'], 
@@ -4853,15 +4720,6 @@ def main():
         if display_df.empty:
             st.info("🔍 No matching players found.")
         else:
-            # CSS Visual
-            st.markdown("""
-            <style>
-            .skill-slot-dot { height: 8px; width: 8px; border-radius: 50%; display: inline-block; margin-right: 2px; }
-            .slot-filled { background-color: #4ade80; box-shadow: 0 0 5px #4ade80; }
-            .slot-empty { background-color: #334155; border: 1px solid #475569; }
-            </style>
-            """, unsafe_allow_html=True)
-
             # === SỬA ĐỔI TẠI ĐÂY: Render theo từng Row để đúng thứ tự trên Mobile ===
             # Thay vì tạo cols = st.columns(4) bên ngoài, ta lặp từng nhóm 4 cầu thủ
             
@@ -4876,42 +4734,10 @@ def main():
                     with cols[j]: # Điền vào cột tương ứng (0, 1, 2, 3)
                         # A. LẤY DỮ LIỆU CƠ BẢN
                         p_pos = str(row['Position']).strip()
-                        p_skills = str(row.get('Skills', ''))
-                        p_added = str(row.get('Added Skills', ''))
-                        added_list = [x for x in p_added.split(',') if x.strip()]
-                        n_added = len(added_list)
-                        remaining_slots = MAX_ADDED_SLOTS - n_added
                         is_potw = "POTW" in str(row['Player Type']).upper()
-                        
-                        # B. LOGIC "DÀNH SLOT TUYỆT ĐỐI"
-                        bench_mode = is_bench_player(row.get('Is Bench', False))
-                        if bench_mode:
-                            strict_targets = get_bench_target_skills(p_pos, p_skills, p_added, remaining_slots)
-                        else:
-                            all_missing_ordered = get_recommended_skills(p_pos, p_skills, p_added, 15, is_bench=False)
-                            strict_targets = all_missing_ordered[:remaining_slots]
-
-                        # C. QUYẾT ĐỊNH TRẠNG THÁI NÚT
-                        btn_disabled = False
-                        btn_type = "primary" if strict_targets and not is_potw else "secondary"
-                        if is_potw:
-                            btn_label = "👀 Xem skill gợi ý"
-                        elif strict_targets:
-                            btn_label = f"🎯 Xem {len(strict_targets)} skill cần thêm"
-                        elif n_added >= MAX_ADDED_SLOTS:
-                            btn_label = "✅ Đủ 5 skill"
-                        else:
-                            btn_label = "✅ Đủ skill gợi ý"
+                        btn_label = "🎯 Xem 5 skill cần thêm"
 
                         # D. RENDER CARD
-                        slots_html = ""
-                        if is_potw:
-                            slots_html = "<span style='color:#d946ef; font-size:0.8em'>🔒 POTW Locked</span>"
-                        else:
-                            for s in range(MAX_ADDED_SLOTS):
-                                cls = "slot-filled" if s < n_added else "slot-empty"
-                                slots_html += f"<span class='skill-slot-dot {cls}'></span>"
-
                         # Highlight Viền cho BARCA
                         is_barca = str(row.get('Club', '')).strip() == "FC Barcelona"
                         # border_style không dùng trong container st.container(border=True) mặc định được, 
@@ -4936,7 +4762,6 @@ def main():
                                 if bench_badge:
                                     st.caption(bench_badge)
                                 st.caption(f"{p_pos} • {row['Rating']}")
-                                st.markdown(f"<div>{slots_html}</div>", unsafe_allow_html=True)
 
                             toggle_bench = st.button(
                                 "🪑 Bench" if not is_bench_player(row.get('Is Bench', False)) else "♻️ Unbench",
@@ -4948,21 +4773,13 @@ def main():
                                 next_bench = not current_bench
                                 df.at[idx, 'Is Bench'] = next_bench
 
-                                if next_bench:
-                                    added_list = [x.strip() for x in str(df.at[idx, 'Added Skills']).split(',') if x.strip()]
-                                    normalized_added = [normalize_skill_name(s) for s in added_list]
-                                    if normalize_skill_name('Super Sub') not in normalized_added and len(added_list) >= MAX_ADDED_SLOTS:
-                                        df.at[idx, 'Added Skills'] = ', '.join(added_list[:-1])
-                                    elif normalize_skill_name('Super Sub') in normalized_added:
-                                        df.at[idx, 'Added Skills'] = ', '.join(added_list)
-
                                 if save_data_to_gsheet(df):
                                     st.cache_data.clear()
                                     time.sleep(0.5)
                                     st.rerun()
 
-                            if st.button(btn_label, key=f"tr_{idx}", disabled=btn_disabled, type=btn_type, use_container_width=True):
-                                show_skill_targets_modal(idx, row)
+                            if st.button(btn_label, key=f"tr_{idx}", type="primary", use_container_width=True):
+                                show_skill_targets_modal(row)
 
     elif current_tab == 'squad':
         st.header("⚽ Squad Management")
@@ -5679,7 +5496,6 @@ def main():
                                     new_df.at[old_idx, 'Player URL'] = data.get('Player_URL', '')
                                     new_df.at[old_idx, 'Player ID'] = data.get('Player_ID', '')
                                     new_df.at[old_idx, 'Skills'] = skills
-                                    new_df.at[old_idx, 'Added Skills'] = ""
                                     new_df.at[old_idx, 'Epic_Priority'] = 0 if player_type_norm == "EPIC" else 1
                                     new_df.at[old_idx, 'National Booster'] = booster_type == 'National'
                                     new_df.at[old_idx, 'Booster Type'] = booster_type
@@ -5730,7 +5546,6 @@ def main():
                                         "Player URL": data.get('Player_URL', ''),
                                         "Player ID": data.get('Player_ID', ''),
                                         "Skills": skills,
-                                        "Added Skills": "",
                                         "Epic_Priority": 0 if player_type_norm == "EPIC" else 1,
                                         "National Booster": booster_type == 'National',
                                         "Booster Type": booster_type,
@@ -5779,7 +5594,6 @@ def main():
                                     "Player URL": data.get('Player_URL', ''),
                                     "Player ID": data.get('Player_ID', ''),
                                     "Skills": skills,
-                                    "Added Skills": "",
                                     "Epic_Priority": 0 if player_type_norm == "EPIC" else 1,
                                     "National Booster": booster_type == 'National',
                                     "Booster Type": booster_type,
