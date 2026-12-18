@@ -6110,11 +6110,39 @@ def main():
                                 _verdict = "🔥 Nên lấy mạnh"
                             else:
                                 _verdict = "✅ Nên lấy"
+                            # Kịch bản +3 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
+                            _rating3 = _rating - 1
+                            _enters3 = []
+                            for _label, _col, _val, _targets in [
+                                ('Club', 'Club', _club, target_clubs),
+                                ('Nation', 'Nation', _nation, target_nations),
+                                ('League', 'League', _league, target_leagues),
+                            ]:
+                                if not _val or _val not in _targets:
+                                    continue
+                                _pool = df[df[_col].astype(str) == str(_val)].copy()
+                                _pool['_r'] = pd.to_numeric(_pool['Rating'], errors='coerce')
+                                _pool = _pool.dropna(subset=['_r'])
+                                if _col in ('Nation', 'League'):
+                                    _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
+                                _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+                                _ratings3 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
+                                _rank3 = sum(1 for _x in _ratings3 if _x > _rating3) + 1
+                                if _rank3 <= 23:
+                                    _enters3.append(f"{_label} {_val} (hạng {_rank3}/23)")
+                            _dup3 = _best_same is not None and _best_same >= _rating3
+                            if _enters and not _dup_better:
+                                if _dup3:
+                                    _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): đã có bản {_best_same} trong kho bằng/tốt hơn — loại, không lấy")
+                                elif _enters3:
+                                    _reasons.append(f"✅ Nếu chỉ +3 ({_rating3}): vẫn vào Top 23 {', '.join(_enters3)} — lấy được cả hai trường hợp")
+                                else:
+                                    _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn +4 ({_rating})")
                             _results.append({
                                 'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters,
+                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same,
                             })
                         st.session_state.compare_results = _results
 
@@ -6144,6 +6172,20 @@ def main():
                         if not _chips:
                             _why = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), 'Không vào được Top 23 squad mục tiêu nào')
                             _chips = f"<span style='background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.5);border-radius:999px;padding:2px 9px;font-size:.72rem;display:inline-block'>{_why}</span>"
+                        if _good:
+                            _r4 = r['Rating']; _r3 = _r4 - 1
+                            if r.get('Dup3'):
+                                _s3 = f"⚠️ +3 → {_r3}: đã có bản {r.get('BestSame')} tốt hơn — loại"
+                                _c3 = '#e67e22'
+                            elif r.get('Enters3'):
+                                _s3 = f"✅ +3 → {_r3}: vẫn vào Top 23"
+                                _c3 = '#2ecc71'
+                            else:
+                                _s3 = f"⚠️ +3 → {_r3}: không đủ lọt Top 23 — chỉ lấy nếu +4"
+                                _c3 = '#e67e22'
+                            _chips += (f"<div style='font-size:.74rem;margin-top:4px'>"
+                                       f"<span style='color:#2ecc71;font-weight:700'>+4 → {_r4}: lấy</span>"
+                                       f" &nbsp;·&nbsp; <span style='color:{_c3};font-weight:700'>{_s3}</span></div>")
                         st.markdown(
                             f"<div style='display:flex;gap:12px;align-items:center;border:1px solid {_color}66;border-left:5px solid {_color};"
                             f"border-radius:14px;padding:10px 12px;margin:8px 0;background:rgba(128,128,128,.06)'>"
@@ -6156,7 +6198,7 @@ def main():
                             f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>",
                             unsafe_allow_html=True)
                         with st.expander(f"Lý do — {r['Player']}"):
-                            _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔')) or 'là nâng cấp' in _x]
+                            _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔', '⚠️', '✅ Nếu')) or 'là nâng cấp' in _x]
                             for _reason in (_key_reasons or r['Reasons'][:2]):
                                 st.markdown(f"- {_reason}")
                     if _take:
