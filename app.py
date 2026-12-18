@@ -3588,11 +3588,18 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _foot_txt = str(data.get('Foot', '')).strip()
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
             _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
+            _wf_acc = _wf_acc.replace('Very High', 'V.High')
+            _wf_usage_raw = str(data.get('Weak Foot Usage', '')).strip().lower()
+            _wf_usage = ('Reg' if 'regularly' in _wf_usage_raw else
+                         'Occ' if 'occasionally' in _wf_usage_raw else
+                         'Rare' if 'rarely' in _wf_usage_raw else
+                         'Never' if 'never' in _wf_usage_raw else
+                         str(data.get('Weak Foot Usage', '')).strip() or '-')
             weak_badge_html = (
                 f'<div style="position:absolute; bottom:{_weak_bottom}px; left:50%; transform:translateX(-50%); '
                 'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
                 'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
-                f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc}</div>'
+                f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc} · U {_wf_usage}</div>'
             )
         face_html = f"""
             {weak_badge_html}
