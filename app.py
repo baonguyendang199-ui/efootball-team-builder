@@ -1201,6 +1201,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _squad_points = 0
     _fail4 = []
     _enters = []
+    _completes = []
     _best_rank = 999
     _max_gain = 0
     for _label, _col, _val, _targets, _base in [
@@ -1233,11 +1234,26 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         if _rank <= 23:
             _gain = max(0, _rating - _threshold) if len(_ratings) >= 23 else _rating - _threshold
             _pts = _base + min(max(_gain, 0), 10) * 2 + (10 if _rank <= 11 else 0)
+            # Tổng số cầu thủ của target cũng quan trọng: squad đang thiếu
+            # người thì thẻ này càng giá trị, đủ 23/23 là bước nhảy lớn nhất
+            _pool_count = int(_pool_others['Player'].astype(str).str.lower().nunique())
+            _completion_pts = {22: 30, 21: 12, 20: 9, 19: 6, 18: 3}.get(_pool_count, 0)
+            _pts += _completion_pts
             _squad_points += _pts
-            _enters.append(f"{_label} {_val} (hạng {_rank}/23)")
+            _enter_text = f"{_label} {_val} (hạng {_rank}/23)"
+            if _pool_count == 22:
+                _enter_text += " · 🏁 đủ 23/23"
+                _completes.append(f"{_label} {_val}")
+            elif _pool_count < 22:
+                _enter_text += f" · squad {_pool_count + 1}/23"
+            _enters.append(_enter_text)
             _best_rank = min(_best_rank, _rank)
             _max_gain = max(_max_gain, _gain)
             _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
+            if _pool_count == 22:
+                _reasons.append(f"🏁 Lấy thẻ này là đủ build squad 23/23 {_label} {_val} (hiện có 22 cầu thủ) (+30 điểm hoàn thiện)")
+            elif _completion_pts:
+                _reasons.append(f"Squad {_label} {_val} hiện có {_pool_count} cầu thủ, lấy thẻ này lên {_pool_count + 1}/23 (+{_completion_pts} điểm tiến độ)")
         else:
             _tie_above = int(((_pool_others['_r'] == _rating) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
             _fail4.append((_rank, _label, _val, _threshold, _tie_above))
@@ -1268,7 +1284,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
     if _dup_better or not _enters:
         _verdict = "⏭️ Bỏ qua"
-    elif _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
+    elif _completes or _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
         _verdict = "🔥 Nên lấy mạnh"
     else:
         _verdict = "✅ Nên lấy"
@@ -1378,7 +1394,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         'Player': _info['Player'], 'URL': _url, 'Rating': _base4, 'DefaultPlus': _default_plus, 'Position': _pos,
         'Club': _club, 'Nation': _nation, 'League': _league,
         'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-        'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
+        'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
     }
 
 def get_player_rank(df, row, group_by, max_size=23):
