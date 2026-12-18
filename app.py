@@ -1461,27 +1461,16 @@ def _norm_club_key(value):
 # quyền Bundesliga nên PESDB trả league chung chung "Other (Europe)"
 # cho mọi club Đức; club chưa có trong sheet (vd Eintracht Frankfurt)
 # sẽ không được chuẩn hoá nếu chỉ dựa vào sheet, khiến thẻ bị loại
-# oan khỏi Top 23 Bundesliga. Map tích hợp này là nền, sheet ghi đè
-# lên trên, mapping user sửa tay trong phiên ghi đè cả hai (trừ club
-# đã có trong sheet). Các league mục tiêu còn lại (Spanish/English/
-# Italian League, Ligue 1, J1, Süper Lig, Brasileirão) PESDB trả
-# đúng tên nên không cần map tích hợp.
+# oan khỏi Top 23 Bundesliga. Game dùng tên giả cho hầu hết club Đức
+# nên CHỈ giữ các tên đã kiểm chứng xuất hiện thật trong game/PESDB
+# (user xác nhận 2026-12-19); tên thật ngoài đời không có tác dụng.
+# Map tích hợp này là nền, sheet ghi đè lên trên, mapping user sửa
+# tay trong phiên ghi đè cả hai (trừ club đã có trong sheet). Các
+# league mục tiêu còn lại (Spanish/English/Italian League, Ligue 1,
+# J1, Süper Lig, Brasileirão) PESDB trả đúng tên nên không cần map.
 BUILTIN_CLUB_LEAGUE = {club: 'Bundesliga' for club in [
-    'Eintracht Frankfurt', 'RB Leipzig', 'VfB Stuttgart',
-    'VfL Wolfsburg', 'Borussia Mönchengladbach', 'SC Freiburg',
-    'TSG Hoffenheim', 'TSG 1899 Hoffenheim', 'Werder Bremen',
-    'SV Werder Bremen', 'FC Augsburg', '1. FC Union Berlin',
-    'Union Berlin', '1. FSV Mainz 05', 'Mainz 05', 'FC St. Pauli',
-    'Hamburger SV', '1. FC Köln', '1. FC Heidenheim',
-    '1. FC Heidenheim 1846', 'Borussia Dortmund',
-    'Bayer 04 Leverkusen', 'München RW', 'FC Bayern München',
-    'Bayern München', 'Munich', 'VfL Bochum', 'Holstein Kiel',
-    'SV Darmstadt 98', 'FC Schalke 04', 'Hertha BSC',
-    'Hannover 96', '1. FC Nürnberg', 'Fortuna Düsseldorf',
-    'Karlsruher SC', '1. FC Kaiserslautern', '1. FC Magdeburg',
-    'SC Paderborn 07', 'SV Elversberg', 'Dynamo Dresden',
-    'Arminia Bielefeld', 'SC Preußen Münster',
-    'Eintracht Braunschweig', 'SpVgg Greuther Fürth',
+    'München RW', 'Borussia Dortmund', 'Bayer 04 Leverkusen',
+    'Eintracht Frankfurt', 'Mainz 05',
 ]}
 
 
