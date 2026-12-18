@@ -5228,14 +5228,7 @@ def main():
                                 show_skill_targets_modal(idx, row)
 
     elif current_tab == 'squad':
-        title_col, setting_btn_col = st.columns([4, 1], vertical_alignment="center")
-        with title_col:
-            st.markdown("#### ⚽ Squad Management")
-        with setting_btn_col:
-            if st.button("⚙️", key="open_squad_settings_btn", help="Mở setting"):
-                st.session_state['show_squad_settings'] = True
-        @st.dialog("⚙️ Setting", width="large")
-        def squad_settings_dialog():
+        st.markdown("#### ⚽ Squad Management")
             st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng")
             
             with st.container(border=True):
@@ -5458,34 +5451,6 @@ def main():
                             sort_mode = f"{stat_key}_{direction}"
                             stat_type = f"{stat_field} ({stat_direction})"
 
-            st.session_state['squad_settings'] = {
-                'build_mode': build_mode,
-                'filter_col': filter_col,
-                'filter_val': filter_val,
-                'sort_mode': sort_mode,
-                'stat_category': stat_category,
-                'stat_type': stat_type,
-                'stat_field': locals().get('stat_field'),
-                'lock_formation_enabled': lock_formation_enabled,
-                'locked_formation': locked_formation,
-            }
-            if st.button("✅ Xong", type="primary", use_container_width=True, key="close_squad_settings_btn"):
-                st.session_state['show_squad_settings'] = False
-                st.rerun()
-
-        if st.session_state.get('show_squad_settings'):
-            squad_settings_dialog()
-
-        _squad_settings = st.session_state.get('squad_settings', {})
-        build_mode = _squad_settings.get('build_mode', 'By Team/League')
-        filter_col = _squad_settings.get('filter_col')
-        filter_val = _squad_settings.get('filter_val')
-        sort_mode = _squad_settings.get('sort_mode', 'rating_desc')
-        stat_category = _squad_settings.get('stat_category')
-        stat_type = _squad_settings.get('stat_type')
-        stat_field = _squad_settings.get('stat_field')
-        lock_formation_enabled = _squad_settings.get('lock_formation_enabled', False)
-        locked_formation = _squad_settings.get('locked_formation')
         st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
 
         # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
