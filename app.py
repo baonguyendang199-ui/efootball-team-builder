@@ -766,6 +766,7 @@ def load_data_from_gsheet():
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
             "Player URL", "Player ID", "Skills", "Secondary Positions",
             "Is Bench", "Booster Type", "Booster Rating 1-7", "Booster Rating 8-10", "Booster Rating 11-23",
+            "Build",
         ]
         for col in required_cols:
             if col not in df.columns:
@@ -786,7 +787,7 @@ def load_data_from_gsheet():
             "Nation", "Club", "League",
             "Region", "Height", "Weight", "Age", "Foot",
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
-            "Player URL", "Player ID", "Skills", "Secondary Positions", "Is Bench", "Booster Type",
+            "Player URL", "Player ID", "Skills", "Secondary Positions", "Is Bench", "Booster Type", "Build",
         ]:
             if col in df.columns:
                 df[col] = df[col].fillna('').astype(str).replace(['nan', 'None', 'NaN', '<NA>'], '').str.strip()
@@ -862,6 +863,11 @@ def save_data_to_gsheet(df):
         ], errors='ignore').copy()
 
         
+        # Build đã lưu từ tab Build Calculator: luôn giữ cột này trong sheet
+        if 'Build' not in df_save.columns:
+            df_save['Build'] = ''
+        df_save['Build'] = df_save['Build'].fillna('').astype(str).replace(['nan', 'None', 'NaN', '<NA>'], '')
+
         # CRITICAL: Replace NaN/inf values with empty string or 0
         # This prevents JSON error when saving to Google Sheets
         df_save = df_save.fillna('')  # Fill NaN with empty string
@@ -882,6 +888,29 @@ def save_data_to_gsheet(df):
         st.error(f"❌ Error saving data: {e}")
         # Don't clear sheet if there's an error!
         return False
+
+
+def apply_saved_build(df, player_id, build):
+    """Ghi build (dict) vào cột Build của cầu thủ khớp Player ID
+    (fallback: Player URL chứa id). Trả về (new_df, player_name) hoặc
+    (None, None) nếu không tìm thấy. Không ghi sheet ở đây."""
+    pid = str(player_id or '').strip()
+    if not pid or not isinstance(build, dict) or df is None or df.empty:
+        return None, None
+    new_df = df.copy()
+    if 'Build' not in new_df.columns:
+        new_df['Build'] = ''
+    mask = new_df['Player ID'].astype(str).str.strip() == pid if 'Player ID' in new_df.columns else None
+    if mask is None or not mask.any():
+        if 'Player URL' in new_df.columns:
+            mask = new_df['Player URL'].astype(str).str.contains(pid, regex=False)
+        else:
+            return None, None
+    if not mask.any():
+        return None, None
+    idx = new_df.index[mask][0]
+    new_df.at[idx, 'Build'] = json.dumps(build, ensure_ascii=False, separators=(',', ':'))
+    return new_df, str(new_df.at[idx, 'Player'])
 
 # --- SKILLS PRIORITY SYSTEM ---
 # Rebuilt 2026-12-18 from the user's per-position tables combined with the
@@ -7991,6 +8020,7 @@ def main():
                 "nation": str(row.get('Nation', '')).strip(),
                 "league": str(row.get('League', '')).strip(),
                 "type": str(row.get('Player Type', '')).strip(),
+                "build": str(row.get('Build', '') or '').strip(),
             }
             for _, row in df.iterrows()
             if str(row.get('Player ID', '')).strip()
@@ -8018,6 +8048,23 @@ def main():
                         'nonce': _nonce, 'error': str(_exc),
                     }
                 st.rerun()
+
+        # Nút SAVE BUILD trong tab calculator: lưu build vào cột Build
+        # của đúng cầu thủ trong sheet, mở lại tự nạp.
+        if isinstance(_calc_value, dict) and isinstance(_calc_value.get('saveBuild'), dict):
+            _sb_nonce = _calc_value.get('nonce')
+            if _sb_nonce != st.session_state.get('calculator_save_nonce'):
+                st.session_state.calculator_save_nonce = _sb_nonce
+                _sb = _calc_value['saveBuild']
+                _new_df, _sb_name = apply_saved_build(df, _sb.get('playerId'), _sb.get('build'))
+                if _new_df is None:
+                    st.toast("⚠️ Không tìm thấy cầu thủ này trong kho để lưu build.")
+                elif save_data_to_gsheet(_new_df):
+                    st.toast(f"💾 Đã lưu build cho {_sb_name} vào sheet.")
+                    st.cache_data.clear()
+                    st.rerun()
+                else:
+                    st.toast("⚠️ Lưu build thất bại, thử lại sau.")
 
 if __name__ == "__main__":
     main()
