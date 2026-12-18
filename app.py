@@ -6174,10 +6174,10 @@ def main():
                     def _pick_card(_i, r):
                         _good4 = r['Verdict'] != "⏭️ Bỏ qua"
                         _good3 = bool(r.get('Enters3')) and not r.get('Dup3')
-                        def _face(_rating, _plus, _good, _enters, _why):
+                        def _face(_rating, _plus, _good, _enters, _why, _dup=False):
                             _color = '#2ecc71' if _good else '#e74c3c'
                             _icon = '✅' if _good else '⏭️'
-                            _chips = ''.join(
+                            _chips = '' if _dup else ''.join(
                                 f"<span style='background:rgba(46,204,113,.18);border:1px solid rgba(46,204,113,.55);border-radius:999px;padding:2px 9px;font-size:.72rem;margin:2px 3px 0 0;display:inline-block'>🎯 {_e}</span>"
                                 for _e in (_enters or []))
                             if not _chips:
@@ -6197,8 +6197,8 @@ def main():
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), 'Không vào được Top 23 squad mục tiêu nào')
                         _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
                                  else 'Không đủ lọt Top 23 squad mục tiêu nào — loại')
-                        _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4)
-                        _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3)
+                        _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
+                        _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
                         _components.html(
@@ -6210,15 +6210,6 @@ def main():
                             f"<div class='pick-flip' onclick=\"this.classList.toggle('flipped')\"><div class='pick-inner'>"
                             f"<div class='pick-face'>{_front}</div><div class='pick-face pick-back'>{_back}</div>"
                             "</div></div>", height=152, scrolling=False)
-                        with st.expander(f"Lý do — {r['Player']}"):
-                            _tab4, _tab3 = st.tabs([f"+4 → {r['Rating']}", f"+3 → {r['Rating'] - 1}"])
-                            with _tab4:
-                                _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔')) or 'là nâng cấp' in _x]
-                                for _reason in (_key_reasons or r['Reasons'][:2]):
-                                    st.markdown(f"- {_reason}")
-                            with _tab3:
-                                for _reason in (r.get('Reasons3') or ['Bấm Reset rồi so sánh lại để tính trường hợp +3.']):
-                                    st.markdown(f"- {_reason}")
                     if _take:
                         st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
                         for _i, r in enumerate(_take, 1):
