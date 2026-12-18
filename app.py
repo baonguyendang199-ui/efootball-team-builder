@@ -7275,7 +7275,29 @@ def main():
             for _, row in df.iterrows()
             if str(row.get('Player ID', '')).strip()
         ]
-        efootball_run_component(players=_calculator_players, key="efootball_run")
+        _calc_value = efootball_run_component(
+            players=_calculator_players,
+            proxy_result=st.session_state.get('calculator_proxy_result'),
+            key="efootball_run",
+        )
+        # The calculator asks the backend to fetch PESDB pages (public CORS
+        # proxies are unreliable); fetch server-side and pass the HTML back.
+        if isinstance(_calc_value, dict) and _calc_value.get('fetchUrl'):
+            _nonce = _calc_value.get('nonce')
+            if _nonce != st.session_state.get('calculator_proxy_nonce'):
+                st.session_state.calculator_proxy_nonce = _nonce
+                _target = str(_calc_value['fetchUrl'])
+                try:
+                    _resp = requests.get(_target, headers=HEADERS, timeout=25)
+                    _resp.raise_for_status()
+                    st.session_state.calculator_proxy_result = {
+                        'nonce': _nonce, 'html': _resp.text,
+                    }
+                except Exception as _exc:
+                    st.session_state.calculator_proxy_result = {
+                        'nonce': _nonce, 'error': str(_exc),
+                    }
+                st.rerun()
 
 if __name__ == "__main__":
     main()
