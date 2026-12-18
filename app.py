@@ -5967,6 +5967,7 @@ def main():
                     if not _links:
                         st.warning("Hãy dán ít nhất 1 link PESDB.")
                     else:
+                        _df_eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
                         _results = []
                         for _ln in _links:
                             _url = _build_pesdb_player_url(_ln)
@@ -6049,6 +6050,7 @@ def main():
                             # 5) TIÊU CHÍ CHÍNH: có chen được vào Top 23 squad mục tiêu trong kho không?
                             # (Mbappe 102 mà kho đã có bản 107 / Top 23 toàn thẻ mạnh hơn -> không phục vụ build squad)
                             # Đồng rating: ai thuộc thêm target club/nation/league thì xếp trên
+                            _cand_epic = 0 if str(_type).upper() == 'EPIC' else 1
                             _cand_tc = ((1 if _club in target_clubs else 0)
                                         + (1 if _nation in target_nations else 0)
                                         + (1 if _league in target_leagues else 0)
@@ -6067,8 +6069,9 @@ def main():
                                     if _val:
                                         _reasons.append(f"{_label} {_val} không thuộc squad mục tiêu")
                                     continue
-                                _pool = df[df[_col].astype(str) == str(_val)].copy()
-                                _pool['_r'] = pd.to_numeric(_pool['Rating'], errors='coerce')
+                                _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
+                                _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
+                                _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
                                 _pool = _pool.dropna(subset=['_r'])
                                 if _col in ('Nation', 'League'):
                                     _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
@@ -6080,7 +6083,9 @@ def main():
                                     + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
                                     + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
                                 _rank = int(((_pool_others['_r'] > _rating)
-                                             | ((_pool_others['_r'] == _rating) & (_pool_others['_tc'] > _cand_tc))).sum()) + 1
+                                             | ((_pool_others['_r'] == _rating) & ((_pool_others['Epic_Priority'] < _cand_epic)
+                                                | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
+                                                | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
                                 _threshold = _ratings[22] if len(_ratings) >= 23 else (min(_ratings) if _ratings else 0)
                                 if _rank <= 23:
                                     _gain = max(0, _rating - _threshold) if len(_ratings) >= 23 else _rating - _threshold
@@ -6091,7 +6096,7 @@ def main():
                                     _max_gain = max(_max_gain, _gain)
                                     _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
                                 else:
-                                    _tie_above = int(((_pool_others['_r'] == _rating) & (_pool_others['_tc'] > _cand_tc)).sum())
+                                    _tie_above = int(((_pool_others['_r'] == _rating) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
                                     _fail4.append((_rank, _label, _val, _threshold, _tie_above))
                                     _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
                             # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
@@ -6136,8 +6141,9 @@ def main():
                             ]:
                                 if not _val or _val not in _targets:
                                     continue
-                                _pool = df[df[_col].astype(str) == str(_val)].copy()
-                                _pool['_r'] = pd.to_numeric(_pool['Rating'], errors='coerce')
+                                _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
+                                _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
+                                _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
                                 _pool = _pool.dropna(subset=['_r'])
                                 if _col in ('Nation', 'League'):
                                     _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
@@ -6149,13 +6155,15 @@ def main():
                                     + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
                                     + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
                                 _rank3 = int(((_pool_others['_r'] > _rating3)
-                                              | ((_pool_others['_r'] == _rating3) & (_pool_others['_tc'] > _cand_tc))).sum()) + 1
+                                              | ((_pool_others['_r'] == _rating3) & ((_pool_others['Epic_Priority'] < _cand_epic)
+                                                 | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
+                                                 | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
                                 if _rank3 <= 23:
                                     _enters3.append(f"{_label} {_val} (hạng {_rank3}/23)")
                                     _reasons3.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank3}")
                                 else:
                                     _thr3 = _ratings3[22] if len(_ratings3) >= 23 else (min(_ratings3) if _ratings3 else 0)
-                                    _tie_above3 = int(((_pool_others['_r'] == _rating3) & (_pool_others['_tc'] > _cand_tc)).sum())
+                                    _tie_above3 = int(((_pool_others['_r'] == _rating3) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
                                     _fail3.append((_rank3, _label, _val, _thr3, _tie_above3))
                                     _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
                             _dup3 = _best_same is not None and _best_same >= _rating3
