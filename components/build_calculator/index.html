@@ -171,7 +171,7 @@ function sendState(action){const payload={edit:{...S.edit},precise:S._precise||n
  const h=JSON.stringify(payload);if(!action&&h===lastSentHash)return;lastSentHash=h;
  send("streamlit:setComponentValue",{value:payload})}
 function scheduleSend(){clearTimeout(sendTimer);sendTimer=setTimeout(()=>sendState(),350)}
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const POS=["GK","CB","LB","RB","DMF","CMF","LMF","RMF","AMF","LWF","RWF","SS","CF"];
 const TH={"85":[86,58],"88":[85,57],"89":[84,56],"90":[83,55]};
@@ -244,7 +244,7 @@ function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
 function verdictHtml(){const v=A.verdict;if(!v)return"";
  return`<div class="verdict ${v.good?"good":"bad"}" id="verdictBox"><div class="vt">${esc(v.title)}</div><div class="vd">${esc(v.detail)}</div></div>`}
-function updateVerdict(){const el=$("verdictBox");const html=verdictHtml();
+function updateVerdict(){const el=document.getElementById("verdictBox");const html=verdictHtml();
  if(el&&html)el.outerHTML=html;else if(!el&&html){const r=$("root");r.insertAdjacentHTML("afterbegin",html)}
  else if(el&&!html)el.remove();resize()}
 const GRADS={EPIC:"linear-gradient(135deg,#3a2a05,#8a6d1f 55%,#d4af37)",
@@ -288,7 +288,7 @@ function editHtml(){const e=S.edit,o=A.editOptions||{};
   ${body}
   <div class="actionbar"><button class="cancel" id="btnCancel">❌ Cancel</button>
   <button class="save" id="btnSave">${esc(A.saveLabel||"💾 Save player")}</button></div></div>`}
-function render(){
+function renderInner(){
  if(!canCraft()&&(S.autoNormal||S.normal!=="Không có")){S.autoNormal=false;S.normal="Không có"}
  const points=Math.max(0,(S.level-1)*2),groups=groupsFor(S.pos);
  const used=groups.reduce((t,g)=>t+totalCost(S.build[g]||0),0);
@@ -453,6 +453,9 @@ function render(){
  </div>`;
  bind();resize();scheduleSend();
 }
+function render(){try{renderInner()}catch(err){
+  try{$("root").innerHTML='<div style="background:rgba(231,76,60,.15);border:1px solid #e74c3c;border-radius:14px;padding:16px;color:#ffb3ab;font-size:14px;line-height:1.6"><b>⚠️ Panel calculator gặp lỗi hiển thị</b><br>'+esc(err&&err.message||err)+'<br><span style="opacity:.8">Hãy chụp màn hình này gửi lại để sửa. Dữ liệu cầu thủ không bị mất.</span></div>'}catch(_){}
+  resize()}}
 function resize(){requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:document.body.scrollHeight+8}))}
 function bind(){
  document.querySelectorAll("[data-etab]").forEach(b=>b.onclick=()=>{S.editTab=+b.dataset.etab;render()});
@@ -544,7 +547,7 @@ function bind(){
 window.addEventListener("message",e=>{
  if(e.data.type==="streamlit:render"){const newKey=e.data.args.stateKey;
   A=e.data.args;
-  if(newKey!==lastKey){lastKey=newKey;initState();render()}
-  else updateVerdict()}});
+  try{if(newKey!==lastKey){lastKey=newKey;initState();render()}
+  else updateVerdict()}catch(err){render()}}});
 send("streamlit:componentReady",{apiVersion:1});
 </script></body></html>
