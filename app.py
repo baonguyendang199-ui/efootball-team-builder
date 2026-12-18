@@ -1108,7 +1108,7 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
 
 
 
-def evaluate_candidate_pick(_info, _url, df):
+def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     """Chấm một thẻ ứng viên: nên lấy hay bỏ qua, theo đúng tiêu chí
     của chế độ 'Nên lấy thẻ nào' (chen vào Top 23 squad mục tiêu,
     trùng bản tốt hơn thì loại; POTW xét mặc định +3, còn lại +4).
@@ -1121,6 +1121,11 @@ def evaluate_candidate_pick(_info, _url, df):
     _base4 = _rating
     _default_plus = 3 if _type == 'POTW' else 4
     _rating = _base4 - 1 if _type == 'POTW' else _base4
+    if rating_override is not None:
+        # Người dùng tự chỉnh rating trong preview: xét đúng con số đó
+        _base4 = int(rating_override)
+        _default_plus = 4
+        _rating = _base4
     _score = float(_rating)
     _reasons = []
     # 1) Nhu cầu vị trí trong kho
@@ -6657,9 +6662,12 @@ def main():
                 st.markdown("### 📋 Step 2: Review & edit")
 
                 # Kết quả quét realtime: nên lấy hay bỏ qua (cùng tiêu chí
-                # với chế độ "Nên lấy thẻ nào")
-                _verdict = st.session_state.get('add_pick_verdict')
-                if _verdict and _verdict.get('Player') == data.get('Player'):
+                # với chế độ "Nên lấy thẻ nào"). Banner nằm trong placeholder
+                # để tính lại ngay khi người dùng chỉnh rating/club/nation/...
+                _verdict_slot = st.empty()
+                def _render_verdict_banner(_verdict, _edited=False):
+                    if not _verdict:
+                        return
                     _good = _verdict['Verdict'] != "⏭️ Bỏ qua"
                     _color = '#2ecc71' if _good else '#e74c3c'
                     _bg = 'rgba(46,204,113,.13)' if _good else 'rgba(231,76,60,.12)'
@@ -6670,12 +6678,18 @@ def main():
                     else:
                         _detail = next((_x for _x in _verdict.get('Reasons', []) if _x.startswith('⛔')),
                                        _verdict.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
-                    st.markdown(
+                    _frame = (f"Xét theo thông tin đang chỉnh (rating {_shown_rating} · {_verdict.get('Club', '')} · "
+                              f"{_verdict.get('Nation', '')} · {_verdict.get('League', '')})"
+                              if _edited else f"Xét ở trường hợp +{_plus} (rating {_shown_rating})")
+                    _verdict_slot.markdown(
                         f"<div style='border:1px solid {_color}66;border-left:5px solid {_color};border-radius:14px;"
                         f"padding:12px 14px;background:{_bg};margin:6px 0 10px'>"
                         f"<div style='font-weight:800;font-size:1.15rem;color:{_color}'>{_verdict['Verdict']} — {_verdict['Score']} điểm</div>"
-                        f"<div style='font-size:.85rem;opacity:.85;margin-top:3px'>Xét ở trường hợp +{_plus} (rating {_shown_rating}) · {_detail}</div></div>",
+                        f"<div style='font-size:.85rem;opacity:.85;margin-top:3px'>{_frame} · {_detail}</div></div>",
                         unsafe_allow_html=True)
+                _verdict = st.session_state.get('add_pick_verdict')
+                if _verdict and _verdict.get('Player') == data.get('Player'):
+                    _render_verdict_banner(_verdict)
 
                 # Cảnh báo trùng: chỉ ở chế độ Add (Upgrade vốn để thay thẻ cũ)
                 if st.session_state.add_mode == 'new' and data.get('Player'):
@@ -6743,7 +6757,9 @@ def main():
                 st.divider()
 
                 # Form chỉnh sửa
-                with st.form("add_player_final_form", clear_on_submit=False):
+                # Không dùng st.form: widget phải rerun ngay khi chỉnh để
+                # banner nên lấy/bỏ qua tính lại theo hệ quy chiếu mới
+                with st.container():
                     _edit_tabs = st.tabs(['👤 Thông tin', '🌍 Đội bóng', '📊 Thể chất', '🎮 Skills & Booster'])
                     with _edit_tabs[0]:
                         st.subheader("✏️ Player information")
@@ -6900,10 +6916,31 @@ def main():
                     # Buttons
                     col1, col2, col3 = st.columns([2, 1, 1])
                     with col2:
-                        cancel_btn = st.form_submit_button("❌ Cancel", use_container_width=True)
+                        cancel_btn = st.button("❌ Cancel", use_container_width=True)
                     with col3:
-                        save_btn = st.form_submit_button("💾 Save player", type="primary", use_container_width=True)
+                        save_btn = st.button("💾 Save player", type="primary", use_container_width=True)
                     
+                    # Hệ quy chiếu đổi theo thông tin đang chỉnh: rating, club,
+                    # nation, league, vị trí, loại thẻ khác dữ liệu gốc thì
+                    # chấm lại banner ngay theo giá trị mới
+                    _edited_frame = (str(player_name).strip(), int(rating), str(position).upper(),
+                                     str(club), str(nation), str(league), str(player_type))
+                    _original_frame = (str(data.get('Player', '')).strip(), int(data.get('Rating', 0) or 0),
+                                       str(data.get('Position', '')).upper(), str(data.get('Club', '')),
+                                       str(data.get('Nation', '')), str(data.get('League', '')),
+                                       str(data.get('Player_Type', 'NON-EPIC')))
+                    if player_name and _edited_frame != _original_frame:
+                        try:
+                            _live_verdict = evaluate_candidate_pick(
+                                {'Player': player_name, 'Rating': int(rating), 'Position': position,
+                                 'Club': club, 'Nation': nation, 'League': league,
+                                 'Player_Type': player_type, 'Form': form_val,
+                                 'Secondary Positions': secondary_pos},
+                                data.get('Player_URL', ''), df, rating_override=int(rating))
+                            _render_verdict_banner(_live_verdict, _edited=True)
+                        except Exception:
+                            pass
+
                     # Xử lý buttons
                     if cancel_btn:
                         st.session_state.add_preview_data = None
