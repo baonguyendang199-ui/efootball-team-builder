@@ -5229,229 +5229,229 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-            st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng")
+        
+        with st.container(border=True):
+            # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
+            c1 = st.container()
+            c2 = st.container()
             
-            with st.container(border=True):
-                # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
-                c1 = st.container()
-                c2 = st.container()
-                
-                # Biến lưu cấu hình
-                auto_find_formation = True # LUÔN LUÔN TỰ ĐỘNG TÌM SƠ ĐỒ
-                selected_formation = None
-                filter_col = None
-                filter_val = None
-                sort_mode = 'rating_desc'
-                stat_category = None
-                stat_type = None
-                second_half_enabled = False
+            # Biến lưu cấu hình
+            auto_find_formation = True # LUÔN LUÔN TỰ ĐỘNG TÌM SƠ ĐỒ
+            selected_formation = None
+            filter_col = None
+            filter_val = None
+            sort_mode = 'rating_desc'
+            stat_category = None
+            stat_type = None
+            second_half_enabled = False
+            lock_formation_enabled = False
+            locked_formation = None
+            
+            with c1:
+
+                build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
+                selected_locked_formation = st.selectbox(
+                    "🔒 Lock formation:",
+                    ["(Không lock formation)", "(Tùy biến formation...)"],
+                    index=0,
+                    key="squad_lock_formation_select_v3",
+                )
+                custom_formation_selected = selected_locked_formation == "(Tùy biến formation...)"
                 lock_formation_enabled = False
                 locked_formation = None
-                
-                with c1:
+            with c2:
 
-                    build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
-                    selected_locked_formation = st.selectbox(
-                        "🔒 Lock formation:",
-                        ["(Không lock formation)", "(Tùy biến formation...)"],
-                        index=0,
-                        key="squad_lock_formation_select_v3",
-                    )
-                    custom_formation_selected = selected_locked_formation == "(Tùy biến formation...)"
-                    lock_formation_enabled = False
-                    locked_formation = None
-                with c2:
+                if custom_formation_selected:
+                    with st.expander("✏️ Edit Position — chọn preset rồi kéo thả vị trí", expanded=True):
 
-                    if custom_formation_selected:
-                        with st.expander("✏️ Edit Position — chọn preset rồi kéo thả vị trí", expanded=True):
+                            custom_positions_order = [
+                                'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF',
+                                'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF',
+                            ]
+                            # Small starting presets only: they place the tokens,
+                            # then the user drags them around like Edit Position.
+                            custom_presets = {
+                                '4-3-1-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 2},
+                                '4-3-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
+                                '4-2-3-1': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 2, 'CMF': 0, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 1},
+                                '4-4-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 0, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
+                                '3-5-2': {'LB': 0, 'CB': 3, 'RB': 0, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
+                                '5-3-2': {'LB': 1, 'CB': 3, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
+                                '4-1-2-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 0, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
+                            }
 
-                                custom_positions_order = [
-                                    'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF',
-                                    'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF',
-                                ]
-                                # Small starting presets only: they place the tokens,
-                                # then the user drags them around like Edit Position.
-                                custom_presets = {
-                                    '4-3-1-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 2},
-                                    '4-3-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
-                                    '4-2-3-1': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 2, 'CMF': 0, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 1},
-                                    '4-4-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 0, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
-                                    '3-5-2': {'LB': 0, 'CB': 3, 'RB': 0, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
-                                    '5-3-2': {'LB': 1, 'CB': 3, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
-                                    '4-1-2-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 0, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
-                                }
-
-                                def reset_drag_editor():
-                                    st.session_state.custom_formation_reset_id = (
-                                        st.session_state.get('custom_formation_reset_id', 0) + 1
-                                    )
-
-                                st.session_state.setdefault('custom_formation_reset_id', 0)
-                                preset_name = st.selectbox(
-                                    "Preset bắt đầu:",
-                                    list(custom_presets.keys()),
-                                    index=0,
-                                    key="custom_formation_preset_v2",
-                                    on_change=reset_drag_editor,
-                                    help="Chọn preset để đặt sẵn các token, sau đó kéo thả trực tiếp trên sân.",
+                            def reset_drag_editor():
+                                st.session_state.custom_formation_reset_id = (
+                                    st.session_state.get('custom_formation_reset_id', 0) + 1
                                 )
-                                if st.button("↩️ Đặt lại preset", key="custom_formation_reset_button"):
-                                    reset_drag_editor()
 
-                                preset_positions = ['GK']
-                                for position in custom_positions_order:
-                                    preset_positions.extend([position] * custom_presets[preset_name][position])
-                                preset_coords = _generated_formation_coords(preset_positions)
-                                preset_tokens = [
-                                    {'position': position, 'top': top, 'left': left}
-                                    for position, (top, left) in zip(preset_positions, preset_coords)
-                                ]
-                                dragged_tokens = formation_editor_component(
-                                    tokens=preset_tokens,
-                                    reset_id=f"{preset_name}-{st.session_state.custom_formation_reset_id}",
-                                    default=preset_tokens,
-                                    key="custom_formation_drag_editor",
-                                ) or preset_tokens
+                            st.session_state.setdefault('custom_formation_reset_id', 0)
+                            preset_name = st.selectbox(
+                                "Preset bắt đầu:",
+                                list(custom_presets.keys()),
+                                index=0,
+                                key="custom_formation_preset_v2",
+                                on_change=reset_drag_editor,
+                                help="Chọn preset để đặt sẵn các token, sau đó kéo thả trực tiếp trên sân.",
+                            )
+                            if st.button("↩️ Đặt lại preset", key="custom_formation_reset_button"):
+                                reset_drag_editor()
 
-                                # Sort dragged tokens into the app's canonical slot order,
-                                # keeping each token's exact dragged coordinates.
-                                dragged_pairs = [
-                                    (
-                                        str(token.get('position', '')).strip().upper(),
-                                        float(token.get('top', 50)),
-                                        float(token.get('left', 50)),
-                                    )
-                                    for token in dragged_tokens
-                                    if str(token.get('position', '')).strip().upper() in POSITION_LIMITS
-                                ]
-                                dragged_pairs.sort(key=lambda item: POSITION_ORDER.index(item[0]))
-                                custom_positions = [position for position, _, _ in dragged_pairs]
-                                custom_coords = [(top, left) for _, top, left in dragged_pairs]
+                            preset_positions = ['GK']
+                            for position in custom_positions_order:
+                                preset_positions.extend([position] * custom_presets[preset_name][position])
+                            preset_coords = _generated_formation_coords(preset_positions)
+                            preset_tokens = [
+                                {'position': position, 'top': top, 'left': left}
+                                for position, (top, left) in zip(preset_positions, preset_coords)
+                            ]
+                            dragged_tokens = formation_editor_component(
+                                tokens=preset_tokens,
+                                reset_id=f"{preset_name}-{st.session_state.custom_formation_reset_id}",
+                                default=preset_tokens,
+                                key="custom_formation_drag_editor",
+                            ) or preset_tokens
 
-                                if len(custom_positions) != 11:
-                                    st.warning("Sân kéo thả chưa đủ 11 token.")
-                                elif not is_valid_edit_position_formation(custom_positions):
-                                    defenders, midfielders, attackers = _formation_line_counts(custom_positions)
-                                    counts = _formation_counts(custom_positions)
-                                    problems = []
-                                    if counts['DMF'] < 1:
-                                        problems.append("cần tối thiểu 1 DMF")
-                                    if not 3 <= defenders <= 5:
-                                        problems.append("cần 3–5 hậu vệ")
-                                    if not 2 <= midfielders <= 6:
-                                        problems.append("cần 2–6 tiền vệ")
-                                    if not 1 <= attackers <= 4:
-                                        problems.append("cần 1–4 tiền đạo")
-                                    if counts['CF'] < 1:
-                                        problems.append("cần ít nhất 1 CF")
-                                    if counts['DMF'] + counts['CMF'] + counts['AMF'] < 2:
-                                        problems.append("tuyến giữa DMF/CMF/AMF cần ít nhất 2 người")
-                                    if counts['LB'] != counts['RB'] or counts['LMF'] != counts['RMF'] or counts['LWF'] != counts['RWF']:
-                                        problems.append("hai cánh phải cân bằng LB/RB, LMF/RMF, LWF/RWF")
-                                    st.warning(
-                                        f"Hình dạng {defenders}-{midfielders}-{attackers} chưa hợp lệ: "
-                                        + ", ".join(problems or ["vượt giới hạn vị trí"])
-                                        + ". Kéo token sang vùng khác để sửa."
-                                    )
-                                else:
-                                    locked_formation = register_custom_formation(custom_positions, custom_coords)
-                                    lock_formation_enabled = locked_formation is not None
-                                    st.caption(f"✅ 🔒 Formation tùy biến: **{locked_formation}**")
-                    
-                    if build_mode in ["By Team/League", "🎲 Randomize Squad"]:
-                        # Giao diện chọn Team
-                        col_a, col_b = st.columns(2)
-                        with col_a:
-                            team_type = st.selectbox("Filter by:", ["(All)", "Club", "Nation", "League", "Region"])
-                        with col_b:
-                            if team_type != "(All)":
-                                # --- CẬP NHẬT: SẮP XẾP THEO SỐ LƯỢNG GIẢM DẦN (GIỐNG TAB THỦ CÔNG) ---
-                                # 1. Đếm số lượng
-                                group_counts = df.groupby(team_type)['Player'].nunique().to_dict()
-                                
-                                # 2. Lấy danh sách duy nhất và loại bỏ giá trị rỗng
-                                unique_vals = [x for x in df[team_type].astype(str).unique() if str(x).strip()]
-                                
-                                # 3. Sort: Ưu tiên số lượng giảm dần -> Sau đó đến tên A-Z (để đẹp hơn nếu bằng số lượng)
-                                sorted_opts = sorted(unique_vals, key=lambda x: group_counts.get(x, 0), reverse=True)
-                                
-                                # 4. Format hiển thị: "Tên (Số lượng)"
-                                formatted_opts = [f"{opt} ({group_counts.get(opt, 0)})" for opt in sorted_opts]
-                                
-                                # 5. Tạo Selectbox
-                                selected_display = st.selectbox(f"Choose {team_type}:", ["(All)"] + formatted_opts)
-                                
-                                # 6. Tách giá trị thực để lọc (Bỏ phần số lượng đi)
-                                if selected_display == "(All)":
-                                    filter_val = "(All)"
-                                else:
-                                    filter_val = selected_display.rsplit(" (", 1)[0]
-                                
-                                filter_col = team_type
+                            # Sort dragged tokens into the app's canonical slot order,
+                            # keeping each token's exact dragged coordinates.
+                            dragged_pairs = [
+                                (
+                                    str(token.get('position', '')).strip().upper(),
+                                    float(token.get('top', 50)),
+                                    float(token.get('left', 50)),
+                                )
+                                for token in dragged_tokens
+                                if str(token.get('position', '')).strip().upper() in POSITION_LIMITS
+                            ]
+                            dragged_pairs.sort(key=lambda item: POSITION_ORDER.index(item[0]))
+                            custom_positions = [position for position, _, _ in dragged_pairs]
+                            custom_coords = [(top, left) for _, top, left in dragged_pairs]
+
+                            if len(custom_positions) != 11:
+                                st.warning("Sân kéo thả chưa đủ 11 token.")
+                            elif not is_valid_edit_position_formation(custom_positions):
+                                defenders, midfielders, attackers = _formation_line_counts(custom_positions)
+                                counts = _formation_counts(custom_positions)
+                                problems = []
+                                if counts['DMF'] < 1:
+                                    problems.append("cần tối thiểu 1 DMF")
+                                if not 3 <= defenders <= 5:
+                                    problems.append("cần 3–5 hậu vệ")
+                                if not 2 <= midfielders <= 6:
+                                    problems.append("cần 2–6 tiền vệ")
+                                if not 1 <= attackers <= 4:
+                                    problems.append("cần 1–4 tiền đạo")
+                                if counts['CF'] < 1:
+                                    problems.append("cần ít nhất 1 CF")
+                                if counts['DMF'] + counts['CMF'] + counts['AMF'] < 2:
+                                    problems.append("tuyến giữa DMF/CMF/AMF cần ít nhất 2 người")
+                                if counts['LB'] != counts['RB'] or counts['LMF'] != counts['RMF'] or counts['LWF'] != counts['RWF']:
+                                    problems.append("hai cánh phải cân bằng LB/RB, LMF/RMF, LWF/RWF")
+                                st.warning(
+                                    f"Hình dạng {defenders}-{midfielders}-{attackers} chưa hợp lệ: "
+                                    + ", ".join(problems or ["vượt giới hạn vị trí"])
+                                    + ". Kéo token sang vùng khác để sửa."
+                                )
                             else:
-                                st.selectbox("Value:", ["-"], disabled=True)
-                    if build_mode == "🎲 Randomize Squad":
-                        sort_mode = 'random'
-                        if 'random_squad_seed' not in st.session_state:
-                            st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                        if lock_formation_enabled:
-                            st.session_state.random_squad_formation = locked_formation
-                            locked_feasible = is_formation_feasible(df, locked_formation, filter_col, filter_val)
-                            if not locked_feasible:
-                                st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
+                                locked_formation = register_custom_formation(custom_positions, custom_coords)
+                                lock_formation_enabled = locked_formation is not None
+                                st.caption(f"✅ 🔒 Formation tùy biến: **{locked_formation}**")
+                
+                if build_mode in ["By Team/League", "🎲 Randomize Squad"]:
+                    # Giao diện chọn Team
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        team_type = st.selectbox("Filter by:", ["(All)", "Club", "Nation", "League", "Region"])
+                    with col_b:
+                        if team_type != "(All)":
+                            # --- CẬP NHẬT: SẮP XẾP THEO SỐ LƯỢNG GIẢM DẦN (GIỐNG TAB THỦ CÔNG) ---
+                            # 1. Đếm số lượng
+                            group_counts = df.groupby(team_type)['Player'].nunique().to_dict()
+                            
+                            # 2. Lấy danh sách duy nhất và loại bỏ giá trị rỗng
+                            unique_vals = [x for x in df[team_type].astype(str).unique() if str(x).strip()]
+                            
+                            # 3. Sort: Ưu tiên số lượng giảm dần -> Sau đó đến tên A-Z (để đẹp hơn nếu bằng số lượng)
+                            sorted_opts = sorted(unique_vals, key=lambda x: group_counts.get(x, 0), reverse=True)
+                            
+                            # 4. Format hiển thị: "Tên (Số lượng)"
+                            formatted_opts = [f"{opt} ({group_counts.get(opt, 0)})" for opt in sorted_opts]
+                            
+                            # 5. Tạo Selectbox
+                            selected_display = st.selectbox(f"Choose {team_type}:", ["(All)"] + formatted_opts)
+                            
+                            # 6. Tách giá trị thực để lọc (Bỏ phần số lượng đi)
+                            if selected_display == "(All)":
+                                filter_val = "(All)"
+                            else:
+                                filter_val = selected_display.rsplit(" (", 1)[0]
+                            
+                            filter_col = team_type
                         else:
-                            current_random_formation = st.session_state.get('random_squad_formation')
-                            if current_random_formation not in ALL_FORMATIONS or not is_formation_feasible(
-                                df, current_random_formation, filter_col, filter_val
-                            ):
-                                st.session_state.random_squad_formation = get_random_feasible_formation(
-                                    df, filter_col, filter_val, seed=st.session_state.random_squad_seed
-                                ) or next(iter(ALL_FORMATIONS))
-                        if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
-                            st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                            if not lock_formation_enabled:
-                                st.session_state.random_squad_formation = get_random_feasible_formation(
-                                    df,
-                                    filter_col,
-                                    filter_val,
-                                    exclude=st.session_state.random_squad_formation,
-                                    seed=st.session_state.random_squad_seed,
-                                ) or st.session_state.random_squad_formation
-                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
-                    elif build_mode == "By Stats":
-                        # Giao diện chọn loại Squad
-                        stat_category = st.radio(
-                            "Choose squad category:",
-                            ["Special Squads", "Stat + Direction"],
-                            horizontal=True,
-                            label_visibility="collapsed"
-                        )
+                            st.selectbox("Value:", ["-"], disabled=True)
+                if build_mode == "🎲 Randomize Squad":
+                    sort_mode = 'random'
+                    if 'random_squad_seed' not in st.session_state:
+                        st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                    if lock_formation_enabled:
+                        st.session_state.random_squad_formation = locked_formation
+                        locked_feasible = is_formation_feasible(df, locked_formation, filter_col, filter_val)
+                        if not locked_feasible:
+                            st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
+                    else:
+                        current_random_formation = st.session_state.get('random_squad_formation')
+                        if current_random_formation not in ALL_FORMATIONS or not is_formation_feasible(
+                            df, current_random_formation, filter_col, filter_val
+                        ):
+                            st.session_state.random_squad_formation = get_random_feasible_formation(
+                                df, filter_col, filter_val, seed=st.session_state.random_squad_seed
+                            ) or next(iter(ALL_FORMATIONS))
+                    if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
+                        st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                        if not lock_formation_enabled:
+                            st.session_state.random_squad_formation = get_random_feasible_formation(
+                                df,
+                                filter_col,
+                                filter_val,
+                                exclude=st.session_state.random_squad_formation,
+                                seed=st.session_state.random_squad_seed,
+                            ) or st.session_state.random_squad_formation
+                    st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
+                elif build_mode == "By Stats":
+                    # Giao diện chọn loại Squad
+                    stat_category = st.radio(
+                        "Choose squad category:",
+                        ["Special Squads", "Stat + Direction"],
+                        horizontal=True,
+                        label_visibility="collapsed"
+                    )
 
-                        if stat_category == "Special Squads":
-                            stat_type = st.selectbox("Special squad criteria:", [label for label, _ in SPECIAL_SQUAD_OPTIONS])
-                            sort_mode = dict(SPECIAL_SQUAD_OPTIONS).get(stat_type, 'rating_desc')
-                            stat_field = None
-                            stat_direction = None
-                        else:
-                            col_a, col_b = st.columns([2, 1])
-                            with col_a:
-                                stat_field = st.selectbox(
-                                    "Stat field:",
-                                    [label for label, _ in GENERIC_SQUAD_FIELDS],
-                                    label_visibility="collapsed"
-                                )
-                            with col_b:
-                                stat_direction = st.selectbox(
-                                    "Direction:",
-                                    [label for label, _ in GENERIC_SORT_DIRECTIONS],
-                                    label_visibility="collapsed"
-                                )
-                            direction = 'desc' if stat_direction == 'Highest first' else 'asc'
-                            stat_key = dict(GENERIC_SQUAD_FIELDS).get(stat_field, 'rating')
-                            sort_mode = f"{stat_key}_{direction}"
-                            stat_type = f"{stat_field} ({stat_direction})"
+                    if stat_category == "Special Squads":
+                        stat_type = st.selectbox("Special squad criteria:", [label for label, _ in SPECIAL_SQUAD_OPTIONS])
+                        sort_mode = dict(SPECIAL_SQUAD_OPTIONS).get(stat_type, 'rating_desc')
+                        stat_field = None
+                        stat_direction = None
+                    else:
+                        col_a, col_b = st.columns([2, 1])
+                        with col_a:
+                            stat_field = st.selectbox(
+                                "Stat field:",
+                                [label for label, _ in GENERIC_SQUAD_FIELDS],
+                                label_visibility="collapsed"
+                            )
+                        with col_b:
+                            stat_direction = st.selectbox(
+                                "Direction:",
+                                [label for label, _ in GENERIC_SORT_DIRECTIONS],
+                                label_visibility="collapsed"
+                            )
+                        direction = 'desc' if stat_direction == 'Highest first' else 'asc'
+                        stat_key = dict(GENERIC_SQUAD_FIELDS).get(stat_field, 'rating')
+                        sort_mode = f"{stat_key}_{direction}"
+                        stat_type = f"{stat_field} ({stat_direction})"
 
-        st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
+    st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
 
         # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
         
