@@ -1418,7 +1418,7 @@ POSITION_LIMITS = {
     'GK': (1, 1),
     'LB': (0, 1), 'CB': (2, 3), 'RB': (0, 1),
     'DMF': (1, 4), 'CMF': (0, 3), 'LMF': (0, 1), 'RMF': (0, 1), 'AMF': (0, 3),
-    'LWF': (0, 1), 'RWF': (0, 1), 'SS': (0, 2), 'CF': (0, 2),
+    'LWF': (0, 1), 'RWF': (0, 1), 'SS': (0, 2), 'CF': (1, 2),
 }
 DEFENDER_POSITIONS = ('LB', 'CB', 'RB')
 MIDFIELD_POSITIONS = ('DMF', 'CMF', 'LMF', 'RMF', 'AMF')
@@ -1460,9 +1460,9 @@ def is_valid_edit_position_formation(positions):
         return False
     if counts['LWF'] != counts['RWF']:
         return False
-    # A central forward presence (SS/CF) is required; wide-only fronts are not
-    # generated. This also keeps every generated shape usable by the builder.
-    return counts['SS'] + counts['CF'] >= 1
+    # At least one CF is always required (enforced by POSITION_LIMITS above);
+    # an SS-only front is not generated.
+    return counts['CF'] >= 1
 
 
 def formation_name_for_positions(positions, prefix='Edit Position'):
@@ -5142,7 +5142,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, 2 CF, tối thiểu 1 DMF); Hai cánh luôn cân bằng LB/RB, LMF/RMF, LWF/RWF; Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
+            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, tối thiểu 1 DMF và 1 CF); Hai cánh luôn cân bằng LB/RB, LMF/RMF, LWF/RWF; Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5252,8 +5252,8 @@ def main():
                                 problems.append("cần 2–6 tiền vệ")
                             if not 1 <= attackers <= 4:
                                 problems.append("cần 1–4 tiền đạo")
-                            if counts['SS'] + counts['CF'] < 1:
-                                problems.append("cần ít nhất 1 SS/CF")
+                            if counts['CF'] < 1:
+                                problems.append("cần ít nhất 1 CF")
                             if counts['LB'] != counts['RB'] or counts['LMF'] != counts['RMF'] or counts['LWF'] != counts['RWF']:
                                 problems.append("hai cánh phải cân bằng LB/RB, LMF/RMF, LWF/RWF")
                             st.warning(
