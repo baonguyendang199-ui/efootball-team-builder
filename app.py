@@ -5237,16 +5237,64 @@ def main():
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
                     if custom_formation_selected:
-                        st.markdown("**Edit Position — đặt số lượng từng vị trí**")
-                        custom_counts = {}
-                        custom_defaults = {
-                            'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0,
-                            'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1,
-                        }
+                        st.markdown("**Edit Position — chọn preset nhỏ rồi chỉnh từng vị trí**")
                         custom_positions_order = [
                             'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF',
                             'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF',
                         ]
+                        # Small starting presets only: they pre-fill the counts
+                        # below, then every position remains editable. They are
+                        # not a manual formation list for Smart/Randomize.
+                        custom_presets = {
+                            '4-3-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
+                            '4-2-3-1': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 2, 'CMF': 0, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 1},
+                            '4-4-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 0, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
+                            '3-5-2': {'LB': 0, 'CB': 3, 'RB': 0, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
+                            '5-3-2': {'LB': 1, 'CB': 3, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
+                            '4-1-2-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 0, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
+                        }
+
+                        def apply_custom_preset():
+                            preset_name = st.session_state.get('custom_formation_preset', '4-3-3')
+                            for position, count in custom_presets[preset_name].items():
+                                st.session_state[f"custom_formation_{position.lower()}_v2"] = count
+
+                        for position, count in custom_presets['4-3-3'].items():
+                            st.session_state.setdefault(f"custom_formation_{position.lower()}_v2", count)
+                        st.selectbox(
+                            "Preset bắt đầu:",
+                            list(custom_presets.keys()),
+                            index=0,
+                            key="custom_formation_preset",
+                            on_change=apply_custom_preset,
+                            help="Chọn preset để điền sẵn số lượng vị trí, sau đó chỉnh tiếp ở dưới như Edit Position.",
+                        )
+
+                        # Mini pitch preview of the current counts.
+                        preview_positions = ['GK']
+                        for position in custom_positions_order:
+                            preview_positions.extend(
+                                [position] * int(st.session_state.get(f"custom_formation_{position.lower()}_v2", 0))
+                            )
+                        preview_coords = _generated_formation_coords(preview_positions)
+                        preview_dots = ''.join(
+                            f"<div style='position:absolute;top:{top}%;left:{left}%;transform:translate(-50%,-50%);"
+                            f"background:#f8fafc;color:#14532d;border:1px solid #14532d;border-radius:999px;"
+                            f"padding:1px 5px;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap'>{position}</div>"
+                            for position, (top, left) in zip(preview_positions, preview_coords)
+                        )
+                        st.markdown(
+                            "<div style='position:relative;height:240px;max-width:420px;margin:4px auto 10px;"
+                            "background:linear-gradient(180deg,#166534,#14532d);border:2px solid rgba(255,255,255,.65);"
+                            "border-radius:10px;overflow:hidden'>"
+                            "<div style='position:absolute;left:0;right:0;top:50%;border-top:1px solid rgba(255,255,255,.55)'></div>"
+                            "<div style='position:absolute;left:50%;top:50%;width:74px;height:74px;border:1px solid rgba(255,255,255,.55);"
+                            "border-radius:50%;transform:translate(-50%,-50%)'></div>"
+                            f"{preview_dots}</div>",
+                            unsafe_allow_html=True,
+                        )
+
+                        custom_counts = {}
                         for row_start in range(0, len(custom_positions_order), 4):
                             custom_cols = st.columns(4)
                             for custom_col, position in zip(custom_cols, custom_positions_order[row_start:row_start + 4]):
@@ -5256,7 +5304,6 @@ def main():
                                         position,
                                         min_value=minimum,
                                         max_value=maximum,
-                                        value=custom_defaults[position],
                                         step=1,
                                         key=f"custom_formation_{position.lower()}_v2",
                                     )
