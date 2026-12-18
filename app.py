@@ -1123,8 +1123,9 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     """Chấm một thẻ ứng viên: nên lấy hay bỏ qua, theo đúng tiêu chí
-    của chế độ 'Nên lấy thẻ nào' (chen vào Top 23 squad mục tiêu,
-    trùng bản tốt hơn thì loại; POTW xét mặc định +3, còn lại +4).
+    của chế độ 'Nên lấy thẻ nào' (chen vào Top 23 squad mục tiêu;
+    chỉ loại khi trùng đúng Club+Nation+League với bản bằng/tốt hơn,
+    bản khác đội xét bình thường; POTW xét mặc định +3, còn lại +4).
     Dùng chung cho so sánh nhiều thẻ và preview realtime ở Add/Upgrade."""
     _df_eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
     _scraped_rating = int(_info.get('Rating', 0) or 0)
@@ -1197,17 +1198,22 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     # 4) Trùng với kho
     _same = df[df['Player'].astype(str).str.lower() == str(_info['Player']).strip().lower()]
     if not _same.empty:
-        _exact = _same[_same['Club'].astype(str) == str(_club)]
+        # Chỉ trùng ĐÚNG Club+Nation+League mới là cùng một phiên bản;
+        # bản khác đội (vd Yamal Arsenal vs Yamal Barcelona) là thẻ
+        # phục vụ squad khác, xét bình thường theo Top 23 mục tiêu.
+        _exact = _same[(_same['Club'].astype(str) == str(_club))
+                       & (_same['Nation'].astype(str) == str(_nation))
+                       & (_same['League'].astype(str) == str(_league))]
         if not _exact.empty:
             _old_best = int(pd.to_numeric(_exact['Rating'], errors='coerce').max())
             if _rating > _old_best:
                 _score += min(_rating - _old_best, 5)
-                _reasons.append(f"Đã có bản cũ {_old_best} cùng CLB — đây là bản nâng cấp +{_rating - _old_best}")
+                _reasons.append(f"Đã có bản cũ {_old_best} cùng Club/Nation/League — đây là bản nâng cấp +{_rating - _old_best}")
             else:
                 _score -= 15
-                _reasons.append(f"Đã có bản {_old_best} cùng CLB bằng/tốt hơn — lấy thêm là trùng (−15)")
+                _reasons.append(f"Đã có bản {_old_best} cùng Club/Nation/League bằng/tốt hơn — lấy thêm là trùng (−15)")
         else:
-            _score -= 3; _reasons.append("Đã có phiên bản khác CLB trong kho (−3)")
+            _score -= 3; _reasons.append("Đã có phiên bản khác Club/Nation/League trong kho (−3)")
     # 5) TIÊU CHÍ CHÍNH: có chen được vào Top 23 squad mục tiêu trong kho không?
     # (Mbappe 102 mà kho đã có bản 107 / Top 23 toàn thẻ mạnh hơn -> không phục vụ build squad)
     # Đồng rating: ai thuộc thêm target club/nation/league thì xếp trên
@@ -1278,8 +1284,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
     # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
     _score = _squad_points + (_score - _rating) + max(0, _rating - 95)
-    # Check trùng TOÀN KHO: đã có phiên bản của chính cầu thủ này
-    # (bất kỳ club nào) rating bằng/tốt hơn -> không lấy nữa
+    # Check trùng: CHỈ chặn khi đã có phiên bản rating bằng/tốt hơn
+    # trùng đúng Club+Nation+League (cùng một phiên bản thẻ). Bản
+    # khác đội không chặn — nó phục vụ squad mục tiêu khác, cứ xét
+    # theo cổng Top 23 ở trên (thẻ yếu không vào Top 23 nào thì
+    # vẫn Bỏ qua như thường).
     def _norm_name(_n):
         _n = unicodedata.normalize('NFKD', str(_n))
         _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
@@ -1287,10 +1296,14 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _same = df[df['Player'].astype(str).map(_norm_name) == _norm_name(_info['Player'])].copy()
     _same['_r'] = pd.to_numeric(_same['Rating'], errors='coerce')
     _same = _same.dropna(subset=['_r'])
-    _best_same = int(_same['_r'].max()) if not _same.empty else None
+    _exact_same = _same[(_same['Club'].astype(str) == str(_club))
+                        & (_same['Nation'].astype(str) == str(_nation))
+                        & (_same['League'].astype(str) == str(_league))]
+    _best_same = int(_exact_same['_r'].max()) if not _exact_same.empty else None
+    _best_any = int(_same['_r'].max()) if not _same.empty else None
     _dup_better = any('trùng (−15)' in _r for _r in _reasons)
     if _best_same is not None and _best_same >= _rating:
-        _best_row = _same.loc[_same['_r'].idxmax()]
+        _best_row = _exact_same.loc[_exact_same['_r'].idxmax()]
         _reasons.append(
             f"⛔ Đã có phiên bản tốt hơn trong kho: {_best_row['Player']} "
             f"{_best_same} ({_best_row.get('Club', '')}) ≥ thẻ này {_rating} — không lấy"
@@ -1300,6 +1313,8 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _score = min(_score, 0)
     elif _best_same is not None:
         _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
+    elif _best_any is not None:
+        _reasons.append(f"Kho đã có phiên bản khác Club/Nation/League (tốt nhất {_best_any}) — bản này phục vụ squad khác, xét theo Top 23 mục tiêu")
     if _dup_better or not _enters:
         _verdict = "⏭️ Bỏ qua"
     elif _completes or _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
