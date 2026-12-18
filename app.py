@@ -5735,65 +5735,50 @@ def main():
                 if is_bench_player(row.get('Is Bench', False)):
                     st.caption("🪑 Bench")
 
-            # Cho phép đổi vị trí gốc ngay trong popup: vị trí được chọn
-            # nhân đôi điểm, các vị trí còn lại thành vị trí phụ (x1).
-            # Chỉ đổi cách tính điểm ở đây, không sửa dữ liệu cầu thủ.
-            selected_primary = primary_position
-            if len(positions) > 1:
-                # Only offer primary choices that change the recommended
-                # skill SET: if two choices give the same 5 skills (order
-                # may differ), keep the first and hide the duplicate.
-                _seen_skill_sets = set()
-                _primary_options = []
-                for _candidate in positions:
-                    _ordered = [_candidate] + [p for p in positions if p != _candidate]
-                    _skills = frozenset(
-                        entry['skill'] for entry in get_combined_recommended_skills(
-                            _ordered,
-                            str(row.get('Skills', '')),
-                            count=5,
-                            is_bench=is_bench_player(row.get('Is Bench', False)),
-                        )
-                    )
-                    if _skills not in _seen_skill_sets:
-                        _seen_skill_sets.add(_skills)
-                        _primary_options.append(_candidate)
-                if len(_primary_options) > 1:
-                    primary_nonce = st.session_state.get(f"skill_primary_nonce_{idx}", 0)
-                    selected_primary = st.radio(
-                        "Vị trí gốc (×2 điểm)",
-                        _primary_options,
-                        index=0,
-                        horizontal=True,
-                        key=f"skill_primary_position_{idx}_{primary_nonce}",
-                    )
-            ordered_positions = [selected_primary] + [
-                position for position in positions if position != selected_primary
-            ]
+            # No primary selector: try every position as the x2 primary,
+            # keep the distinct skill sets, and merge them into one list.
+            # Skills shared by every variant keep a plain number; where
+            # variants differ, alternatives are sub-numbered (5.1, 5.2).
+            _variants = []
+            _seen_skill_sets = set()
+            for _candidate in positions:
+                _ordered = [_candidate] + [p for p in positions if p != _candidate]
+                _combined = get_combined_recommended_skills(
+                    _ordered,
+                    str(row.get('Skills', '')),
+                    count=5,
+                    is_bench=is_bench_player(row.get('Is Bench', False)),
+                )
+                _skill_set = frozenset(entry['skill'] for entry in _combined)
+                if _skill_set not in _seen_skill_sets:
+                    _seen_skill_sets.add(_skill_set)
+                    _variants.append(_combined)
 
             st.markdown("**Skill gốc:**")
             st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
             st.divider()
-            combined = get_combined_recommended_skills(
-                ordered_positions,
-                str(row.get('Skills', '')),
-                count=5,
-                is_bench=is_bench_player(row.get('Is Bench', False)),
-            )
-            positions_label = " + ".join(
-                f"{position} (gốc)" if position == selected_primary else f"{position} (phụ)"
-                for position in ordered_positions
-            )
-            st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
-            st.caption("Vị trí gốc nhân đôi điểm, vị trí phụ tính một lần; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
-            for number, entry in enumerate(combined, start=1):
-                if entry['score'] is None:
-                    st.markdown(f"**{number}. {entry['skill']}** — bắt buộc cho Bench")
-                else:
-                    st.markdown(
-                        f"**{number}. {entry['skill']}** — {entry['score']} điểm · "
-                        f"dùng cho {', '.join(entry['positions'])}"
-                    )
+            st.markdown(f"#### 🎯 5 skill cần thêm — xét {' + '.join(positions)}")
+            st.caption("Mỗi vị trí lần lượt làm gốc nhân đôi điểm, các vị trí còn lại tính một lần, rồi gộp các bộ skill khác nhau thành một danh sách; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
+            _shown_skills = set()
+            for _rank in range(5):
+                _entries = []
+                for _variant in _variants:
+                    if _rank < len(_variant):
+                        _entry = _variant[_rank]
+                        if _entry['skill'] not in _shown_skills and all(
+                            _e['skill'] != _entry['skill'] for _e in _entries
+                        ):
+                            _entries.append(_entry)
+                for _sub, _entry in enumerate(_entries, start=1):
+                    _shown_skills.add(_entry['skill'])
+                    _label = str(_rank + 1) if len(_entries) == 1 else f"{_rank + 1}.{_sub}"
+                    if _entry['score'] is None:
+                        st.markdown(f"**{_label}. {_entry['skill']}** — bắt buộc cho Bench")
+                    else:
+                        st.markdown(
+                            f"**{_label}. {_entry['skill']}** — {_entry['score']} điểm · "
+                            f"dùng cho {', '.join(_entry['positions'])}"
+                        )
 
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
         with st.container(border=True):
