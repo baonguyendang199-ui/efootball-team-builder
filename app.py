@@ -6125,30 +6125,50 @@ def main():
                     st.error(f"❌ {_r['Player']}: {_r['error']}")
                 if _ok:
                     _ranked = sorted(_ok, key=lambda r: r['Score'], reverse=True)
-                    st.subheader("📊 Bảng so sánh")
-                    st.dataframe(pd.DataFrame([{
-                        'Cầu thủ': r['Player'], 'Rating': r['Rating'], 'Vị trí': r['Position'],
-                        'Club': r['Club'], 'Nation': r['Nation'], 'League': r['League'],
-                        'Loại': r['Type'], 'Vào Top 23': ', '.join(r.get('Enters') or []) or '—', 'Điểm': r['Score'],
-                    } for r in _ranked]), use_container_width=True, hide_index=True)
-
-                    st.subheader("Bước 1 — Nên lấy những ai để build squad?")
                     _take = [r for r in _ranked if r['Verdict'] in ("🔥 Nên lấy mạnh", "✅ Nên lấy")]
-                    if _take:
-                        for r in _take:
-                            st.markdown(f"- {r['Verdict']}: **{r['Player']}** ({r['Rating']} {r['Position']}, {r['Club']}) — vào {', '.join(r.get('Enters') or [])} — {r['Score']} điểm")
-                    else:
-                        st.markdown("Chưa thẻ nào đạt ngưỡng nên lấy so với kho hiện tại. Nếu buộc phải chọn, lấy người đứng đầu bảng xếp hạng bên dưới.")
-
-                    st.subheader("Bước 2 — Thứ tự ưu tiên lấy (cao → thấp)")
-                    for _i, r in enumerate(_ranked, 1):
-                        with st.expander(f"{_i}. {r['Player']} — {r['Rating']} {r['Position']} · {r['Club']} · {r['Score']} điểm · {r['Verdict']}", expanded=(_i == 1)):
-                            st.caption(f"🏴 {r['Nation']} · 🏆 {r['League']} · {r['Type']} · Form: {r['Form'] or '-'}")
+                    _skip = [r for r in _ranked if r not in _take]
+                    st.markdown(
+                        f"<div style='display:flex;gap:8px;margin:6px 0 2px'>"
+                        f"<div style='flex:1;background:rgba(46,204,113,.15);border:1px solid rgba(46,204,113,.5);border-radius:12px;padding:10px;text-align:center'>"
+                        f"<div style='font-size:1.6rem;font-weight:800;color:#2ecc71'>{len(_take)}</div><div style='font-size:.8rem;opacity:.8'>✅ NÊN LẤY</div></div>"
+                        f"<div style='flex:1;background:rgba(231,76,60,.12);border:1px solid rgba(231,76,60,.45);border-radius:12px;padding:10px;text-align:center'>"
+                        f"<div style='font-size:1.6rem;font-weight:800;color:#e74c3c'>{len(_skip)}</div><div style='font-size:.8rem;opacity:.8'>⏭️ BỎ QUA</div></div></div>",
+                        unsafe_allow_html=True)
+                    def _pick_card(_i, r):
+                        _good = r['Verdict'] != "⏭️ Bỏ qua"
+                        _color = '#2ecc71' if _good else '#e74c3c'
+                        _icon = '🔥' if 'mạnh' in r['Verdict'] else ('✅' if _good else '⏭️')
+                        _chips = ''.join(
+                            f"<span style='background:rgba(46,204,113,.18);border:1px solid rgba(46,204,113,.55);border-radius:999px;padding:2px 9px;font-size:.72rem;margin:2px 3px 0 0;display:inline-block'>🎯 {_e}</span>"
+                            for _e in (r.get('Enters') or []))
+                        if not _chips:
+                            _why = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), 'Không vào được Top 23 squad mục tiêu nào')
+                            _chips = f"<span style='background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.5);border-radius:999px;padding:2px 9px;font-size:.72rem;display:inline-block'>{_why}</span>"
+                        st.markdown(
+                            f"<div style='display:flex;gap:12px;align-items:center;border:1px solid {_color}66;border-left:5px solid {_color};"
+                            f"border-radius:14px;padding:10px 12px;margin:8px 0;background:rgba(128,128,128,.06)'>"
+                            f"<div style='text-align:center;min-width:52px'><div style='font-size:1.7rem;font-weight:800;line-height:1;color:{_color}'>{r['Rating']}</div>"
+                            f"<div style='font-size:.75rem;font-weight:700;opacity:.85'>{r['Position']}</div></div>"
+                            f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
+                            f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
+                            f"<div>{_chips}</div></div>"
+                            f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
+                            f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>",
+                            unsafe_allow_html=True)
+                        with st.expander(f"Lý do — {r['Player']}"):
                             for _reason in r['Reasons']:
                                 st.markdown(f"- {_reason}")
-                            if not r['Reasons']:
-                                st.markdown("- Không có điểm cộng/trừ đặc biệt so với kho hiện tại.")
-                    st.caption("Tiêu chí chính: thẻ có chen được vào Top 23 của squad mục tiêu (club/nation/league) trong kho của bạn không, và nâng ngưỡng squad lên bao nhiêu. Rating cao mà không vào được Top 23 nào (ví dụ đã có bản mạnh hơn) thì xếp Bỏ qua. Điểm phụ: nhu cầu vị trí, loại thẻ, form, đa năng, trùng lặp.")
+                    if _take:
+                        st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
+                        for _i, r in enumerate(_take, 1):
+                            _pick_card(_i, r)
+                    else:
+                        st.info("Không thẻ nào vào được Top 23 squad mục tiêu trong kho của bạn.")
+                    if _skip:
+                        st.subheader("⏭️ Bỏ qua")
+                        for _i, r in enumerate(_skip, len(_take) + 1):
+                            _pick_card(_i, r)
+                    st.caption("Tiêu chí: vào được Top 23 squad mục tiêu (club/nation/league) trong kho + nâng ngưỡng squad. Đã có bản tốt hơn hoặc không vào được Top 23 nào thì Bỏ qua.")
             else:
                 if not st.session_state.add_show_form:
                     st.markdown("### 🔗 Step 1: Enter PESDB URL")
