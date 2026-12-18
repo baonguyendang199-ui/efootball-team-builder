@@ -5051,13 +5051,6 @@ def main():
                             other_formations = [name for name in formation_choices if name != current_formation]
                             st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                        half_view = st.radio(
-                            "Xem đội hình:",
-                            ["Hiệp 1", "Hiệp 2"],
-                            horizontal=True,
-                            key="random_squad_half_view",
-                        )
-                        second_half_enabled = half_view == "Hiệp 2"
                     elif build_mode == "By Stats":
                         # Giao diện chọn loại Squad
                         stat_category = st.radio(
@@ -5125,20 +5118,7 @@ def main():
                             filter_col=filter_col, filter_val=filter_val,
                             random_seed=st.session_state.random_squad_seed,
                         )
-                        if second_half_enabled and best_squad:
-                            best_squad, second_half_swaps = apply_second_half_swaps(
-                                best_squad,
-                                FORMATIONS.get(found_name, []),
-                                seed=st.session_state.random_squad_seed + 1,
-                                swap_count=5,
-                            )
-                            if len(second_half_swaps) == 5:
-                                st.session_state['random_squad_second_half_swaps'] = second_half_swaps
-                            else:
-                                st.session_state['random_squad_second_half_swaps'] = []
-                                st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
-                        else:
-                            st.session_state['random_squad_second_half_swaps'] = []
+                        st.session_state['random_squad_second_half_swaps'] = []
                 else:
                     with st.spinner(f"🤖 Scanning {len(FORMATIONS)} formations to find the optimal squad..."):
                         found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
@@ -5288,12 +5268,30 @@ def main():
                             metric_to_show = 'Type'
                 # ... (Phần code tính toán logic metric_to_show ở trên giữ nguyên) ...
 
-                # --- BẮT ĐẦU THAY ĐỔI TỪ ĐÂY ---
-                # Thay vì chia cột, hiển thị Full width
-                st.write("") # Spacer
-                
-                # Gọi hàm render mới
-                render_pitch_view(best_squad, formation_name=found_name, sort_mode=sort_mode)
+                display_squad = best_squad
+                if build_mode == "🎲 Randomize Squad":
+                    _, toggle_col, _ = st.columns([1, 2, 1])
+                    with toggle_col:
+                        half_view = st.radio(
+                            "Xem đội hình:",
+                            ["Hiệp 1", "Hiệp 2"],
+                            horizontal=True,
+                            label_visibility="collapsed",
+                            key="random_squad_half_view",
+                        )
+                    if half_view == "Hiệp 2":
+                        display_squad, second_half_swaps = apply_second_half_swaps(
+                            best_squad,
+                            FORMATIONS.get(found_name, []),
+                            seed=st.session_state.random_squad_seed + 1,
+                            swap_count=5,
+                        )
+                        st.session_state['random_squad_second_half_swaps'] = second_half_swaps
+                        if len(second_half_swaps) != 5:
+                            st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
+                    st.session_state['last_built_squad'] = display_squad
+
+                render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode)
                
 
         # Manual squad tab removed.
