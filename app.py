@@ -6163,39 +6163,42 @@ def main():
                         f"<div style='font-size:1.6rem;font-weight:800;color:#e74c3c'>{len(_skip)}</div><div style='font-size:.8rem;opacity:.8'>⏭️ BỎ QUA</div></div></div>",
                         unsafe_allow_html=True)
                     def _pick_card(_i, r):
-                        _good = r['Verdict'] != "⏭️ Bỏ qua"
-                        _color = '#2ecc71' if _good else '#e74c3c'
-                        _icon = '🔥' if 'mạnh' in r['Verdict'] else ('✅' if _good else '⏭️')
-                        _chips = ''.join(
-                            f"<span style='background:rgba(46,204,113,.18);border:1px solid rgba(46,204,113,.55);border-radius:999px;padding:2px 9px;font-size:.72rem;margin:2px 3px 0 0;display:inline-block'>🎯 {_e}</span>"
-                            for _e in (r.get('Enters') or []))
-                        if not _chips:
-                            _why = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), 'Không vào được Top 23 squad mục tiêu nào')
-                            _chips = f"<span style='background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.5);border-radius:999px;padding:2px 9px;font-size:.72rem;display:inline-block'>{_why}</span>"
-                        if _good:
-                            _r4 = r['Rating']; _r3 = _r4 - 1
-                            if r.get('Dup3'):
-                                _s3 = f"⚠️ +3 → {_r3}: đã có bản {r.get('BestSame')} tốt hơn — loại"
-                                _c3 = '#e67e22'
-                            elif r.get('Enters3'):
-                                _s3 = f"✅ +3 → {_r3}: vẫn vào Top 23"
-                                _c3 = '#2ecc71'
-                            else:
-                                _s3 = f"⚠️ +3 → {_r3}: không đủ lọt Top 23 — chỉ lấy nếu +4"
-                                _c3 = '#e67e22'
-                            _chips += (f"<div style='font-size:.74rem;margin-top:4px'>"
-                                       f"<span style='color:#2ecc71;font-weight:700'>+4 → {_r4}: lấy</span>"
-                                       f" &nbsp;·&nbsp; <span style='color:{_c3};font-weight:700'>{_s3}</span></div>")
+                        _good4 = r['Verdict'] != "⏭️ Bỏ qua"
+                        _good3 = bool(r.get('Enters3')) and not r.get('Dup3')
+                        def _face(_rating, _plus, _good, _enters, _why):
+                            _color = '#2ecc71' if _good else '#e74c3c'
+                            _icon = '✅' if _good else '⏭️'
+                            _chips = ''.join(
+                                f"<span style='background:rgba(46,204,113,.18);border:1px solid rgba(46,204,113,.55);border-radius:999px;padding:2px 9px;font-size:.72rem;margin:2px 3px 0 0;display:inline-block'>🎯 {_e}</span>"
+                                for _e in (_enters or []))
+                            if not _chips:
+                                _chips = f"<span style='background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.5);border-radius:999px;padding:2px 9px;font-size:.72rem;display:inline-block'>{_why}</span>"
+                            return (
+                                f"<div style='display:flex;gap:12px;align-items:center;height:100%;box-sizing:border-box;"
+                                f"border:1px solid {_color}66;border-left:5px solid {_color};border-radius:14px;padding:10px 12px;background:rgba(128,128,128,.06)'>"
+                                f"<div style='text-align:center;min-width:52px'><div style='font-size:1.7rem;font-weight:800;line-height:1;color:{_color}'>{_rating}</div>"
+                                f"<div style='font-size:.75rem;font-weight:700;opacity:.85'>{r['Position']}</div>"
+                                f"<div style='font-size:.68rem;font-weight:800;color:{_color}'>{_plus}</div></div>"
+                                f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
+                                f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
+                                f"<div>{_chips}</div>"
+                                f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để lật xem trường hợp {'+3' if _plus == '+4' else '+4'} ⇄</div></div>"
+                                f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
+                                f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
+                        _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), 'Không vào được Top 23 squad mục tiêu nào')
+                        _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
+                                 else 'Không đủ lọt Top 23 squad mục tiêu nào — loại')
+                        _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4)
+                        _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3)
                         st.markdown(
-                            f"<div style='display:flex;gap:12px;align-items:center;border:1px solid {_color}66;border-left:5px solid {_color};"
-                            f"border-radius:14px;padding:10px 12px;margin:8px 0;background:rgba(128,128,128,.06)'>"
-                            f"<div style='text-align:center;min-width:52px'><div style='font-size:1.7rem;font-weight:800;line-height:1;color:{_color}'>{r['Rating']}</div>"
-                            f"<div style='font-size:.75rem;font-weight:700;opacity:.85'>{r['Position']}</div></div>"
-                            f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
-                            f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
-                            f"<div>{_chips}</div></div>"
-                            f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
-                            f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>",
+                            "<style>.pick-flip{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}"
+                            ".pick-inner{position:relative;transition:transform .45s ease;transform-style:preserve-3d;min-height:118px}"
+                            ".pick-flip.flipped .pick-inner{transform:rotateY(180deg)}"
+                            ".pick-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}"
+                            ".pick-back{transform:rotateY(180deg)}</style>"
+                            f"<div class='pick-flip' onclick=\"this.classList.toggle('flipped')\"><div class='pick-inner'>"
+                            f"<div class='pick-face'>{_front}</div><div class='pick-face pick-back'>{_back}</div>"
+                            "</div></div>",
                             unsafe_allow_html=True)
                         with st.expander(f"Lý do — {r['Player']}"):
                             _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔', '⚠️', '✅ Nếu')) or 'là nâng cấp' in _x]
