@@ -6005,24 +6005,62 @@ def main():
                                 f"Thẻ này khác Club/Nation/League nên vẫn thêm được như phiên bản mới."
                             )
                 
-                # Hiển thị hình ảnh nếu có Player ID
-                if data.get('Player_ID'):
-                    col_img, col_info = st.columns([1, 3])
-                    with col_img:
-                        image_url = make_pesdb_player_image_url(data['Player_ID'])
-                        if image_url:
-                            try:
-                                st.image(image_url, width=200)
-                            except Exception:
-                                st.caption("🖼️ Player image unavailable")
-                        else:
-                            st.caption("🖼️ Player image unavailable")
-                    with col_info:
-                        st.markdown(f"## {data.get('Player', 'Unknown Player')}")
-                        # Hiển thị nhanh các vị trí
-                        st.caption(f"**Main Position:** {data.get('Position')} | **Secondary:** {data.get('Secondary Positions')}")
-                else:
-                    st.markdown(f"## ✍️ Enter new player information")
+                # ===== PREVIEW TRỰC QUAN: THẺ CẦU THỦ + TABS =====
+                _type = str(data.get('Player_Type', 'NON-EPIC') or 'NON-EPIC').upper()
+                _grad = {
+                    'EPIC': 'linear-gradient(135deg,#3a2a05,#8a6d1f 55%,#d4af37)',
+                    'POTW': 'linear-gradient(135deg,#2a0a3a,#6d28a8 55%,#a855f7)',
+                }.get(_type, 'linear-gradient(135deg,#0a1f3a,#1d4e89 55%,#3b82f6)')
+                _img_url = make_pesdb_player_image_url(data['Player_ID']) if data.get('Player_ID') else ''
+                _img_html = (f'<img src="{_img_url}" style="width:118px;height:148px;object-fit:cover;'
+                             f'border-radius:10px;background:rgba(255,255,255,.08)">') if _img_url else \
+                    '<div style="width:118px;height:148px;border-radius:10px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:44px">👤</div>'
+                _chips = ''.join(
+                    f'<span style="background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:2px 9px;font-size:12px">{c}</span>'
+                    for c in [
+                        f"📏 {data.get('Height') or '-'} cm", f"⚖️ {data.get('Weight') or '-'} kg",
+                        f"🎂 {data.get('Age') or '-'}", f"🦶 {data.get('Foot') or '-'}",
+                        f"📈 {data.get('Form') or '-'}",
+                    ])
+                st.markdown(f"""
+                <div style="background:{_grad};border-radius:16px;padding:16px;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35)">
+                  <div style="display:flex;gap:16px;align-items:flex-start">
+                    <div style="text-align:center">
+                      <div style="font-size:42px;font-weight:900;line-height:1">{data.get('Rating') or '-'}</div>
+                      <div style="font-size:17px;font-weight:800;letter-spacing:1px">{data.get('Position') or '-'}</div>
+                      <div style="margin-top:6px;background:rgba(0,0,0,.4);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800">{_type}</div>
+                    </div>
+                    {_img_html}
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:22px;font-weight:900;line-height:1.15">{data.get('Player') or 'Unknown Player'}</div>
+                      <div style="opacity:.92;margin-top:4px">⚽ {data.get('Club') or '-'} · 🏴 {data.get('Nation') or '-'}</div>
+                      <div style="opacity:.8;font-size:13px">🏆 {data.get('League') or '-'}</div>
+                      <div style="margin-top:8px;font-size:13px"><b>Vị trí phụ:</b> {data.get('Secondary Positions') or '—'}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">{_chips}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+                _tab_overview, _tab_skills, _tab_booster = st.tabs(["📋 Tổng quan", "🎮 Skills", "🚀 Booster"])
+                with _tab_overview:
+                    _ov1, _ov2 = st.columns(2)
+                    _ov1.markdown(f"**Tên:** {data.get('Player') or '-'}  \n**Rating (Max OVR + 4):** {data.get('Rating') or '-'}  \n**Loại thẻ:** {_type}  \n**Vị trí chính:** {data.get('Position') or '-'}  \n**Vị trí phụ:** {data.get('Secondary Positions') or '—'}")
+                    _ov2.markdown(f"**Club:** {data.get('Club') or '-'}  \n**Nation:** {data.get('Nation') or '-'}  \n**League:** {data.get('League') or '-'}  \n**Region:** {data.get('Region') or '-'}  \n**Form:** {data.get('Form') or '-'}")
+                    st.caption(f"Chân thuận: {data.get('Foot') or '-'} · Chân không thuận (dùng/độ chính xác): {data.get('Weak Foot Usage') or '-'} / {data.get('Weak Foot Accuracy') or '-'} · Chấn thương: {data.get('Injury Resistance') or '-'}")
+                with _tab_skills:
+                    _skill_list = [sk.strip() for sk in str(data.get('Skills', '')).split(',') if sk.strip()]
+                    if _skill_list:
+                        st.markdown(' '.join(
+                            f'<span style="background:rgba(59,130,246,.18);border:1px solid rgba(59,130,246,.45);border-radius:999px;padding:3px 10px;font-size:13px;display:inline-block;margin:2px">{sk}</span>'
+                            for sk in _skill_list), unsafe_allow_html=True)
+                        st.caption(f"Tổng {len(_skill_list)} skill gốc.")
+                    else:
+                        st.caption("Chưa có skill nào được cào — kiểm tra lại link hoặc nhập tay ở form bên dưới.")
+                with _tab_booster:
+                    st.markdown(f"**Rating nền (đã +4):** {data.get('Rating') or '-'}")
+                    st.caption("Booster Type và 3 mức rating booster chỉnh ở cuối form bên dưới. Mặc định cả 3 mức bằng rating nền; chỉ sửa khi thẻ có booster thật.")
+                st.caption("👇 Kiểm tra thẻ ở trên, cần sửa gì thì chỉnh trong form dưới rồi mới bấm Save.")
 
                 st.divider()
 
