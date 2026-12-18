@@ -5783,9 +5783,11 @@ def main():
 
                 if player_info and player_info.get('Player'):
                     name_value = player_info.get('Player') or default_name or "Unknown Player"
+                    _scraped_rating = int(player_info.get('Rating', 0) or 0)
                     st.session_state.add_preview_data = {
                         'Player': name_value,
-                        'Rating': player_info.get('Rating', 0),
+                        # Quy ước của chủ app: Maximum OVR luôn tự động +4 cho mọi cầu thủ
+                        'Rating': _scraped_rating + 4 if _scraped_rating else 0,
                         'Position': player_info['Position'],
                         'Secondary Positions': player_info.get('Secondary Positions', ''),
                         'Nation': player_info['Nation'],
@@ -5811,7 +5813,7 @@ def main():
                         'Booster Rating 11-23': 0,
                     }
                     st.session_state.add_show_form = True
-                    st.success("✅ Successfully fetched info from PESDB!")
+                    st.success(f"✅ Successfully fetched info from PESDB! Rating {_scraped_rating} + 4 = {_scraped_rating + 4}")
                     return True
 
                 debug_msg = player_info.get('_debug_error', '') if isinstance(player_info, dict) else ''
