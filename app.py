@@ -5683,6 +5683,14 @@ def main():
                     )
                     if st.button("🎲", key="randomize_corner_btn", help="Randomize lại đội hình"):
                         st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                        if not lock_formation_enabled:
+                            st.session_state.random_squad_formation = get_random_feasible_formation(
+                                df,
+                                filter_col,
+                                filter_val,
+                                exclude=st.session_state.get('random_squad_formation'),
+                                seed=st.session_state.random_squad_seed,
+                            ) or st.session_state.get('random_squad_formation')
                         st.rerun()
                 st.session_state['last_built_squad'] = display_squad
 
