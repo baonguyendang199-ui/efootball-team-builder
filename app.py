@@ -6292,11 +6292,11 @@ def main():
                         _components.html(
                             f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}}"
                             ".pick-inner{position:relative;min-height:136px}"
-                            ".pick-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform .45s ease}</style>"
-                            "<div class='pick-flip' onclick=\"var f=this.querySelectorAll('.pick-face');var i=(parseInt(this.dataset.i||0)+1)%3;this.dataset.i=i;f.forEach(function(el,j){el.style.transform='rotateY('+((j-i)*180)+'deg)';el.style.zIndex=(j===i?2:1)})\"><div class='pick-inner'>"
-                            f"<div class='pick-face' style='transform:rotateY(0deg);z-index:2'>{_front}</div>"
-                            f"<div class='pick-face' style='transform:rotateY(180deg);z-index:1'>{_back}</div>"
-                            f"<div class='pick-face' style='transform:rotateY(360deg);z-index:1'>{_third}</div>"
+                            ".pick-face{position:absolute;inset:0;display:none}</style>"
+                            "<div class='pick-flip' onclick=\"var f=this.querySelectorAll('.pick-face');var i=(parseInt(this.dataset.i||0)+1)%3;this.dataset.i=i;f.forEach(function(el,j){el.style.display=(j===i?'block':'none')})\"><div class='pick-inner'>"
+                            f"<div class='pick-face' style='display:block'>{_front}</div>"
+                            f"<div class='pick-face' style='display:none'>{_back}</div>"
+                            f"<div class='pick-face' style='display:none'>{_third}</div>"
                             "</div></div>", height=152, scrolling=False)
                     if _take:
                         st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
