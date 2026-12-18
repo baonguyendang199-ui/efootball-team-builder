@@ -3259,8 +3259,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .flip-card { perspective: 600px; }
         .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.45s cubic-bezier(0.4, 0.2, 0.2, 1); transform-style: preserve-3d; }
         .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
-        .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-        .flip-back { transform: rotateY(180deg); }
+        .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: visibility 0s linear 0.225s; }
+        .flip-front { visibility: visible; }
+        .flip-back { transform: rotateY(180deg); visibility: hidden; }
+        .flip-card.flipped .flip-front { visibility: hidden; }
+        .flip-card.flipped .flip-back { visibility: visible; }
+        .flip-face .p-bg { backdrop-filter: none; }
+        .flip-face .p-img-box img { filter: none; }
         .flip-back .p-card { position: absolute !important; top: 0 !important; left: 0 !important; width: 100%; height: 100%; transform: none !important; }
         .flip-back .p-card:hover { transform: none !important; }
         .p-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(30,41,59,0.9) 0%, rgba(15,23,42,1) 100%); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); border-bottom: 3px solid var(--accent); border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
