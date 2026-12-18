@@ -871,97 +871,108 @@ def save_data_to_gsheet(df):
         return False
 
 # --- SKILLS PRIORITY SYSTEM ---
+# Rebuilt 2026-12-18 from the user's per-position tables combined with the
+# Amadeusz skill tier list (2026.08, pro-player voting scores /5): each
+# skill is ordered by (fit points from its rank in the user's table)
+# x (tier score). Heading (T1, no published score) is estimated at 3.30
+# and Sole Control (unrated alone, near-useless without Level 3 Double
+# Touch) at 1.00. Added where the tier list shows a clear gap: Double
+# Touch (CF/AMF), Marseille Turn + Track Back (SS/LWF/RWF/AMF pressing),
+# Man Marking (CMF/LMF/RMF), Interception (LMF/RMF); dropped Heel Trick /
+# Super Sub / Weighted Pass / Low Lofted Pass / Acrobatic Finishing from
+# the tables where they were weakest. Mirrored pairs stay identical.
 POSITION_SKILLS_PRIORITY = {
     "CF": [
-        "First-time Shot", "Acrobatic Finishing", "Long-Range Curler", 
-        "Long Range Shooting", "Outside Curler", "One-touch Pass", 
-        "Heel Trick", "Fighting Spirit", "Heading",
-        "Aerial Superiority", "Through Passing", "Track Back",
-        "Cut Behind & Turn", "Weighted Pass", "Sole Control"
+        "First-time Shot", "Long-Range Curler", "Long Range Shooting",
+        "Outside Curler", "One-touch Pass", "Acrobatic Finishing",
+        "Double Touch", "Fighting Spirit", "Heel Trick",
+        "Aerial Superiority", "Through Passing", "Heading",
+        "Cut Behind & Turn", "Track Back", "Sole Control",
     ],
     "SS": [
         "One-touch Pass", "Through Passing", "First-time Shot",
-        "Acrobatic Finishing", "Fighting Spirit", "Outside Curler",
-        "Long Range Shooting", "Weighted Pass", "Sole Control",
-        "Long-Range Curler", "Cut Behind & Turn", "Double Touch",
-        "Pinpoint Crossing", "Heel Trick", "Super Sub"
+        "Fighting Spirit", "Outside Curler", "Long Range Shooting",
+        "Acrobatic Finishing", "Long-Range Curler", "Weighted Pass",
+        "Marseille Turn", "Cut Behind & Turn", "Double Touch",
+        "Track Back", "Pinpoint Crossing", "Sole Control",
     ],
     "LWF": [
-        "Pinpoint Crossing", "One-touch Pass", "Through Passing",
-        "Weighted Pass", "Outside Curler", "Fighting Spirit",
-        "Sole Control", "Long-Range Curler", "Long Range Shooting",
-        "Cut Behind & Turn", "First-time Shot", "Heel Trick",
-        "Double Touch", "Acrobatic Finishing", "Super Sub"
+        "One-touch Pass", "Pinpoint Crossing", "Through Passing",
+        "Outside Curler", "Fighting Spirit", "Weighted Pass",
+        "Long-Range Curler", "Long Range Shooting", "First-time Shot",
+        "Cut Behind & Turn", "Marseille Turn", "Track Back",
+        "Double Touch", "Sole Control", "Acrobatic Finishing",
     ],
     "RWF": [
-        "Pinpoint Crossing", "One-touch Pass", "Through Passing",
-        "Weighted Pass", "Outside Curler", "Fighting Spirit",
-        "Sole Control", "Long-Range Curler", "Long Range Shooting",
-        "Cut Behind & Turn", "First-time Shot", "Heel Trick",
-        "Double Touch", "Acrobatic Finishing", "Super Sub"
+        "One-touch Pass", "Pinpoint Crossing", "Through Passing",
+        "Outside Curler", "Fighting Spirit", "Weighted Pass",
+        "Long-Range Curler", "Long Range Shooting", "First-time Shot",
+        "Cut Behind & Turn", "Marseille Turn", "Track Back",
+        "Double Touch", "Sole Control", "Acrobatic Finishing",
     ],
     "AMF": [
-        "One-touch Pass", "Through Passing", "Weighted Pass",
-        "Long-Range Curler", "Fighting Spirit", "First-time Shot",
-        "Long Range Shooting", "Outside Curler", "Pinpoint Crossing",
-        "Cut Behind & Turn", "Sole Control", "Heel Trick",
-        "Acrobatic Finishing", "Double Touch", "Low Lofted Pass"
+        "One-touch Pass", "Through Passing", "Long-Range Curler",
+        "First-time Shot", "Fighting Spirit", "Double Touch",
+        "Weighted Pass", "Long Range Shooting", "Outside Curler",
+        "Pinpoint Crossing", "Marseille Turn", "Cut Behind & Turn",
+        "Track Back", "Acrobatic Finishing", "Sole Control",
     ],
     "CMF": [
         "One-touch Pass", "Through Passing", "Interception",
-        "Weighted Pass", "Fighting Spirit", "Track Back",
-        "Sole Control", "Cut Behind & Turn", "Pinpoint Crossing","Outside Curler", "Heel Trick", "Low Lofted Pass",
-        "Blocker", "Long Range Shooting", "Double Touch"
+        "Man Marking", "Fighting Spirit", "Weighted Pass",
+        "Cut Behind & Turn", "Pinpoint Crossing", "Outside Curler",
+        "Track Back", "Blocker", "Low Lofted Pass",
+        "Long Range Shooting", "Sole Control", "Double Touch",
     ],
     "DMF": [
-        "Interception", "Blocker", "One-touch Pass",
-        "Through Passing", "Weighted Pass", "Man Marking",
-        "Fighting Spirit", "Sole Control", "Aerial Superiority",
-        "Sliding Tackle", "Heading", "Low Lofted Pass",
-        "Cut Behind & Turn", "Outside Curler", "Acrobatic Clearance"
+        "Interception", "One-touch Pass", "Blocker",
+        "Through Passing", "Man Marking", "Fighting Spirit",
+        "Weighted Pass", "Aerial Superiority", "Sliding Tackle",
+        "Heading", "Cut Behind & Turn", "Low Lofted Pass",
+        "Outside Curler", "Sole Control", "Acrobatic Clearance",
     ],
     "LMF": [
-        "Pinpoint Crossing", "One-touch Pass", "Through Passing",
-        "Fighting Spirit", "Cut Behind & Turn", "Weighted Pass",
-        "Outside Curler", "Long-Range Curler", "Sole Control",
-        "Heel Trick", "Track Back", "Long Range Shooting",
-        "First-time Shot", "Acrobatic Finishing", "Double Touch"
+        "One-touch Pass", "Pinpoint Crossing", "Through Passing",
+        "Fighting Spirit", "Cut Behind & Turn", "Outside Curler",
+        "Long-Range Curler", "Interception", "Weighted Pass",
+        "Man Marking", "Long Range Shooting", "First-time Shot",
+        "Track Back", "Double Touch", "Sole Control",
     ],
     "RMF": [
-        "Pinpoint Crossing", "One-touch Pass", "Through Passing",
-        "Fighting Spirit", "Cut Behind & Turn", "Weighted Pass",
-        "Outside Curler", "Long-Range Curler", "Sole Control",
-        "Heel Trick", "Track Back", "Long Range Shooting",
-        "First-time Shot", "Acrobatic Finishing", "Double Touch"
+        "One-touch Pass", "Pinpoint Crossing", "Through Passing",
+        "Fighting Spirit", "Cut Behind & Turn", "Outside Curler",
+        "Long-Range Curler", "Interception", "Weighted Pass",
+        "Man Marking", "Long Range Shooting", "First-time Shot",
+        "Track Back", "Double Touch", "Sole Control",
     ],
     "LB": [
-        "Track Back", "Blocker", "Interception",
-        "Man Marking", "Pinpoint Crossing", "Fighting Spirit",
-        "Sliding Tackle", "Acrobatic Clearance", "Aerial Superiority",
-        "One-touch Pass", "Through Passing", "Weighted Pass",
-        "Outside Curler", "Sole Control", "Low Lofted Pass"
+        "Blocker", "Interception", "Man Marking",
+        "Pinpoint Crossing", "Fighting Spirit", "Sliding Tackle",
+        "Track Back", "Aerial Superiority", "One-touch Pass",
+        "Acrobatic Clearance", "Through Passing", "Outside Curler",
+        "Weighted Pass", "Low Lofted Pass", "Sole Control",
     ],
     "RB": [
-        "Track Back", "Blocker", "Interception",
-        "Man Marking", "Pinpoint Crossing", "Fighting Spirit",
-        "Sliding Tackle", "Acrobatic Clearance", "Aerial Superiority",
-        "One-touch Pass", "Through Passing", "Weighted Pass",
-        "Outside Curler", "Sole Control", "Low Lofted Pass"
+        "Blocker", "Interception", "Man Marking",
+        "Pinpoint Crossing", "Fighting Spirit", "Sliding Tackle",
+        "Track Back", "Aerial Superiority", "One-touch Pass",
+        "Acrobatic Clearance", "Through Passing", "Outside Curler",
+        "Weighted Pass", "Low Lofted Pass", "Sole Control",
     ],
     "CB": [
         "Interception", "Blocker", "Man Marking",
-        "Aerial Superiority", "Heading", "Sliding Tackle",
-        "Acrobatic Clearance", "Fighting Spirit", "One-touch Pass",
+        "Aerial Superiority", "Sliding Tackle", "Heading",
+        "One-touch Pass", "Fighting Spirit", "Acrobatic Clearance",
         "Through Passing", "Weighted Pass", "Low Lofted Pass",
-        "Sole Control", "Outside Curler", "Track Back"
+        "Outside Curler", "Sole Control", "Track Back",
     ],
     "GK": [
-        "GK Low Punt", "GK High Punt", "GK Long Throw",
-        "GK Penalty Saver", "Fighting Spirit", "Low Lofted Pass",
-        "One-touch Pass", "Through Passing", "Weighted Pass",
-        "Captaincy", "Sole Control", "Outside Curler",
-        "Heel Trick"
-    ]
+        "GK Low Punt", "Fighting Spirit", "One-touch Pass",
+        "GK Long Throw", "Through Passing", "GK Penalty Saver",
+        "GK High Punt", "Low Lofted Pass", "Weighted Pass",
+        "Outside Curler", "Captaincy", "Heel Trick",
+        "Sole Control",
+    ],
 }
 
 def normalize_skill_name(skill: str) -> str:
