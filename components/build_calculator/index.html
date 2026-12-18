@@ -114,6 +114,53 @@ button.save:active,button.cancel:active{transform:scale(.98)}
  .grid2{grid-template-columns:1fr}.statgrid{grid-template-columns:1fr}.mgrgrid{grid-template-columns:1fr}
  .btnrow{grid-template-columns:1fr 1fr}.panel{padding:11px}
 }
+
+.actionbar2{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#090a0c;border:1px solid #26334d;border-radius:16px;padding:13px 15px;margin-top:12px}
+.ab-nums{display:flex;align-items:center;gap:16px}.ab-big{font-size:34px;font-weight:950;line-height:1}.ab-big span{font-size:17px;color:#64748b}
+.ab-lab{font-size:9px;font-weight:950;letter-spacing:2.5px;color:#7d90ad;text-transform:uppercase;margin-top:4px}
+.ab-precise{font-size:25px;font-weight:950;color:#818cf8;line-height:1}
+.ab-btns{display:grid;grid-template-columns:repeat(4,auto);gap:7px}
+.ab-btns button{border-radius:12px;padding:12px 15px;font-weight:950;font-size:12px;letter-spacing:1px;cursor:pointer;border:1px solid #33445f;background:#1a2942;color:#fff;text-transform:uppercase}
+.ab-btns button.max{background:linear-gradient(135deg,#4f46e5,#6366f1);border:0}
+.ab-btns button.tgt{background:rgba(16,185,129,.12);color:#34d399;border-color:rgba(16,185,129,.35)}
+.ab-btns button.tgt.on{background:#059669;color:#fff}
+.ab-btns button.rst{background:rgba(239,68,68,.1);color:#f87171;border-color:rgba(239,68,68,.25);padding:12px 13px}
+.ab-btns button:disabled{opacity:.35;cursor:not-allowed}
+.preview{background:#0e1017;border:1px solid #2c3d5c;border-radius:16px;padding:13px;margin-top:12px}
+.pv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.pv-title{font-size:13px;font-weight:950;letter-spacing:2px;text-transform:uppercase}
+.pv-sub{font-size:11px;color:#818cf8;font-family:ui-monospace,monospace;margin-top:3px}
+.rembadge{font-size:10px;font-weight:900;color:#34d399;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);border-radius:7px;padding:2px 7px;margin-left:6px}
+.copybtn{border:1px solid #33445f;background:#1a2942;color:#e2eaf6;border-radius:10px;padding:8px 12px;font-weight:900;cursor:pointer;font-size:11px;text-transform:uppercase}
+.summarybar{display:flex;justify-content:space-between;gap:9px;flex-wrap:wrap;align-items:center;background:#000;border:1px solid #26334d;border-radius:12px;padding:10px 12px;margin-top:11px}
+.codechip{font-family:ui-monospace,monospace;font-weight:950;background:rgba(99,102,241,.2);border:1px solid rgba(99,102,241,.4);border-radius:8px;padding:3px 10px}
+.boostchip{font-family:ui-monospace,monospace;font-weight:950;color:#fcd34d;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);border-radius:8px;padding:3px 10px}
+.autobadge{font-size:8px;background:rgba(245,158,11,.25);border-radius:4px;padding:1px 5px;margin-left:4px}
+.chipgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:11px}
+.gchip{border:1px solid #26334d;background:rgba(0,0,0,.4);border-radius:12px;padding:9px}
+.gchip.on{border-color:rgba(99,102,241,.55);background:linear-gradient(150deg,rgba(49,46,129,.55),#141624)}
+.gchip .gn{font-size:9px;font-weight:950;letter-spacing:1px;text-transform:uppercase;color:#93a7c4;display:flex;justify-content:space-between}
+.gchip.on .gn{color:#c7d2fe}.gchip .gv{font-size:23px;font-weight:950;font-family:ui-monospace,monospace}
+.stepbtns{display:flex;gap:5px}.stepbtns button{width:27px;height:27px;border-radius:8px;border:1px solid #33445f;background:#1a2942;color:#fff;font-weight:950;cursor:pointer}
+.stepbtns button:disabled{opacity:.25;cursor:not-allowed}
+.quickpv{margin-top:12px;padding-top:11px;border-top:1px solid rgba(255,255,255,.18);position:relative;z-index:1}
+.qp-head{display:flex;justify-content:space-between;font-size:9px;font-weight:950;letter-spacing:2px;text-transform:uppercase;opacity:.85}
+.qp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.qp-chip{font-size:10px;font-family:ui-monospace,monospace;font-weight:900;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:3px 7px}
+.qp-chip.on{background:rgba(99,102,241,.45);border-color:rgba(165,180,252,.7)}
+.affect{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.affect span{font-size:10px;background:rgba(0,0,0,.4);border:1px solid #26334d;border-radius:7px;padding:3px 7px;color:#93a7c4}
+.affect b{color:#e2eaf6}
+.targetsec{background:#101a2c;border:1px solid rgba(6,182,212,.35);border-radius:16px;padding:13px;margin-top:12px}
+.tgt-presets{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.tgt-presets button{border:1px solid rgba(6,182,212,.35);background:rgba(6,182,212,.1);color:#67e8f9;border-radius:10px;padding:9px 13px;font-weight:950;cursor:pointer}
+.tgt-presets button.run{background:linear-gradient(135deg,#0891b2,#06b6d4);color:#082f3a;border:0}
+.tgt-presets button:disabled{opacity:.3;cursor:not-allowed}
+.tgt-chip{display:inline-flex;gap:7px;align-items:center;background:rgba(6,182,212,.08);border:1px solid rgba(6,182,212,.3);border-radius:10px;padding:6px 9px;font-size:12px;margin:4px 4px 0 0}
+.tgt-chip button{background:none;border:0;color:#f87171;cursor:pointer;font-weight:950}
+.mini .tpresets{display:flex;gap:4px}.mini .tpresets button{border:0;border-radius:6px;padding:3px 7px;background:#1a2942;color:#aebdd2;font-weight:900;cursor:pointer;font-size:10px}
+.mini .tpresets button.on{background:#06b6d4;color:#082f3a}
+@media(max-width:560px){.ab-btns{grid-template-columns:repeat(4,1fr);width:100%}.ab-btns button{padding:12px 4px}.ab-big{font-size:28px}}
 </style></head><body>
 <div class="wrap" id="root"></div>
 <script>
@@ -179,7 +226,7 @@ function optimize(respect,useTargets){const points=Math.max(0,(S.level-1)*2);
   if(useTargets)Object.entries(minBuildFor(fx)).forEach(([g,v])=>mb[g]=Math.max(mb[g]||0,v));
   const r=bestBuild(S.pos,points,fx,mb);
   if(!best||r.precise>best.precise)best={...r,cand:c}});
- Object.assign(S.build,best.build);S.ratingAuto=true;if(S.autoNormal&&canCraft())S.normal=best.cand;render()}
+ Object.assign(S.build,best.build);S.ratingAuto=true;if(!respect&&!useTargets)S.manually=false;if(S.autoNormal&&canCraft())S.normal=best.cand;render()}
 function initState(){const p=A.payload,scraped=p.specials||[];
  const grp=scraped.filter(x=>["regular","total","custom","group"].includes(x.type));
  const single=scraped.find(x=>x.type==="single");
@@ -191,7 +238,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
- S.edit={...(A.edit||{})};S.ratingAuto=true;S.editTab=0;
+ S.edit={...(A.edit||{})};S.ratingAuto=true;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;
  if(S.edit.position)S.pos=S.edit.position}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
@@ -249,9 +296,9 @@ function render(){
  const prog=progMap(S.build),spec=specialBoosts();
  const mgr={};[S.mgr1,S.mgr2].forEach(m=>{if(m!=="Không có")mgr[m]=(mgr[m]||0)+1});
  const norm={};if(S.normal!=="Không có")(A.boosters[S.normal]||[]).forEach(s=>norm[s]=1);
- const manually=groups.some(g=>(S.build[g]||0)!==(A.payload.build[g]||0));
+ const manually=!!S.manually;
  const hasTargets=Object.values(S.targets).some(v=>v>0);
- const buildCode=groups.map(g=>S.build[g]||0).join("-")+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");
+ const buildCodeNumbers=groups.map(g=>S.build[g]||0).join("-");const buildCode=buildCodeNumbers+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");const shortG=g=>g==="Lower Body Strength"?"Lower Body":g==="Aerial Strength"?"Aerial":g;
  const pl=A.player;
  S._precise=precise;
  if(S.ratingAuto)S.edit.rating=Math.floor(precise);
@@ -280,24 +327,51 @@ function render(){
    <div class="sub2" id="heroSec">Vị trí phụ: ${esc(S.edit.secondary||"—")}</div>
    <div class="keystats">${keyStats.map(([s,l])=>`<div class="ks"><span>${l}</span><b>${finals[s]}</b></div>`).join("")}</div>
   </div></div>
-  <div class="chips">${pl.chips.map(c=>`<span class="chip">${esc(c)}</span>`).join("")}
-   <span class="chip">Build: <b>${esc(buildCode)}</b></span></div></div>
+  <div class="chips">${pl.chips.map(c=>`<span class="chip">${esc(c)}</span>`).join("")}</div>
+  <div class="quickpv"><div class="qp-head"><span>Build Preview</span><span>${used} pts</span></div>
+   <div class="qp-chips"><span class="qp-chip on">${esc(buildCodeNumbers)}</span>
+   ${S.normal!=="Không có"?`<span class="qp-chip">⚡ Booster: ${esc(S.normal)}${S.autoNormal?'<span class="autobadge">AUTO</span>':""}</span>`:""}
+   ${groups.map(g=>`<span class="qp-chip ${(S.build[g]||0)>0?"on":""}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</span>`).join("")}
+   </div></div></div>
  ${editHtml()}
  <div class="panel">
+  <div class="actionbar2"><div class="ab-nums">
+    <div><div class="ab-big">${points-used} <span>/ ${points}</span></div><div class="ab-lab">${points-used>0?"🟢 ":""}Points còn lại</div></div>
+    <div><div class="ab-precise">${precise.toFixed(2)}</div><div class="ab-lab">Precise</div></div></div>
+   <div class="ab-btns">
+    <button class="max" id="bAuto">⚡ Auto Max</button>
+    <button id="bFill" ${!manually||points-used<=0?"disabled":""} title="Giữ build đang chỉnh, lấp điểm còn lại tối ưu">📈 Fill</button>
+    <button class="tgt ${hasTargets?"on":""}" id="bTarget" title="${hasTargets?"Tối ưu theo target":"Mở Target Thresholds để đặt mục tiêu"}">🎯 Target</button>
+    <button class="rst" id="bResetBuild" title="Reset build về 0">↩️</button></div></div>
+  <div class="preview"><div class="pv-head"><div>
+    <div class="pv-title">🧩 Build Preview <span style="color:#7d90ad;font-size:10px">(Cách nâng điểm)</span></div>
+    <div class="pv-sub">${used} / ${points} điểm đã dùng${points-used>0?`<span class="rembadge">Còn ${points-used} pts</span>`:""}</div></div>
+    <div style="display:flex;gap:7px"><button class="copybtn" id="bCopy">${S.copied?"✅ Đã sao chép":"📋 Copy Build"}</button>
+    <button class="copybtn" id="bScrollSliders">Kéo chi tiết ↓</button></div></div>
+   <div class="summarybar"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+     <span style="font-size:10px;font-weight:950;letter-spacing:1px;color:#93a7c4">BUILD CODE:</span>
+     <span class="codechip">${esc(buildCodeNumbers)}</span>
+     ${S.normal!=="Không có"?`<span class="boostchip">⚡ Booster: ${esc(S.normal)}${S.autoNormal?'<span class="autobadge">AUTO</span>':""}</span>`
+       :canCraft()?`<span class="qp-chip">⚡ Booster: None${S.autoNormal?" (Auto)":""}</span>`:""}</div>
+     <span style="font-family:ui-monospace,monospace;font-size:12px;color:#93a7c4">${esc(buildCode)}</span></div>
+   <div class="chipgrid">${groups.map(g=>{const v=S.build[g]||0;return`
+     <div class="gchip ${v>0?"on":""}"><div class="gn"><span>${esc(shortG(g))}</span>${v>0?`<span>+${v}</span>`:""}</div>
+     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px"><span class="gv">${v}</span>
+     <span class="stepbtns"><button data-step="${g}|-1" ${v<=0?"disabled":""}>−</button>
+     <button data-step="${g}|1" ${points-used<=0||v>=15?"disabled":""}>+</button></span></div></div>`}).join("")}
+     <div class="gchip ${S.normal!=="Không có"?"on":""}"><div class="gn"><span>⚡ Booster</span>
+      <span>${S.autoNormal?"AUTO":S.normal!=="Không có"?"+1":""}</span></div>
+      <select id="normalSel2" ${!canCraft()||S.autoNormal?"disabled":""} style="margin-top:7px">${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
+   </div></div>
   <div class="sec">📍 Vị trí · rating mọi vị trí</div>
   <div class="posrow">${POS.map(p=>`<button class="poschip ${p===S.pos?"on":""}" data-pos="${p}"><b>${p}</b><span>${preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`).join("")}</div>
   <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
   <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
   <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b>${Math.floor(precise)}</b></span></div>
-  <div class="grid2" style="margin-top:11px">${groups.map(g=>{const v=S.build[g]||0;return`
+  <div class="grid2" id="progressionSliders" style="margin-top:11px">${groups.map(g=>{const v=S.build[g]||0;return`
    <div class="slider-row"><div class="slider-head"><span>${g}</span><span class="cost">${totalCost(v)} điểm</span><span class="val">${v}</span></div>
-   <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%"></div>`}).join("")}</div>
-  <div class="btnrow">
-   <button class="act primary" id="bAuto">⚡ Auto Max</button>
-   <button class="act" id="bFill" ${!manually||points-used<=0?"disabled":""}>📈 Fill</button>
-   <button class="act" id="bTarget" ${!hasTargets?"disabled":""}>🎯 Target</button>
-   <button class="act" id="bResetBuild">↩️ Reset build</button></div>
-  <div class="buildcode">${esc(buildCode)}</div>
+   <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%">
+   <div class="affect">${(A.groups[g]||[]).map(st=>`<span>${esc(st.slice(0,3).toUpperCase())} <b>${finals[st]}</b></span>`).join("")}</div></div>`}).join("")}</div>
   <div class="sec">✨ Booster</div>
   <div class="boostgrid">${specCards}
    <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span>
@@ -330,11 +404,31 @@ function render(){
    <span class="bar"><i style="width:${Math.min(100,finals[st]/105*100)}%;background:${statColor(finals[st])}"></i></span>
    <span class="sv">${finals[st]}</span></div>`).join("")}</div>
   ${hasTargets?`<div class="targetline">🎯 ${Object.entries(S.targets).filter(([,v])=>v>0).map(([st,v])=>`${finals[st]>=v?"✅":"❌"} ${st} ${finals[st]}/${v}`).join(" · ")}</div>`:""}
-  <details><summary>🎯 Target Thresholds</summary>
-   <div class="smallbtns">${[85,90,95].map(v=>`<button data-tq="${v}">Đặt tất cả ${v}</button>`).join("")}
-    <button id="tClear">Xóa tất cả</button></div>
-   <div class="mini-grid">${relevant.map(st=>`<div class="mini"><span>${st} ≥</span>
-    <input type="number" min="0" max="105" value="${S.targets[st]||0}" data-target="${st}"></div>`).join("")}</div></details>
+  <div class="targetsec" id="targetThresholds">
+   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div><div class="pv-title">🎯 Target Thresholds</div>
+    <div class="pv-sub">Precision System · ${hasTargets?Object.values(S.targets).filter(v=>v>0).length+" mục tiêu đang đặt":"chưa đặt mục tiêu"}</div></div>
+    <button class="copybtn" id="bToggleTargets">${S.showTargets?"✕ Close":"⚙️ Manage"}</button></div>
+   ${S.showTargets?`
+   <div class="tgt-presets"><span style="font-size:11px;font-weight:900;color:#93a7c4">QUICK SET ALL:</span>
+    ${[85,90,95].map(v=>`<button data-tq="${v}">${v}</button>`).join("")}
+    <button id="tClear">↩️ Clear All</button>
+    <button class="run" id="bRunTarget" ${!hasTargets?"disabled":""}>⚡ Run Optimization</button></div>
+   <div class="mini-grid">${relevant.map(st=>`<div class="mini" style="flex-direction:column;align-items:stretch">
+     <span style="display:flex;justify-content:space-between"><span>${st}</span>
+     ${S.targets[st]?`<button data-tdel="${st}" style="background:none;border:0;color:#f87171;cursor:pointer;font-weight:950">✕</button>`:""}</span>
+     <span style="display:flex;gap:6px;align-items:center"><input type="number" min="0" max="105" value="${S.targets[st]||""}" placeholder="--" data-target="${st}">
+     <span class="tpresets">${[85,90,95].map(v=>`<button data-tone="${st}|${v}" class="${S.targets[st]===v?"on":""}">${v}</button>`).join("")}</span></span>
+    </div>`).join("")}</div>`
+   :hasTargets?`<div style="margin-top:9px">${Object.entries(S.targets).filter(([,v])=>v>0).slice(0,16).map(([st,v])=>
+     `<span class="tgt-chip">${esc(st.slice(0,10))} <b style="color:#22d3ee">${v}</b><button data-tdel="${st}">✕</button></span>`).join("")}
+     ${Object.values(S.targets).filter(v=>v>0).length>16?`<span class="tgt-chip">+${Object.values(S.targets).filter(v=>v>0).length-16} more</span>`:""}</div>`
+   :`<div style="text-align:center;padding:22px 10px;border:2px dashed #26334d;border-radius:16px;margin-top:11px">
+     <div style="font-size:30px">🎯</div><div style="font-weight:950;letter-spacing:2px;font-size:12px">NO TARGET THRESHOLDS SET</div>
+     <div style="font-size:11px;color:#7d90ad;margin-top:5px">Optimization will focus on Maximum OVR only</div></div>`}
+   <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:11px;color:#7d90ad">
+    <span>Optimization Engine</span><span style="color:#22d3ee;font-weight:900">● Precise Mode Active</span></div>
+  </div>
   <details><summary>📊 Chỉ số gốc (level 1) — sửa được</summary>
    <div class="mini-grid">${A.stats.map(st=>`<div class="mini"><span>${st}</span>
     <input type="number" min="1" max="99" value="${S.base[st]}" data-base="${st}"></div>`).join("")}
@@ -347,6 +441,13 @@ function render(){
     <td>${spec[st]||0}</td><td><b>${finals[st]}</b></td></tr>`}).join("")}
    <tr><td>Weak Foot Accuracy</td><td>${S.wfa}</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td><b>${S.wfa}</b></td></tr>
    </table></details>
+  <div class="actionbar2"><div class="ab-nums">
+    <div><div class="ab-big">${points-used} <span>/ ${points}</span></div><div class="ab-lab">Points còn lại</div></div>
+    <div><div class="ab-precise">${precise.toFixed(2)}</div><div class="ab-lab">Precise</div></div></div>
+   <div class="ab-btns"><button class="max" id="bAuto2">⚡ Auto Max</button>
+    <button id="bFill2" ${!manually||points-used<=0?"disabled":""}>📈 Fill</button>
+    <button class="tgt ${hasTargets?"on":""}" id="bTarget2">🎯 Target</button>
+    <button class="rst" id="bResetBuild2">↩️</button></div></div>
   <div class="actionbar"><button class="cancel" id="btnCancel2">❌ Cancel</button>
   <button class="save" id="btnSave2">${esc(A.saveLabel||"💾 Save player")}</button></div>
  </div>`;
@@ -372,6 +473,10 @@ function bind(){
      S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle}
    render()});
  const bench=$("isBench");if(bench)bench.onchange=()=>{S.edit.isBench=bench.checked;scheduleSend()};
+ const bind2=(id,fn)=>{const b=$(id);if(b)b.onclick=fn};
+ bind2("bAuto2",()=>optimize(false,false));bind2("bFill2",()=>optimize(true,false));
+ bind2("bTarget2",()=>$("bTarget").click());
+ bind2("bResetBuild2",()=>{Object.keys(A.groups).forEach(g=>S.build[g]=0);S.manually=false;render()});
  const doSave=()=>{if(!String(S.edit.name||"").trim()){S.editTab=0;render();
      const n=document.querySelector('[data-edit="name"]');if(n){n.focus();n.style.borderColor="#ef4444"}return}
    sendState("save")};
@@ -386,7 +491,7 @@ function bind(){
    const points=Math.max(0,(S.level-1)*2);
    const used=groupsFor(S.pos).reduce((t,x)=>t+totalCost(x===g?v:(S.build[x]||0)),0);
    if(v>old&&used>points){r.value=old;return}
-   S.build[g]=v;S.ratingAuto=true;render()});
+   S.build[g]=v;S.manually=true;S.ratingAuto=true;render()});
  document.querySelectorAll("[data-spec]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.spec].name=s.value;render()});
  document.querySelectorAll("[data-specg]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.specg].grade=Math.max(1,Math.min(6,+s.value||2));render()});
  $("singleStat").onchange=e=>{S.single.stat=e.target.value;render()};
@@ -399,15 +504,33 @@ function bind(){
  $("height").onchange=e=>{S.height=Math.max(100,Math.min(250,+e.target.value||180));render()};
  $("bAuto").onclick=()=>optimize(false,false);
  $("bFill").onclick=()=>optimize(true,false);
- $("bTarget").onclick=()=>optimize(false,true);
- $("bResetBuild").onclick=()=>{Object.keys(A.groups).forEach(g=>S.build[g]=0);render()};
+ $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){S.showTargets=true;render();
+   const el=$("targetThresholds");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}else optimize(false,true)};
+ const rt=$("bRunTarget");if(rt)rt.onclick=()=>optimize(false,true);
+ $("bToggleTargets").onclick=()=>{S.showTargets=!S.showTargets;render()};
+ document.querySelectorAll("[data-tdel]").forEach(b=>b.onclick=()=>{S.targets[b.dataset.tdel]=0;render()});
+ document.querySelectorAll("[data-tone]").forEach(b=>b.onclick=()=>{const[st,v]=b.dataset.tone.split("|");S.targets[st]=+v;render()});
+ document.querySelectorAll("[data-step]").forEach(b=>b.onclick=()=>{const[g,d]=b.dataset.step.split("|");
+   const old=S.build[g]||0,v=Math.max(0,Math.min(15,old+ +d));
+   const points=Math.max(0,(S.level-1)*2);
+   const used=groupsFor(S.pos).reduce((t,x)=>t+totalCost(x===g?v:(S.build[x]||0)),0);
+   if(v>old&&used>points)return;S.build[g]=v;S.manually=true;S.ratingAuto=true;render()});
+ const ns2=$("normalSel2");if(ns2)ns2.onchange=e=>{S.normal=e.target.value;render()};
+ $("bScrollSliders").onclick=()=>{const el=$("progressionSliders");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})};
+ $("bCopy").onclick=async()=>{const groups=groupsFor(S.pos);
+   const text=groups.map(g=>S.build[g]||0).join("-")+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");
+   try{await navigator.clipboard.writeText(text)}catch(e){
+     const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);
+     ta.select();try{document.execCommand("copy")}catch(_){}ta.remove()}
+   S.copied=true;render();setTimeout(()=>{S.copied=false;render()},2000)};
+ $("bResetBuild").onclick=()=>{Object.keys(A.groups).forEach(g=>S.build[g]=0);S.manually=false;render()};
  $("bResetBoost").onclick=()=>{S.normal="Không có";S.autoNormal=false;
    S.spec=S.spec.map(x=>({...x,name:"Không có",grade:2}));S.single={stat:"Không có",grade:2};render()};
  $("bResetAll").onclick=()=>{Object.keys(A.groups).forEach(g=>S.build[g]=0);
    S.prof="90";S.normal="Không có";S.autoNormal=false;
    S.spec=S.spec.map(x=>({...x,name:"Không có",grade:2}));S.single={stat:"Không có",grade:2};
    S.mgr1="Finishing";S.mgr2="Offensive Awareness";S.height=180;S.level=1;S.wfa=2;
-   S.base={...A.defaults};render()};
+   S.base={...A.defaults};S.manually=false;render()};
  document.querySelectorAll("[data-tq]").forEach(b=>b.onclick=()=>{const v=+b.dataset.tq;
    A.stats.forEach(st=>{const gk=st.startsWith("GK")||st==="Goalkeeping";
      if((gk&&S.pos==="GK")||(!gk&&S.pos!=="GK"))S.targets[st]=v});render()});
