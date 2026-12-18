@@ -6037,19 +6037,54 @@ def main():
                                         _reasons.append(f"Đã có bản {_old_best} cùng CLB bằng/tốt hơn — lấy thêm là trùng (−15)")
                                 else:
                                     _score -= 3; _reasons.append("Đã có phiên bản khác CLB trong kho (−3)")
-                            if _score >= 112:
-                                _verdict = "🔥 Nên lấy mạnh"
-                            elif _score >= 107:
-                                _verdict = "✅ Nên lấy"
-                            elif _score >= 102:
-                                _verdict = "🤔 Cân nhắc"
-                            else:
+                            # 5) TIÊU CHÍ CHÍNH: có chen được vào Top 23 squad mục tiêu trong kho không?
+                            # (Mbappe 102 mà kho đã có bản 107 / Top 23 toàn thẻ mạnh hơn -> không phục vụ build squad)
+                            _squad_points = 0
+                            _enters = []
+                            _best_rank = 999
+                            _max_gain = 0
+                            for _label, _col, _val, _targets, _base in [
+                                ('Club', 'Club', _club, target_clubs, 30),
+                                ('Nation', 'Nation', _nation, target_nations, 25),
+                                ('League', 'League', _league, target_leagues, 20),
+                            ]:
+                                if not _val or _val not in _targets:
+                                    if _val:
+                                        _reasons.append(f"{_label} {_val} không thuộc squad mục tiêu")
+                                    continue
+                                _pool = df[df[_col].astype(str) == str(_val)].copy()
+                                _pool['_r'] = pd.to_numeric(_pool['Rating'], errors='coerce')
+                                _pool = _pool.dropna(subset=['_r'])
+                                if _col in ('Nation', 'League'):
+                                    _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
+                                _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+                                _ratings = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
+                                _rank = sum(1 for _x in _ratings if _x > _rating) + 1
+                                _threshold = _ratings[22] if len(_ratings) >= 23 else (min(_ratings) if _ratings else 0)
+                                if _rank <= 23:
+                                    _gain = max(0, _rating - _threshold) if len(_ratings) >= 23 else _rating - _threshold
+                                    _pts = _base + min(max(_gain, 0), 10) * 2 + (10 if _rank <= 11 else 0)
+                                    _squad_points += _pts
+                                    _enters.append(f"{_label} {_val} (hạng {_rank}/23)")
+                                    _best_rank = min(_best_rank, _rank)
+                                    _max_gain = max(_max_gain, _gain)
+                                    _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
+                                else:
+                                    _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
+                            # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
+                            _score = _squad_points + (_score - _rating) + max(0, _rating - 95)
+                            _dup_better = any('trùng (−15)' in _r for _r in _reasons)
+                            if _dup_better or not _enters:
                                 _verdict = "⏭️ Bỏ qua"
+                            elif _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
+                                _verdict = "🔥 Nên lấy mạnh"
+                            else:
+                                _verdict = "✅ Nên lấy"
                             _results.append({
                                 'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-                                'Verdict': _verdict, 'Reasons': _reasons,
+                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters,
                             })
                         st.session_state.compare_results = _results
 
@@ -6064,14 +6099,14 @@ def main():
                     st.dataframe(pd.DataFrame([{
                         'Cầu thủ': r['Player'], 'Rating': r['Rating'], 'Vị trí': r['Position'],
                         'Club': r['Club'], 'Nation': r['Nation'], 'League': r['League'],
-                        'Loại': r['Type'], 'Form': r['Form'], 'Điểm': r['Score'],
+                        'Loại': r['Type'], 'Vào Top 23': ', '.join(r.get('Enters') or []) or '—', 'Điểm': r['Score'],
                     } for r in _ranked]), use_container_width=True, hide_index=True)
 
                     st.subheader("Bước 1 — Nên lấy những ai để build squad?")
                     _take = [r for r in _ranked if r['Verdict'] in ("🔥 Nên lấy mạnh", "✅ Nên lấy")]
                     if _take:
                         for r in _take:
-                            st.markdown(f"- {r['Verdict']}: **{r['Player']}** ({r['Rating']} {r['Position']}, {r['Club']}) — {r['Score']} điểm")
+                            st.markdown(f"- {r['Verdict']}: **{r['Player']}** ({r['Rating']} {r['Position']}, {r['Club']}) — vào {', '.join(r.get('Enters') or [])} — {r['Score']} điểm")
                     else:
                         st.markdown("Chưa thẻ nào đạt ngưỡng nên lấy so với kho hiện tại. Nếu buộc phải chọn, lấy người đứng đầu bảng xếp hạng bên dưới.")
 
@@ -6083,7 +6118,7 @@ def main():
                                 st.markdown(f"- {_reason}")
                             if not r['Reasons']:
                                 st.markdown("- Không có điểm cộng/trừ đặc biệt so với kho hiện tại.")
-                    st.caption("Điểm = Rating (Max OVR + 4) + nhu cầu vị trí + ăn ý club/nation/league với kho + loại thẻ/form/đa năng − trùng lặp. Chỉ là gợi ý, quyết định cuối vẫn là của bạn.")
+                    st.caption("Tiêu chí chính: thẻ có chen được vào Top 23 của squad mục tiêu (club/nation/league) trong kho của bạn không, và nâng ngưỡng squad lên bao nhiêu. Rating cao mà không vào được Top 23 nào (ví dụ đã có bản mạnh hơn) thì xếp Bỏ qua. Điểm phụ: nhu cầu vị trí, loại thẻ, form, đa năng, trùng lặp.")
             else:
                 if not st.session_state.add_show_form:
                     st.markdown("### 🔗 Step 1: Enter PESDB URL")
