@@ -6099,7 +6099,17 @@ def main():
                                 _n = unicodedata.normalize('NFKD', str(_n))
                                 _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
                                 return re.sub(r'[^a-z0-9 ]', '', _n.lower()).strip()
-                            _same = df[df['Player'].astype(str).map(_norm_name) == _norm_name(_info['Player'])].copy()
+                            def _same_person(_n):
+                                _a = _norm_name(_n).split()
+                                _b = _norm_name(_info['Player']).split()
+                                if not _a or not _b:
+                                    return False
+                                if _a == _b:
+                                    return True
+                                # Trùng họ + tên trùng hoặc viết tắt 1 chữ cái (M. Zaccagni = Mattia Zaccagni)
+                                return (_a[-1] == _b[-1]
+                                        and (_a[0] == _b[0] or len(_a[0]) == 1 or len(_b[0]) == 1))
+                            _same = df[df['Player'].astype(str).map(_same_person)].copy()
                             _same['_r'] = pd.to_numeric(_same['Rating'], errors='coerce')
                             _same = _same.dropna(subset=['_r'])
                             _best_same = int(_same['_r'].max()) if not _same.empty else None
@@ -6154,7 +6164,7 @@ def main():
                                     _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
                             _dup3 = _best_same is not None and _best_same >= _rating3
                             if _dup3:
-                                _reasons3.append(f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating3}) — loại, không lấy")
+                                _reasons3.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating3 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating3}) — loại, không lấy")
                             elif _best_same is not None:
                                 _reasons3.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} là nâng cấp +{_rating3 - _best_same}")
                             if _enters and not _dup_better:
