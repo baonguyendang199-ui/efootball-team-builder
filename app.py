@@ -5875,7 +5875,7 @@ def main():
                     if len(second_half_swaps) != 5:
                         st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
                     else:
-                        st.caption("👆 Chạm vào bất kỳ card nào trên sân để đổi cả 5 cầu thủ sang hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                        st.caption("👆 Chạm vào bất kỳ card nào trên sân để đổi sang hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
                 with randomize_col:
                     st.markdown(
                         """<style>
