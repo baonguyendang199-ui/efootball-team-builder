@@ -5277,6 +5277,7 @@ def main():
                             '3-5-2': {'LB': 0, 'CB': 3, 'RB': 0, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
                             '5-3-2': {'LB': 1, 'CB': 3, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
                             '4-1-2-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 0, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
+                            '4-3-1-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 2},
                         }
 
                         def reset_drag_editor():
