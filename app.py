@@ -6088,7 +6088,6 @@ def main():
                         )
                         # -----------------------
                     
-                    st.divider()
                     with _edit_tabs[1]:
                         st.subheader("🌍 Team information")
                     
@@ -6132,7 +6131,6 @@ def main():
                                     league = league_new
                     
                     # Row 4: Thể chất & thuộc tính
-                    st.divider()
                     with _edit_tabs[2]:
                         st.subheader("📊 Physicals & Attributes")
                         col1, col2, col3, col4 = st.columns(4)
@@ -6160,7 +6158,6 @@ def main():
                             injury_val = st.text_input("Injury Resistance", value=data.get('Injury Resistance', ''))
                     
                         # Skills
-                    st.divider()
                     with _edit_tabs[3]:
                         st.subheader("🎮 Skills")
                         skills = st.text_area(
@@ -6170,7 +6167,6 @@ def main():
                             help="Example: Heading, Man Marking, Interception"
                         )
                     
-                        st.divider()
                         st.subheader("🚀 Booster Type")
                         current_booster_type = _normalize_booster_type(data.get('Booster Type', 'National' if data.get('National Booster', False) else 'None'))
                         booster_type = st.selectbox(
@@ -6203,7 +6199,6 @@ def main():
                                 help="Effective boosted Rating when you own 11–23 players in the selected group"
                             )
 
-                    st.divider()
                     
                     # Buttons
                     col1, col2, col3 = st.columns([2, 1, 1])
