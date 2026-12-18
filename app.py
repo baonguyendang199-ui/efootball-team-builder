@@ -1022,10 +1022,11 @@ def get_recommended_skills(position: str, base_skills: str, count: int = 5, is_b
     return missing[:count]
 
 
-def get_skill_targets_for_player(row, count=5):
-    """Trả về 5 skill nên thêm cho player, tùy theo bench mode."""
+def get_skill_targets_for_player(row, count=5, position=None):
+    """Trả về 5 skill nên thêm cho player ở vị trí gốc hoặc vị trí preview."""
+    preview_position = str(position or row.get('Position', '')).strip().upper()
     return get_recommended_skills(
-        str(row.get('Position', '')).strip(),
+        preview_position,
         str(row.get('Skills', '')),
         count=count,
         is_bench=is_bench_player(row.get('Is Bench', False)),
@@ -4627,11 +4628,20 @@ def main():
 
         # --- HELPER: Dialog xem 5 skill cần thêm ---
         @st.dialog("🎯 5 skill cần thêm")
-        def show_skill_targets_modal(row):
-            """Hiển thị đúng 5 skill nên thêm cho một cầu thủ."""
-            p_pos = str(row['Position']).strip()
+        def show_skill_targets_modal(idx, row):
+            """Hiển thị đúng 5 skill nên thêm, có preview vị trí phụ."""
+            primary_position = str(row['Position']).strip().upper()
+            secondary_positions = []
+            for raw_position in re.split(r'[,;/]', str(row.get('Secondary Positions', '') or '')):
+                position = raw_position.strip().upper()
+                if (
+                    position in POSITION_SKILLS_PRIORITY
+                    and position != primary_position
+                    and position not in secondary_positions
+                ):
+                    secondary_positions.append(position)
+            preview_positions = [primary_position] + secondary_positions
             base_skills = [x.strip() for x in str(row.get('Skills', '')).split(',') if x.strip()]
-            target_skills = get_skill_targets_for_player(row, count=5)
 
             c1, c2 = st.columns([1, 3])
             with c1:
@@ -4640,14 +4650,27 @@ def main():
                 st.image(img_url, width=80)
             with c2:
                 st.subheader(row['Player'])
-                st.caption(f"{p_pos} | {row['Rating']} | {row['Club']}")
+                st.caption(f"{primary_position} | {row['Rating']} | {row['Club']}")
+                if secondary_positions:
+                    st.caption(f"Vị trí phụ: {', '.join(secondary_positions)}")
                 if is_bench_player(row.get('Is Bench', False)):
                     st.caption("🪑 Bench")
+
+            preview_nonce = st.session_state.get(f"skill_preview_nonce_{idx}", 0)
+            selected_position = st.radio(
+                "Preview vị trí",
+                preview_positions,
+                index=0,
+                horizontal=True,
+                format_func=lambda position: f"{position} (gốc)" if position == primary_position else f"{position} (phụ)",
+                key=f"skill_preview_position_{idx}_{preview_nonce}",
+            )
+            target_skills = get_skill_targets_for_player(row, count=5, position=selected_position)
 
             st.markdown("**Skill gốc:**")
             st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
             st.divider()
-            st.markdown("#### 🎯 5 skill cần thêm")
+            st.markdown(f"#### 🎯 5 skill cần thêm nếu đá {selected_position}")
             for number, skill in enumerate(target_skills, start=1):
                 st.markdown(f"**{number}. {skill}**")
 
@@ -4761,7 +4784,11 @@ def main():
                                 st.markdown(f"<div style='font-weight:bold; color:{color}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'>{prefix}{row['Player']}</div>", unsafe_allow_html=True)
                                 if bench_badge:
                                     st.caption(bench_badge)
-                                st.caption(f"{p_pos} • {row['Rating']}")
+                                secondary_text = str(row.get('Secondary Positions', '') or '').strip()
+                                position_text = f"{p_pos} • {row['Rating']}"
+                                if secondary_text:
+                                    position_text += f" • Phụ: {secondary_text}"
+                                st.caption(position_text)
 
                             toggle_bench = st.button(
                                 "🪑 Bench" if not is_bench_player(row.get('Is Bench', False)) else "♻️ Unbench",
@@ -4779,7 +4806,9 @@ def main():
                                     st.rerun()
 
                             if st.button(btn_label, key=f"tr_{idx}", type="primary", use_container_width=True):
-                                show_skill_targets_modal(row)
+                                nonce_key = f"skill_preview_nonce_{idx}"
+                                st.session_state[nonce_key] = st.session_state.get(nonce_key, 0) + 1
+                                show_skill_targets_modal(idx, row)
 
     elif current_tab == 'squad':
         st.header("⚽ Squad Management")
