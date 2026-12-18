@@ -7403,6 +7403,7 @@ def main():
                         default=None,
                     )
                     if isinstance(_comp_value, dict) and isinstance(_comp_value.get('edit'), dict):
+                        _prev_edit = st.session_state.get(_edit_key)
                         st.session_state[_edit_key] = _comp_value['edit']
                         _cur_edit = {**_edit_defaults, **_comp_value['edit']}
                         _act = _comp_value.get('action')
@@ -7410,6 +7411,15 @@ def main():
                         if _act in ('save', 'cancel') and _nonce and _nonce != st.session_state.get(_edit_key + '_nonce'):
                             st.session_state[_edit_key + '_nonce'] = _nonce
                             _comp_action = _act
+                        elif not _act and _prev_edit != _comp_value['edit']:
+                            # Verdict args above were computed from the previous
+                            # edit (component value is only readable after the
+                            # component call), so without a rerun the banner
+                            # lags one edit behind. Rerun once to recompute it
+                            # from the edit just received; on the next pass the
+                            # stored edit equals the component value, so this
+                            # cannot loop.
+                            st.rerun()
                     # Variables for shared verdict/save logic below
                     player_name = _cur_edit['name']; rating = int(_cur_edit['rating'] or 0)
                     player_type = _cur_edit['cardType']; position = _cur_edit['position']
