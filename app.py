@@ -3570,7 +3570,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
         # Bottom badges stack above the name bar instead of overlapping:
         # H1/H2 first, then the WF label, then the highlight metric.
-        _show_weak_badge = (str(pos).strip().upper() in _paired_positions) if weak_badge is None else weak_badge
+        # Bench never shows the WF label, even if the sub's position
+        # matches a same-foot starter pair on the pitch.
+        _show_weak_badge = (not is_sub and str(pos).strip().upper() in _paired_positions) if weak_badge is None else weak_badge
         _weak_bottom = 40 if substitution_badge else 24
         _metric_bottom = 24 + (17 if substitution_badge else 0) + (17 if _show_weak_badge else 0)
 
