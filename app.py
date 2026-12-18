@@ -1396,163 +1396,71 @@ POSITION_STYLE_ORDER = {
 }
 
 # ==========================================
-# 1. DANH SÁCH SƠ ĐỒ (LOGIC CHỌN NGƯỜI)
+# FORMATION MODEL — eFootball Mobile Edit Position
 # ==========================================
-FORMATIONS = {
-    # 4 Hậu vệ
-    "4-2-1-3 (Standard)":   ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "AMF", "LWF", "RWF", "CF"],
-    "4-3-3 (Holding)":      ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "CMF", "LWF", "RWF", "CF"],
-    "4-3-3 (Attack)":       ["GK", "LB", "CB", "CB", "RB", "DMF", "AMF", "AMF", "LWF", "RWF", "CF"],
-    "4-3-3 (False 9)":      ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "CMF", "LWF", "RWF", "SS"],
-    "4-3-1-2 (2 CF, 1 SS)": ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "CMF", "SS", "CF", "CF"],
-    "4-2-3-1 (Wide)":       ["GK", "LB", "CB", "CB", "RB", "DMF", "DMF", "AMF", "LMF", "RMF", "CF"],
-    "4-2-3-1 (Control)":    ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "AMF", "LWF", "RWF", "CF"],
-    "4-2-3-1 (Flat)":       ["GK", "LB", "CB", "CB", "RB", "CMF", "CMF", "AMF", "LMF", "RMF", "CF"],
-    "4-4-2 (Flat)":         ["GK", "LB", "CB", "CB", "RB", "LMF", "RMF", "CMF", "CMF", "CF", "CF"],
-    "4-2-4 (Pressing)":     ["GK", "LB", "CB", "CB", "RB", "CMF", "CMF", "LWF", "RWF", "CF", "CF"],
-    "4-2-4 (Pressing-Defensive)":     ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "LWF", "RWF", "CF", "CF"],
-    "4-2-2-2 (Magic Box)":  ["GK", "LB", "CB", "CB", "RB", "DMF", "DMF", "AMF", "AMF", "CF", "CF"],
-    "4-3-1-2 (Diamond)":    ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "CMF", "AMF", "CF", "CF"],
-    "4-1-2-3 (2 CF, 1 SS)": ["GK", "LB", "CB", "CB", "RB", "DMF", "AMF", "AMF", "SS", "CF", "CF"],
-    "4-3-2-1 (Xmas Tree)":  ["GK", "LB", "CB", "CB", "RB", "DMF", "CMF", "CMF", "AMF", "AMF", "CF"],
-    "4-1-4-1 (Solid Mid)":  ["GK", "LB", "CB", "CB", "RB", "DMF", "LMF", "RMF", "CMF", "CMF", "CF"],
+# No hand-written formation list is kept. A formation is generated from the
+# position-mapping limits used by Edit Position: players are dragged into
+# position zones, so the slot counts are what matter. Current mobile limits
+# observed in-game/community evidence include at most 3 CB and 2 CF; wide
+# roles are one per side. The user's extra rule is at least 1 DMF.
+# Fluid Formation (v6.0.0) is handled in the Squad UI as an attacking shape
+# plus an auto-derived defensive shape for the same XI.
 
-    # 3 Hậu vệ
-    "3-5-2 (Possession)":   ["GK", "CB", "CB", "CB", "LMF", "RMF", "DMF", "CMF", "AMF", "CF", "CF"],
-    "3-4-3 (Standard)":     ["GK", "CB", "CB", "CB", "LMF", "RMF", "CMF", "CMF", "LWF", "RWF", "CF"],
-    "3-4-3 (Defensive)":     ["GK", "CB", "CB", "CB", "LMF", "RMF", "DMF", "DMF", "LWF", "RWF", "CF"],
-    "3-4-3 (Pressing)":     ["GK", "CB", "CB", "CB", "LMF", "RMF", "DMF", "CMF", "LWF", "RWF", "CF"],
-    "3-4-1-2 (Classic)":    ["GK", "CB", "CB", "CB", "LMF", "RMF", "CMF", "CMF", "AMF", "CF", "CF"],
-    "3-2-4-1 (Box Mid)":    ["GK", "CB", "CB", "CB", "DMF", "DMF", "AMF", "AMF", "LMF", "RMF", "CF"],
-    "3-4-2-1 (Xabi Ball)":  ["GK", "CB", "CB", "CB", "LMF", "RMF", "CMF", "CMF", "AMF", "AMF", "CF"],
-
-    # 5 Hậu vệ
-    "5-4-1 (Low Block)":    ["GK", "LB", "CB", "CB", "CB", "RB", "LMF", "RMF", "DMF", "CMF", "CF"],
-    "5-2-3 (Counter)":      ["GK", "LB", "CB", "CB", "CB", "RB", "DMF", "DMF", "LWF", "RWF", "CF"],
-    "5-3-2 (Solid)":        ["GK", "LB", "CB", "CB", "CB", "RB", "DMF", "CMF", "CMF", "CF", "CF"],
+POSITION_ORDER = [
+    'GK', 'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF',
+    'AMF', 'LWF', 'RWF', 'SS', 'CF',
+]
+POSITION_LIMITS = {
+    'GK': (1, 1),
+    'LB': (0, 1), 'CB': (2, 3), 'RB': (0, 1),
+    'DMF': (1, 4), 'CMF': (0, 3), 'LMF': (0, 1), 'RMF': (0, 1), 'AMF': (0, 3),
+    'LWF': (0, 1), 'RWF': (0, 1), 'SS': (0, 2), 'CF': (0, 2),
 }
-
-# ==========================================
-# 2. TỌA ĐỘ HIỂN THỊ (PIXEL PERFECT) - ĐÃ CẬP NHẬT
-# ==========================================
-# Cấu trúc: (Top%, Left%)
-# Top: Càng lớn càng gần đáy (Hậu vệ), Càng nhỏ càng gần đỉnh (Tiền đạo)
-# Left: 0 (Trái) -> 50 (Giữa) -> 100 (Phải)
-
-FORMATION_COORDS = {
-    # --- 4 HẬU VỆ ---
-    "4-2-1-3 (Standard)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), 
-        (65, 40), (65, 60), # DMF & CMF ngang hàng nhau (Top 65)
-        (45, 50),           # AMF chính giữa
-        (25, 15), (25, 85), (15, 50)
-    ],
-    "4-3-1-2 (2 CF, 1 SS)":[
-        (92, 50), (78, 15), (82, 38), (82, 62), (78, 85), (68, 50), (50, 30), (50, 70), (20, 50), (15, 35), (15, 65)
-    ],
-    "4-3-3 (Holding)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (68, 50), (50, 30), (50, 70), (25, 15), (25, 85), (15, 50)
-    ],
-    "4-3-3 (Attack)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (68, 50), (40, 30), (40, 70), (25, 15), (25, 85), (15, 50)
-    ],
-    "4-3-3 (False 9)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (68, 50), (50, 30), (50, 70), (20, 15), (20, 85), (28, 50)
-    ],
-    "4-2-3-1 (Wide)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (65, 40), (65, 60), (45, 50), (35, 12), (35, 88), (15, 50)
-    ],
-    "4-2-3-1 (Control)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), 
-        (65, 40), (65, 60), # Update: DMF (40) và CMF (60) ngang hàng nhau tại Top 65
-        (45, 50),           # Update: AMF chính giữa
-        (25, 20), (25, 80), (15, 50)
-    ],
-    "4-2-3-1 (Flat)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (60, 40), (60, 60), (45, 50), (35, 12), (35, 88), (15, 50)
-    ],
-    "4-4-2 (Flat)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (45, 10), (45, 90), (55, 35), (55, 65), (15, 35), (15, 65)
-    ],
-    "4-2-4 (Pressing)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (55, 35), (55, 65), (25, 10), (25, 90), (15, 35), (15, 65)
-    ],
-    "4-2-4 (Pressing-Defensive)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (55, 35), (55, 65), (25, 10), (25, 90), (15, 35), (15, 65)
-    ],
-
-    "4-2-2-2 (Magic Box)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (65, 35), (65, 65), (40, 25), (40, 75), (15, 35), (15, 65)
-    ],
-    "4-3-1-2 (Diamond)": [
-        (92, 50), (78, 15), (82, 38), (82, 62), (78, 85), (68, 50), (50, 30), (50, 70), (35, 50), (15, 35), (15, 65)
-    ],
-    "4-1-2-3 (2 CF, 1 SS)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (65, 50), (40, 30), (40, 70), (25, 50), (15, 30), (15, 70)
-    ],
-    "4-3-2-1 (Xmas Tree)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (65, 50), (55, 30), (55, 70), (35, 35), (35, 65), (15, 50)
-    ],
-    "4-1-4-1 (Solid Mid)": [
-        (92, 50), (78, 10), (82, 35), (82, 65), (78, 90), (68, 50), (45, 10), (45, 90), (50, 35), (50, 65), (15, 50)
-    ],
-
-    # --- 3 HẬU VỆ ---
-    "3-5-2 (Possession)": [
-        (92, 50), (80, 25), (82, 50), (80, 75), # GK, CBs
-        (50, 8), (50, 92),                      # LMF, RMF
-        (60, 40), (60, 60),                     # Update: DMF & CMF ngang hàng (Top 60), cân đối 2 bên
-        (40, 50),                               # Update: AMF chính giữa (Top 40, Left 50)
-        (15, 35), (15, 65)                      # CFs
-    ],
-    "3-4-3 (Standard)": [
-        (92, 50), (80, 25), (82, 50), (80, 75),   # GK, 3 CBs
-        (55, 10), (55, 90), (60, 35), (60, 65),   # LMF, RMF, 2 CMs
-        (22, 20), (22, 80), (15, 50)               # LWF, CF, RWF
-    ],
-    "3-4-3 (Pressing)": [
-        (92, 50), (78, 25), (80, 50), (78, 75),   # GK, 3 CBs (pushed higher)
-        (50, 10), (50, 90), (55, 35), (55, 65),   # wider MFs, higher press
-        (18, 20), (18, 80), (12, 50)               # forwards closer to goal
-    ],
-    "3-4-3 (Defensive)": [
-        (92, 50), (82, 25), (84, 50), (82, 75),   # GK, 3 CBs (deep)
-        (62, 10), (62, 90), (65, 35), (65, 65),   # MFs sitting deep
-        (28, 20), (28, 80), (22, 50)               # forwards deeper starting
-    ],
-    "3-4-1-2 (Classic)": [
-        (92, 50), (80, 25), (82, 50), (80, 75), (50, 10), (50, 90), (60, 35), (60, 65), (40, 50), (15, 35), (15, 65)
-    ],
-    "3-2-4-1 (Box Mid)": [
-        (92, 50), (80, 25), (82, 50), (80, 75), (65, 35), (65, 65), (35, 35), (35, 65), (40, 10), (40, 90), (15, 50)
-    ],
-    "3-4-2-1 (Xabi Ball)": [
-        (92, 50), (80, 25), (82, 50), (80, 75), (50, 8), (50, 92), (65, 35), (65, 65), (30, 30), (30, 70), (15, 50)
-    ],
-
-    # --- 5 HẬU VỆ ---
-    "5-4-1 (Low Block)": [
-        (92, 50), (75, 10), (82, 28), (85, 50), (82, 72), (75, 90), (50, 10), (50, 90), (65, 50), (60, 40), (15, 50)
-    ],
-    "5-2-3 (Counter)": [
-        (92, 50), (75, 10), (82, 28), (85, 50), (82, 72), (75, 90), (60, 35), (60, 65), (25, 15), (25, 85), (15, 50)
-    ],
-    "5-3-2 (Solid)": [
-        (92, 50), (75, 10), (82, 28), (85, 50), (82, 72), (75, 90), (65, 50), (55, 30), (55, 70), (15, 35), (15, 65)
-    ],
-}
+DEFENDER_POSITIONS = ('LB', 'CB', 'RB')
+MIDFIELD_POSITIONS = ('DMF', 'CMF', 'LMF', 'RMF', 'AMF')
+ATTACK_POSITIONS = ('LWF', 'RWF', 'SS', 'CF')
 
 
-# ==========================================
-# AUTO FORMATION GENERATOR
-# ==========================================
-# Named formations with at least one DMF remain available in Lock formation.
-# When no formation is locked, Smart/Randomize also use generated shapes so
-# the app is not constrained to the named list. Every generated/custom shape
-# has at least one DMF, 3/4/5 defenders, balanced width, and a central SS/CF.
+def _formation_counts(positions):
+    from collections import Counter
+    return Counter(positions)
+
+
+def _formation_line_counts(positions):
+    counts = _formation_counts(positions)
+    return (
+        sum(counts[position] for position in DEFENDER_POSITIONS),
+        sum(counts[position] for position in MIDFIELD_POSITIONS),
+        sum(counts[position] for position in ATTACK_POSITIONS),
+    )
+
+
+def is_valid_edit_position_formation(positions):
+    """Validate slot counts against the Edit Position mapping model."""
+    if len(positions) != 11:
+        return False
+    counts = _formation_counts(positions)
+    if any(position not in POSITION_LIMITS for position in counts):
+        return False
+    for position, (minimum, maximum) in POSITION_LIMITS.items():
+        if not minimum <= counts[position] <= maximum:
+            return False
+    defenders, midfielders, attackers = _formation_line_counts(positions)
+    if not (3 <= defenders <= 5 and 2 <= midfielders <= 6 and 1 <= attackers <= 4):
+        return False
+    # A central forward presence (SS/CF) is required; wide-only fronts are not
+    # generated. This also keeps every generated shape usable by the builder.
+    return counts['SS'] + counts['CF'] >= 1
+
+
+def formation_name_for_positions(positions, prefix='Edit Position'):
+    defenders, midfielders, attackers = _formation_line_counts(positions)
+    role_code = '-'.join(positions[1:])
+    return f"{defenders}-{midfielders}-{attackers} ({prefix} · {role_code})"
+
 
 def _generated_formation_coords(positions):
-    """Generate pitch coordinates for a generated formation."""
+    """Generate pitch coordinates from position zones, like Edit Position."""
     from collections import Counter
     counts = Counter(positions)
     seen = Counter()
@@ -1568,7 +1476,6 @@ def _generated_formation_coords(positions):
         2: [35, 65],
         3: [25, 50, 75],
         4: [20, 40, 60, 80],
-        5: [16, 33, 50, 67, 84],
     }
     for position in positions:
         index = seen[position]
@@ -1576,94 +1483,50 @@ def _generated_formation_coords(positions):
         if position in fixed_left:
             left = fixed_left[position]
         else:
-            left = central_spread.get(counts[position], [50] * counts[position])[index]
+            left = central_spread[counts[position]][index]
         coords.append((top_by_position[position], left))
     return coords
 
 
-def _build_auto_formations():
-    defenses = {
-        3: ['CB', 'CB', 'CB'],
-        4: ['LB', 'CB', 'CB', 'RB'],
-        5: ['LB', 'CB', 'CB', 'CB', 'RB'],
-    }
-    existing_shapes = {tuple(sorted(positions)) for positions in FORMATIONS.values()}
-    generated = {}
-    generated_coords = {}
-
-    for defender_count, defense in defenses.items():
-        remaining = 10 - defender_count
-        for dmf in range(1, 3):
-            for cmf in range(4):
-                for wide_midfield in range(2):
-                    for amf in range(3):
-                        for wide_attack in range(2):
-                            for ss in range(2):
-                                for cf in range(4):
-                                    lmf = rmf = wide_midfield
-                                    lwf = rwf = wide_attack
-                                    midfield_count = dmf + cmf + lmf + rmf + amf
-                                    attack_count = lwf + rwf + ss + cf
-                                    if midfield_count + attack_count != remaining:
-                                        continue
-                                    if not (2 <= midfield_count <= 6 and 1 <= attack_count <= 4):
-                                        continue
-                                    if defender_count == 3 and wide_midfield != 1:
-                                        continue
-                                    if dmf + cmf < 1 or dmf + cmf + amf < 2:
-                                        continue
-                                    if not (1 <= ss + cf <= 3) or amf + ss > 2:
-                                        continue
-                                    if wide_attack and ss + cf != 1:
-                                        continue
-                                    if not wide_attack and ss + cf < 2:
-                                        continue
-                                    if defender_count != 3 and wide_midfield and wide_attack:
-                                        continue
-
-                                    positions = (
-                                        ['GK'] + defense
-                                        + ['DMF'] * dmf
-                                        + ['LMF'] * lmf + ['RMF'] * rmf
-                                        + ['CMF'] * cmf
-                                        + ['AMF'] * amf
-                                        + ['LWF'] * lwf + ['RWF'] * rwf
-                                        + ['SS'] * ss
-                                        + ['CF'] * cf
-                                    )
-                                    if tuple(sorted(positions)) in existing_shapes:
-                                        continue
-                                    role_code = '-'.join(positions[1 + defender_count:])
-                                    name = f"{defender_count}-{midfield_count}-{attack_count} (Auto · {role_code})"
-                                    generated[name] = positions
-                                    generated_coords[name] = _generated_formation_coords(positions)
-    return generated, generated_coords
+def _build_edit_position_formations():
+    """Enumerate every valid Edit Position slot-count combination."""
+    import itertools
+    outfield_positions = POSITION_ORDER[1:]
+    ranges = [
+        range(POSITION_LIMITS[position][0], POSITION_LIMITS[position][1] + 1)
+        for position in outfield_positions
+    ]
+    formations = {}
+    coords = {}
+    for values in itertools.product(*ranges):
+        if sum(values) != 10:
+            continue
+        positions = ['GK']
+        for position, count in zip(outfield_positions, values):
+            positions.extend([position] * count)
+        if not is_valid_edit_position_formation(positions):
+            continue
+        name = formation_name_for_positions(positions)
+        formations[name] = positions
+        coords[name] = _generated_formation_coords(positions)
+    return formations, coords
 
 
-AUTO_FORMATIONS, AUTO_FORMATION_COORDS = _build_auto_formations()
-NAMED_FORMATIONS_WITH_DMF = {
-    name: positions for name, positions in FORMATIONS.items() if 'DMF' in positions
-}
-ALL_FORMATIONS = {**NAMED_FORMATIONS_WITH_DMF, **AUTO_FORMATIONS}
-ALL_FORMATION_COORDS = {
-    name: FORMATION_COORDS[name] for name in NAMED_FORMATIONS_WITH_DMF
-}
-ALL_FORMATION_COORDS.update(AUTO_FORMATION_COORDS)
+ALL_FORMATIONS, ALL_FORMATION_COORDS = _build_edit_position_formations()
 
 
 def register_custom_formation(positions):
-    """Register a user-built formation so build/render/second-half can use it."""
+    """Return the generated name for a valid user-built Edit Position shape."""
+    if not is_valid_edit_position_formation(positions):
+        return None
     for name, existing_positions in ALL_FORMATIONS.items():
         if existing_positions == positions:
             return name
-    defender_count = sum(position in ('LB', 'CB', 'RB') for position in positions)
-    midfield_count = sum(position in ('DMF', 'CMF', 'LMF', 'RMF', 'AMF') for position in positions)
-    attack_count = sum(position in ('LWF', 'RWF', 'SS', 'CF') for position in positions)
-    role_code = '-'.join(positions[1 + defender_count:])
-    name = f"{defender_count}-{midfield_count}-{attack_count} (Custom · {role_code})"
+    name = formation_name_for_positions(positions, prefix='Custom')
     ALL_FORMATIONS[name] = positions
     ALL_FORMATION_COORDS[name] = _generated_formation_coords(positions)
     return name
+
 
 # ==========================================
 # CẬP NHẬT LOGIC AUTO BUILD (BƯỚC 1)
@@ -2258,8 +2121,7 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
 # CẬP NHẬT LOGIC: AUTO BUILD
 # ==========================================
 
-def get_feasible_formations(df, filter_col=None, filter_val=None):
-    """Return formations whose 11 starter slots can be filled from the pool."""
+def _pool_eligible_positions(df, filter_col=None, filter_val=None):
     pool_df = df.copy()
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
@@ -2268,28 +2130,141 @@ def get_feasible_formations(df, filter_col=None, filter_val=None):
     pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
     if len(pool_df) < 23:
         return []
-
     eligible_positions = []
     for _, row in pool_df.iterrows():
         positions = {str(row.get('Position', '')).strip().upper()}
         positions.update(
             pos.strip().upper()
-            for pos in str(row.get('Secondary Positions', '') or '').split(',')
+            for pos in str(row.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
             if pos.strip()
         )
         eligible_positions.append(positions)
+    return eligible_positions
 
-    feasible = []
-    for formation_name, required_positions in ALL_FORMATIONS.items():
-        cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
-        for player_idx, positions in enumerate(eligible_positions):
-            for slot_idx, required_position in enumerate(required_positions):
-                if required_position in positions:
-                    cost_matrix[player_idx, slot_idx] = 0
-        row_indices, slot_indices = linear_sum_assignment(cost_matrix)
-        if all(cost_matrix[row_idx, slot_idx] < 1e9 / 2 for row_idx, slot_idx in zip(row_indices, slot_indices)):
-            feasible.append(formation_name)
-    return feasible
+
+def _formation_is_feasible(required_positions, eligible_positions):
+    """Bipartite matching: can 11 distinct pool players fill these slots?"""
+    slot_candidates = [
+        [idx for idx, positions in enumerate(eligible_positions) if required in positions]
+        for required in required_positions
+    ]
+    if any(not candidates for candidates in slot_candidates):
+        return False
+    matched_player_for_slot = [-1] * len(required_positions)
+
+    def assign(slot_idx, seen_players):
+        for player_idx in slot_candidates[slot_idx]:
+            if player_idx in seen_players:
+                continue
+            seen_players.add(player_idx)
+            owner_slot = next(
+                (slot for slot, player in enumerate(matched_player_for_slot) if player == player_idx),
+                None,
+            )
+            if owner_slot is None or assign(owner_slot, seen_players):
+                matched_player_for_slot[slot_idx] = player_idx
+                return True
+        return False
+
+    # Most constrained slots first keeps the matching fast.
+    for slot_idx in sorted(range(len(required_positions)), key=lambda idx: len(slot_candidates[idx])):
+        if not assign(slot_idx, set()):
+            return False
+    return True
+
+
+def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None):
+    required_positions = ALL_FORMATIONS.get(formation_name)
+    if not required_positions:
+        return False
+    eligible_positions = _pool_eligible_positions(df, filter_col, filter_val)
+    return bool(eligible_positions) and _formation_is_feasible(required_positions, eligible_positions)
+
+
+def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=None, seed=None):
+    """Pick a random feasible Edit Position shape without scanning all shapes."""
+    eligible_positions = _pool_eligible_positions(df, filter_col, filter_val)
+    if not eligible_positions:
+        return None
+    names = [name for name in ALL_FORMATIONS if name != exclude]
+    random.Random(seed).shuffle(names)
+    for name in names:
+        if _formation_is_feasible(ALL_FORMATIONS[name], eligible_positions):
+            return name
+    return None
+
+
+def build_fluid_defensive_view(squad, attacking_positions):
+    """Derive a defensive Fluid Formation shape for the same starting XI.
+
+    The defensive shape must be a valid Edit Position formation, contain at
+    least one DMF, and be no more attacking than the attacking shape. The same
+    11 starters are reassigned to its slots, preferring eligible positions.
+    Returns ``(defensive_formation_name, display_squad)``.
+    """
+    starters = [player for player in squad if player.get('Is_Starter') and player.get('Player') != '---']
+    bench = [player for player in squad if not player.get('Is_Starter')]
+    if len(starters) != 11 or len(attacking_positions) != 11:
+        return None, squad
+
+    def eligible_positions(player):
+        data = player.get('Data', {}) or {}
+        primary = str(data.get('Position') or player.get('Real_Position') or player.get('Position', '')).strip().upper()
+        positions = {primary}
+        positions.update(
+            pos.strip().upper()
+            for pos in str(data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
+            if pos.strip()
+        )
+        return primary, positions
+
+    starter_info = [eligible_positions(player) for player in starters]
+    eligible_counts = {
+        position: sum(position in positions for _, positions in starter_info)
+        for position in POSITION_ORDER
+    }
+    attack_defenders, attack_midfielders, attack_attackers = _formation_line_counts(attacking_positions)
+
+    candidates = []
+    for name, positions in ALL_FORMATIONS.items():
+        defenders, midfielders, attackers = _formation_line_counts(positions)
+        if defenders < attack_defenders or attackers > attack_attackers:
+            continue
+        if defenders == attack_defenders and midfielders <= attack_midfielders and attackers >= attack_attackers:
+            continue
+        counts = _formation_counts(positions)
+        eligibility_upper_bound = sum(
+            min(count, eligible_counts[position]) for position, count in counts.items()
+        )
+        defensive_bias = defenders * 3 + midfielders * 2 - attackers * 2 + counts['DMF']
+        candidates.append((eligibility_upper_bound, defensive_bias, name, positions))
+    if not candidates:
+        return None, squad
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+    best = None
+    for _, defensive_bias, name, positions in candidates[:60]:
+        cost_matrix = np.full((11, 11), 1000.0)
+        for player_idx, (primary, eligible) in enumerate(starter_info):
+            for slot_idx, required in enumerate(positions):
+                if required in eligible:
+                    cost_matrix[player_idx, slot_idx] = 0 if required == primary else 1
+        player_indices, slot_indices = linear_sum_assignment(cost_matrix)
+        eligible_assigned = sum(cost_matrix[player_idx, slot_idx] < 100 for player_idx, slot_idx in zip(player_indices, slot_indices))
+        primary_assigned = sum(cost_matrix[player_idx, slot_idx] == 0 for player_idx, slot_idx in zip(player_indices, slot_indices))
+        score = (eligible_assigned, primary_assigned, defensive_bias)
+        if best is None or score > best[0]:
+            assignment = {slot_idx: player_idx for player_idx, slot_idx in zip(player_indices, slot_indices)}
+            best = (score, name, positions, assignment)
+
+    _, defensive_name, defensive_positions, assignment = best
+    defensive_starters = []
+    for slot_idx, required in enumerate(defensive_positions):
+        player = dict(starters[assignment[slot_idx]])
+        player['Position'] = required
+        player['Is_Starter'] = True
+        defensive_starters.append(player)
+    return defensive_name, defensive_starters + [dict(player) for player in bench]
 
 
 def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
@@ -2800,9 +2775,9 @@ def _global_23_man_optimizer(df, sort_mode, filter_col, filter_val, num_candidat
     import time
     start_time = time.time()
     
-    # Use default formation for position assignment structure
-    default_formation = '4-2-3-1 (Wide)'
-    required_positions = FORMATIONS[default_formation]
+    # Use a generated Edit Position shape for assignment structure.
+    default_formation = next(iter(ALL_FORMATIONS))
+    required_positions = ALL_FORMATIONS[default_formation]
     
     pool_df = df.copy()
     
@@ -2844,7 +2819,7 @@ def _global_23_man_optimizer(df, sort_mode, filter_col, filter_val, num_candidat
 
 
 def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16):
-    """Quickly rank every named/generated formation before full squad builds."""
+    """Quickly rank every generated Edit Position formation before full builds."""
     pool_df = df.copy()
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
@@ -2916,8 +2891,33 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
         if primary_position in position_index:
             primary[player_idx, position_index[primary_position]] = True
 
-    ranked = []
+    # Rank all generated Edit Position shapes cheaply first. For each
+    # position, the sum of its best eligible scores is an upper bound for any
+    # formation using that many slots (it may double-count a player), so the
+    # exact Hungarian ranking only needs the top upper-bound candidates.
+    position_prefix_scores = []
+    position_eligible_counts = []
+    for position_idx in range(len(position_names)):
+        eligible_scores = np.sort(scores[eligible[:, position_idx]])[::-1]
+        position_eligible_counts.append(len(eligible_scores))
+        position_prefix_scores.append(np.concatenate(([0.0], np.cumsum(eligible_scores))))
+
+    upper_bound_ranked = []
     for formation_name, required_positions in ALL_FORMATIONS.items():
+        counts = _formation_counts(required_positions)
+        missing = 0
+        upper_bound = 0.0
+        for position, count in counts.items():
+            position_idx = position_index[position]
+            available = min(count, position_eligible_counts[position_idx])
+            missing += count - available
+            upper_bound += position_prefix_scores[position_idx][available]
+        upper_bound_ranked.append((upper_bound - missing * 1_000_000, formation_name))
+    upper_bound_ranked.sort(reverse=True)
+
+    ranked = []
+    for _, formation_name in upper_bound_ranked[:128]:
+        required_positions = ALL_FORMATIONS[formation_name]
         slot_indices = [position_index[position] for position in required_positions]
         cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
         for slot_idx, position_idx in enumerate(slot_indices):
@@ -2937,7 +2937,6 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     ranked.sort(reverse=True)
     return [formation_name for _, formation_name in ranked[:limit]]
 
-
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     """
     Tìm sơ đồ tối ưu với logic phân cấp (Tier-based Logic):
@@ -2954,7 +2953,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     # Hằng số phạt cho mỗi vị trí thiếu
     MISSING_PENALTY = 1_000_000_000
 
-    # Chấm nhanh toàn bộ sơ đồ có tên + tự sinh, rồi build đầy đủ nhóm tốt nhất.
+    # Chấm nhanh toàn bộ sơ đồ Edit Position tự sinh, rồi build đầy đủ nhóm tốt nhất.
     for form_name in _preselect_formation_candidates(df, sort_mode, filter_col, filter_val):
         # Build thử đội hình
         squad = auto_build_squad(df, form_name, sort_mode, filter_col, filter_val)
@@ -3196,16 +3195,16 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     # Lấy tọa độ từ mapping
     coords = ALL_FORMATION_COORDS.get(formation_name)
 
-    # 🛑 SAFE FALLBACK: Nếu không tìm thấy tọa độ, dùng tạm sơ đồ 4-4-2 chuẩn để không bị vỡ hình
+    # SAFE FALLBACK: generate coordinates from the starters' own positions.
     if not coords or len(coords) != 11:
-        # Default 4-4-2 Flat coords
-        coords = [
-            (92, 50), # GK
-            (78, 10), (82, 35), (82, 65), (78, 90), # LB-CB-CB-RB
-            (45, 10), (45, 90), # LMF-RMF
-            (55, 35), (55, 65), # CMF-CMF
-            (15, 35), (15, 65)  # CF-CF
+        fallback_positions = [
+            str(player.get('Position', 'CMF')).strip().upper()
+            if str(player.get('Position', '')).strip().upper() in POSITION_LIMITS else 'CMF'
+            for player in starters[:11]
         ]
+        while len(fallback_positions) < 11:
+            fallback_positions.append('CMF')
+        coords = _generated_formation_coords(fallback_positions)
 
     # Render với tọa độ cứng (đảm bảo đẹp)
     for i, p in enumerate(starters):
@@ -4600,7 +4599,7 @@ def main():
 
         if not ranking_squad:
             try:
-                ranking_squad = auto_build_squad(df, list(FORMATIONS.keys())[0], sort_mode='rating_desc')
+                ranking_squad = auto_build_squad(df, next(iter(ALL_FORMATIONS)), sort_mode='rating_desc')
             except Exception:
                 ranking_squad = []
 
@@ -5199,7 +5198,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption(f"🤖 Không lock thì app tự tùy biến trong {len(ALL_FORMATIONS)} formation có tối thiểu 1 DMF ({len(NAMED_FORMATIONS_WITH_DMF)} có tên + {len(AUTO_FORMATIONS)} tự sinh). Lock có sẵn hoặc tự tùy biến formation.")
+            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, 2 CF, tối thiểu 1 DMF); Lock để tự đặt số lượng từng vị trí, hoặc bật Fluid Formation để có thêm hình dạng phòng ngự.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5220,61 +5219,67 @@ def main():
                 with c1:
                     st.markdown("##### 1. Mode")
                     build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
-                    formation_names = list(NAMED_FORMATIONS_WITH_DMF.keys())
                     selected_locked_formation = st.selectbox(
                         "🔒 Lock formation:",
-                        ["(Không lock formation)", "(Tùy biến formation...)"] + formation_names,
+                        ["(Không lock formation)", "(Tùy biến formation...)"],
                         index=0,
-                        key="squad_lock_formation_select_v2",
+                        key="squad_lock_formation_select_v3",
                     )
                     custom_formation_selected = selected_locked_formation == "(Tùy biến formation...)"
-                    lock_formation_enabled = selected_locked_formation not in ["(Không lock formation)", "(Tùy biến formation...)"]
-                    locked_formation = selected_locked_formation if lock_formation_enabled else None
-                
+                    lock_formation_enabled = False
+                    locked_formation = None
+                    fluid_formation_enabled = st.checkbox(
+                        "Fluid Formation (ATK/DEF)",
+                        value=False,
+                        key="squad_fluid_formation",
+                        help="Như eFootball Mobile v6: một hình dạng khi tấn công và một hình dạng phòng ngự cho cùng đội hình chính.",
+                    )
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
                     if custom_formation_selected:
-                        st.markdown("**Tùy biến formation**")
-                        custom_defenders = st.selectbox(
-                            "Hàng thủ:", [3, 4, 5], index=1, key="custom_formation_defenders"
-                        )
+                        st.markdown("**Edit Position — đặt số lượng từng vị trí**")
                         custom_counts = {}
-                        custom_specs = [
-                            ('DMF', 1, 3, 1), ('CMF', 0, 3, 1), ('LMF', 0, 1, 0), ('RMF', 0, 1, 0),
-                            ('AMF', 0, 3, 1), ('LWF', 0, 1, 1), ('RWF', 0, 1, 1), ('SS', 0, 2, 0),
-                            ('CF', 0, 3, 1),
+                        custom_defaults = {
+                            'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0,
+                            'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1,
+                        }
+                        custom_positions_order = [
+                            'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF',
+                            'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF',
                         ]
-                        for row_start in range(0, len(custom_specs), 3):
-                            custom_cols = st.columns(3)
-                            for custom_col, (position, min_value, max_value, default_value) in zip(custom_cols, custom_specs[row_start:row_start + 3]):
+                        for row_start in range(0, len(custom_positions_order), 4):
+                            custom_cols = st.columns(4)
+                            for custom_col, position in zip(custom_cols, custom_positions_order[row_start:row_start + 4]):
+                                minimum, maximum = POSITION_LIMITS[position]
                                 with custom_col:
                                     custom_counts[position] = st.number_input(
                                         position,
-                                        min_value=min_value,
-                                        max_value=max_value,
-                                        value=default_value,
+                                        min_value=minimum,
+                                        max_value=maximum,
+                                        value=custom_defaults[position],
                                         step=1,
-                                        key=f"custom_formation_{position.lower()}",
+                                        key=f"custom_formation_{position.lower()}_v2",
                                     )
-                        custom_total = custom_defenders + sum(custom_counts.values())
-                        if custom_total == 10:
-                            defense_positions = {
-                                3: ['CB', 'CB', 'CB'],
-                                4: ['LB', 'CB', 'CB', 'RB'],
-                                5: ['LB', 'CB', 'CB', 'CB', 'RB'],
-                            }[custom_defenders]
-                            custom_positions = ['GK'] + defense_positions
-                            for position in ['DMF', 'LMF', 'RMF', 'CMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']:
-                                custom_positions.extend([position] * int(custom_counts[position]))
-                            locked_formation = register_custom_formation(custom_positions)
-                            lock_formation_enabled = True
-                            st.success(f"🔒 Formation tùy biến: **{locked_formation}**")
-                        else:
+                        custom_total = sum(custom_counts.values())
+                        custom_positions = ['GK']
+                        for position in custom_positions_order:
+                            custom_positions.extend([position] * int(custom_counts[position]))
+                        if custom_total != 10:
                             remaining_slots = 10 - custom_total
                             if remaining_slots > 0:
                                 st.warning(f"Còn thiếu {remaining_slots} vị trí nữa mới đủ 10 cầu thủ ngoài GK.")
                             else:
                                 st.warning(f"Đang thừa {-remaining_slots} vị trí; cần đúng 10 cầu thủ ngoài GK.")
+                        elif not is_valid_edit_position_formation(custom_positions):
+                            defenders, midfielders, attackers = _formation_line_counts(custom_positions)
+                            st.warning(
+                                f"Hình dạng {defenders}-{midfielders}-{attackers} chưa hợp lệ: cần 3–5 hậu vệ, "
+                                "2–6 tiền vệ, 1–4 tiền đạo và ít nhất 1 SS/CF."
+                            )
+                        else:
+                            locked_formation = register_custom_formation(custom_positions)
+                            lock_formation_enabled = locked_formation is not None
+                            st.success(f"🔒 Formation tùy biến: **{locked_formation}**")
                     
                     if build_mode in ["By Team/League", "🎲 Randomize Squad"]:
                         # Giao diện chọn Team
@@ -5312,23 +5317,30 @@ def main():
                         sort_mode = 'random'
                         if 'random_squad_seed' not in st.session_state:
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                        feasible_formations = get_feasible_formations(df, filter_col, filter_val)
-                        formation_choices = feasible_formations or list(ALL_FORMATIONS.keys())
                         if lock_formation_enabled:
                             st.session_state.random_squad_formation = locked_formation
-                        elif st.session_state.get('random_squad_formation') not in formation_choices:
-                            st.session_state.random_squad_formation = random.choice(formation_choices)
-                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
-                        if lock_formation_enabled and locked_formation not in feasible_formations:
-                            st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
-                        elif not feasible_formations:
-                            st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để tạo đủ 23 người cho bất kỳ sơ đồ nào.")
+                            locked_feasible = is_formation_feasible(df, locked_formation, filter_col, filter_val)
+                            if not locked_feasible:
+                                st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
+                        else:
+                            current_random_formation = st.session_state.get('random_squad_formation')
+                            if current_random_formation not in ALL_FORMATIONS or not is_formation_feasible(
+                                df, current_random_formation, filter_col, filter_val
+                            ):
+                                st.session_state.random_squad_formation = get_random_feasible_formation(
+                                    df, filter_col, filter_val, seed=st.session_state.random_squad_seed
+                                ) or next(iter(ALL_FORMATIONS))
                         if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
-                            if not lock_formation_enabled:
-                                current_formation = st.session_state.random_squad_formation
-                                other_formations = [name for name in formation_choices if name != current_formation]
-                                st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                            if not lock_formation_enabled:
+                                st.session_state.random_squad_formation = get_random_feasible_formation(
+                                    df,
+                                    filter_col,
+                                    filter_val,
+                                    exclude=st.session_state.random_squad_formation,
+                                    seed=st.session_state.random_squad_seed,
+                                ) or st.session_state.random_squad_formation
+                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
                     elif build_mode == "By Stats":
                         # Giao diện chọn loại Squad
                         stat_category = st.radio(
@@ -5580,7 +5592,31 @@ def main():
                             st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
                     st.session_state['last_built_squad'] = display_squad
 
-                render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode)
+                display_formation_name = found_name
+                if fluid_formation_enabled:
+                    _, fluid_toggle_col, _ = st.columns([1, 2, 1])
+                    with fluid_toggle_col:
+                        fluid_view = st.radio(
+                            "Fluid Formation:",
+                            ["Tấn công", "Phòng ngự"],
+                            horizontal=True,
+                            label_visibility="collapsed",
+                            key="squad_fluid_view",
+                        )
+                    if fluid_view == "Phòng ngự":
+                        defensive_name, defensive_squad = build_fluid_defensive_view(
+                            display_squad,
+                            ALL_FORMATIONS.get(found_name, []),
+                        )
+                        if defensive_name:
+                            display_squad = defensive_squad
+                            display_formation_name = defensive_name
+                            st.caption(f"🛡️ Fluid Formation — Phòng ngự: **{defensive_name}**")
+                        else:
+                            st.warning("Không tạo được hình dạng phòng ngự hợp lệ cho đội hình chính này.")
+                    else:
+                        st.caption(f"⚔️ Fluid Formation — Tấn công: **{found_name}**")
+                render_pitch_view(display_squad, formation_name=display_formation_name, sort_mode=sort_mode)
                
 
         # Manual squad tab removed.
