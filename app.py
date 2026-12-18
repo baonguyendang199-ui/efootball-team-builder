@@ -3206,7 +3206,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
             _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
             weak_badge = (
-                '<div style="position:absolute; top:50%; left:-4px; transform:translate(-100%,-50%); '
+                '<div style="position:absolute; bottom:24px; left:50%; transform:translateX(-50%); '
                 'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
                 'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
                 f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc}</div>'
