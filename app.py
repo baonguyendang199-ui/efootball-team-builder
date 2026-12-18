@@ -3656,8 +3656,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     # Xếp cặp theo chân thuận:
     # - Cặp CF/DMF/CMF/AMF + LWF/RWF: đảo cánh (chân trái đứng phải, chân phải đứng trái)
     # - LMF/RMF + LB/RB: chân thuận đúng cánh (trái đứng trái, phải đứng phải)
-    # Cùng chân thuận: người có chân thuận trội hơn (Weak Foot Accuracy thấp hơn)
-    # đứng đúng phía của chân thuận theo luật của cặp đó; bằng nhau giữ nguyên.
+    # Cùng chân thuận: cả hai chỉ số đều là của chân KHÔNG thuận, nên người
+    # có chân thuận trội hơn (accuracy/usage thấp hơn) đứng đúng phía chân
+    # thuận của mình (chân phải đứng phải, chân trái đứng trái), người còn
+    # lại — chân không thuận tốt hơn — đứng phía đối diện; bằng nhau giữ nguyên.
     def _foot_of(player):
         return str((player.get('Data', {}) or {}).get('Foot', '')).strip().lower()
     def _weak_score(player):
@@ -3685,13 +3687,17 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if _fa and _fb and _fa != _fb and ('left' in _fa or 'right' in _fa) and ('left' in _fb or 'right' in _fb):
             return not _wants_left(_fa)  # A currently left; swap if A wants right
         if _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
-            # Accuracy first, usage only breaks an accuracy tie: lower on
-            # both = more dominant preferred foot, takes its correct side.
+            # Accuracy first, usage only breaks an accuracy tie. Both are
+            # WEAK-foot numbers: lower = more dominant preferred foot, and
+            # that player stands on his preferred-foot side (right-footed
+            # on the right, left-footed on the left) regardless of the
+            # pair's inverted/natural rule for mixed feet.
             _key_a = (_weak_score(_a), _usage_score(_a))
             _key_b = (_weak_score(_b), _usage_score(_b))
             if _key_a != _key_b:
-                _better_is_a = _key_a < _key_b
-                return _better_is_a != _wants_left(_fa)
+                _dominant_is_a = _key_a < _key_b
+                _dominant_wants_left = 'left' in _fa
+                return _dominant_is_a != _dominant_wants_left
         return False
 
     # H1 and H2 XIs are arranged independently: the second-half pair is
