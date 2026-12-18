@@ -3698,6 +3698,14 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             if _key_a != _key_b:
                 _dominant_is_a = _key_a < _key_b
                 return _dominant_is_a != _wants_left(_fa)
+            # Dead tie on both weak-foot numbers: whoever has more skills
+            # takes the pair-rule side.
+            def _skill_count(_pl):
+                _skills = str((_pl.get('Data', {}) or {}).get('Skills', ''))
+                return len([_s for _s in _skills.split(',') if _s.strip()])
+            if _skill_count(_a) != _skill_count(_b):
+                _more_skills_is_a = _skill_count(_a) > _skill_count(_b)
+                return _more_skills_is_a != _wants_left(_fa)
         return False
 
     # H1 and H2 XIs are arranged independently: the second-half pair is
