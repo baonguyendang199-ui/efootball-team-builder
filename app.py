@@ -6042,180 +6042,166 @@ def main():
                 </div>
                 """, unsafe_allow_html=True)
 
-                _tab_overview, _tab_skills, _tab_booster = st.tabs(["📋 Tổng quan", "🎮 Skills", "🚀 Booster"])
-                with _tab_overview:
-                    _ov1, _ov2 = st.columns(2)
-                    _ov1.markdown(f"**Tên:** {data.get('Player') or '-'}  \n**Rating (Max OVR + 4):** {data.get('Rating') or '-'}  \n**Loại thẻ:** {_type}  \n**Vị trí chính:** {data.get('Position') or '-'}  \n**Vị trí phụ:** {data.get('Secondary Positions') or '—'}")
-                    _ov2.markdown(f"**Club:** {data.get('Club') or '-'}  \n**Nation:** {data.get('Nation') or '-'}  \n**League:** {data.get('League') or '-'}  \n**Region:** {data.get('Region') or '-'}  \n**Form:** {data.get('Form') or '-'}")
-                    st.caption(f"Chân thuận: {data.get('Foot') or '-'} · Chân không thuận (dùng/độ chính xác): {data.get('Weak Foot Usage') or '-'} / {data.get('Weak Foot Accuracy') or '-'} · Chấn thương: {data.get('Injury Resistance') or '-'}")
-                with _tab_skills:
-                    _skill_list = [sk.strip() for sk in str(data.get('Skills', '')).split(',') if sk.strip()]
-                    if _skill_list:
-                        st.markdown(' '.join(
-                            f'<span style="background:rgba(59,130,246,.18);border:1px solid rgba(59,130,246,.45);border-radius:999px;padding:3px 10px;font-size:13px;display:inline-block;margin:2px">{sk}</span>'
-                            for sk in _skill_list), unsafe_allow_html=True)
-                        st.caption(f"Tổng {len(_skill_list)} skill gốc.")
-                    else:
-                        st.caption("Chưa có skill nào được cào — kiểm tra lại link hoặc nhập tay ở form bên dưới.")
-                with _tab_booster:
-                    st.markdown(f"**Rating nền (đã +4):** {data.get('Rating') or '-'}")
-                    st.caption("Booster Type và 3 mức rating booster chỉnh ở cuối form bên dưới. Mặc định cả 3 mức bằng rating nền; chỉ sửa khi thẻ có booster thật.")
-                st.caption("👇 Kiểm tra thẻ ở trên, cần sửa gì thì chỉnh trong form dưới rồi mới bấm Save.")
 
                 st.divider()
 
                 # Form chỉnh sửa
                 with st.form("add_player_final_form", clear_on_submit=False):
-                    st.subheader("✏️ Player information")
+                    _edit_tabs = st.tabs(['👤 Thông tin', '🌍 Đội bóng', '📊 Thể chất', '🎮 Skills & Booster'])
+                    with _edit_tabs[0]:
+                        st.subheader("✏️ Player information")
                     
-                    # Row 1: Tên + Rating + Type
-                    col1, col2, col3 = st.columns(3)
-                    with col1:
-                        player_name = st.text_input("👤 Player name *", value=data.get('Player', ''), placeholder="Example: Lionel Messi")
-                    with col2:
-                        rating = st.number_input("⭐ Rating *", min_value=1, max_value=150, value=data.get('Rating', 90))
-                    with col3:
-                        type_options = ["NON-EPIC", "POTW", "EPIC"]
-                        current_type = data.get('Player_Type', 'NON-EPIC')
-                        type_idx = type_options.index(current_type) if current_type in type_options else 0
-                        player_type = st.selectbox("🏷️ Card Type *", type_options, index=type_idx)
+                        # Row 1: Tên + Rating + Type
+                        col1, col2, col3 = st.columns(3)
+                        with col1:
+                            player_name = st.text_input("👤 Player name *", value=data.get('Player', ''), placeholder="Example: Lionel Messi")
+                        with col2:
+                            rating = st.number_input("⭐ Rating *", min_value=1, max_value=150, value=data.get('Rating', 90))
+                        with col3:
+                            type_options = ["NON-EPIC", "POTW", "EPIC"]
+                            current_type = data.get('Player_Type', 'NON-EPIC')
+                            type_idx = type_options.index(current_type) if current_type in type_options else 0
+                            player_type = st.selectbox("🏷️ Card Type *", type_options, index=type_idx)
                     
-                    # Row 2: Position + Nhóm vị trí
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        existing_positions = sorted(df['Position'].unique().tolist(), key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
-                        current_pos = data.get('Position', '')
-                        if current_pos and current_pos not in existing_positions:
-                            existing_positions.insert(0, current_pos)
-                        position_idx = existing_positions.index(current_pos) if current_pos in existing_positions else 0
-                        position = st.selectbox("📍 Main Position *", existing_positions, index=position_idx)
-                    with col2:
-                        position_style = st.selectbox(
-                            "🎮 Position Group *",
-                            POSITION_STYLES,
-                            index=POSITION_STYLES.index(POSITIONS.get(position, "Forward"))
-                        )
+                        # Row 2: Position + Nhóm vị trí
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            existing_positions = sorted(df['Position'].unique().tolist(), key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
+                            current_pos = data.get('Position', '')
+                            if current_pos and current_pos not in existing_positions:
+                                existing_positions.insert(0, current_pos)
+                            position_idx = existing_positions.index(current_pos) if current_pos in existing_positions else 0
+                            position = st.selectbox("📍 Main Position *", existing_positions, index=position_idx)
+                        with col2:
+                            position_style = st.selectbox(
+                                "🎮 Position Group *",
+                                POSITION_STYLES,
+                                index=POSITION_STYLES.index(POSITIONS.get(position, "Forward"))
+                            )
 
-                    # --- MỚI: VỊ TRÍ PHỤ ---
-                    st.markdown("#### 🔁 Secondary Positions")
-                    secondary_pos = st.text_input(
-                        "Enter secondary positions (comma-separated)", 
-                        value=data.get('Secondary Positions', ''),
-                        help="Example: LWF, SS, AMF. Leave blank if none."
-                    )
-                    # -----------------------
+                        # --- MỚI: VỊ TRÍ PHỤ ---
+                        st.markdown("#### 🔁 Secondary Positions")
+                        secondary_pos = st.text_input(
+                            "Enter secondary positions (comma-separated)", 
+                            value=data.get('Secondary Positions', ''),
+                            help="Example: LWF, SS, AMF. Leave blank if none."
+                        )
+                        # -----------------------
                     
                     st.divider()
-                    st.subheader("🌍 Team information")
+                    with _edit_tabs[1]:
+                        st.subheader("🌍 Team information")
                     
-                    # Row 3: Nation + Club + League
-                    col1, col2, col3 = st.columns(3)
+                        # Row 3: Nation + Club + League
+                        col1, col2, col3 = st.columns(3)
                     
-                    with col1:
-                        existing_nations = [""] + sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()])
-                        current_nation = data.get('Nation', '')
-                        if current_nation and current_nation not in existing_nations:
-                            existing_nations.insert(1, current_nation)
-                        nation_idx = existing_nations.index(current_nation) if current_nation in existing_nations else 0
-                        nation = st.selectbox("🏴 Nation", existing_nations, index=nation_idx)
-                        if nation == "":
-                            nation_new = st.text_input("Enter a new nation", key="nation_new")
-                            if nation_new:
-                                nation = nation_new
+                        with col1:
+                            existing_nations = [""] + sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()])
+                            current_nation = data.get('Nation', '')
+                            if current_nation and current_nation not in existing_nations:
+                                existing_nations.insert(1, current_nation)
+                            nation_idx = existing_nations.index(current_nation) if current_nation in existing_nations else 0
+                            nation = st.selectbox("🏴 Nation", existing_nations, index=nation_idx)
+                            if nation == "":
+                                nation_new = st.text_input("Enter a new nation", key="nation_new")
+                                if nation_new:
+                                    nation = nation_new
                     
-                    with col2:
-                        existing_clubs = [""] + sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()])
-                        current_club = data.get('Club', '')
-                        if current_club and current_club not in existing_clubs:
-                            existing_clubs.insert(1, current_club)
-                        club_idx = existing_clubs.index(current_club) if current_club in existing_clubs else 0
-                        club = st.selectbox("⚽ Club", existing_clubs, index=club_idx)
-                        if club == "":
-                            club_new = st.text_input("Enter a new club", key="club_new")
-                            if club_new:
-                                club = club_new
+                        with col2:
+                            existing_clubs = [""] + sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()])
+                            current_club = data.get('Club', '')
+                            if current_club and current_club not in existing_clubs:
+                                existing_clubs.insert(1, current_club)
+                            club_idx = existing_clubs.index(current_club) if current_club in existing_clubs else 0
+                            club = st.selectbox("⚽ Club", existing_clubs, index=club_idx)
+                            if club == "":
+                                club_new = st.text_input("Enter a new club", key="club_new")
+                                if club_new:
+                                    club = club_new
                     
-                    with col3:
-                        existing_leagues = [""] + sorted([x for x in df['League'].astype(str).unique() if str(x).strip()])
-                        current_league = data.get('League', '')
-                        if current_league and current_league not in existing_leagues:
-                            existing_leagues.insert(1, current_league)
-                        league_idx = existing_leagues.index(current_league) if current_league in existing_leagues else 0
-                        league = st.selectbox("🏆 League", existing_leagues, index=league_idx)
-                        if league == "":
-                            league_new = st.text_input("Enter a new league", key="league_new")
-                            if league_new:
-                                league = league_new
+                        with col3:
+                            existing_leagues = [""] + sorted([x for x in df['League'].astype(str).unique() if str(x).strip()])
+                            current_league = data.get('League', '')
+                            if current_league and current_league not in existing_leagues:
+                                existing_leagues.insert(1, current_league)
+                            league_idx = existing_leagues.index(current_league) if current_league in existing_leagues else 0
+                            league = st.selectbox("🏆 League", existing_leagues, index=league_idx)
+                            if league == "":
+                                league_new = st.text_input("Enter a new league", key="league_new")
+                                if league_new:
+                                    league = league_new
                     
                     # Row 4: Thể chất & thuộc tính
                     st.divider()
-                    st.subheader("📊 Physicals & Attributes")
-                    col1, col2, col3, col4 = st.columns(4)
-                    with col1:
-                        region_val = st.text_input("Region", value=data.get('Region', ''))
-                    with col2:
-                        height_val = st.text_input("Height (cm)", value=str(data.get('Height', '') or ''))
-                    with col3:
-                        weight_val = st.text_input("Weight (kg)", value=str(data.get('Weight', '') or ''))
-                    with col4:
-                        age_val = st.text_input("Age", value=str(data.get('Age', '') or ''))
+                    with _edit_tabs[2]:
+                        st.subheader("📊 Physicals & Attributes")
+                        col1, col2, col3, col4 = st.columns(4)
+                        with col1:
+                            region_val = st.text_input("Region", value=data.get('Region', ''))
+                        with col2:
+                            height_val = st.text_input("Height (cm)", value=str(data.get('Height', '') or ''))
+                        with col3:
+                            weight_val = st.text_input("Weight (kg)", value=str(data.get('Weight', '') or ''))
+                        with col4:
+                            age_val = st.text_input("Age", value=str(data.get('Age', '') or ''))
                     
-                    col1, col2, col3, col4 = st.columns(4)
-                    with col1:
-                        foot_val = st.text_input("Foot", value=data.get('Foot', ''))
-                    with col2:
-                        wf_usage_val = st.text_input("Weak Foot Usage", value=data.get('Weak Foot Usage', ''))
-                    with col3:
-                        wf_acc_val = st.text_input("Weak Foot Accuracy", value=data.get('Weak Foot Accuracy', ''))
-                    with col4:
-                        form_val = st.text_input("Form", value=data.get('Form', ''))
+                        col1, col2, col3, col4 = st.columns(4)
+                        with col1:
+                            foot_val = st.text_input("Foot", value=data.get('Foot', ''))
+                        with col2:
+                            wf_usage_val = st.text_input("Weak Foot Usage", value=data.get('Weak Foot Usage', ''))
+                        with col3:
+                            wf_acc_val = st.text_input("Weak Foot Accuracy", value=data.get('Weak Foot Accuracy', ''))
+                        with col4:
+                            form_val = st.text_input("Form", value=data.get('Form', ''))
                     
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        injury_val = st.text_input("Injury Resistance", value=data.get('Injury Resistance', ''))
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            injury_val = st.text_input("Injury Resistance", value=data.get('Injury Resistance', ''))
                     
-                    # Skills
+                        # Skills
                     st.divider()
-                    st.subheader("🎮 Skills")
-                    skills = st.text_area(
-                        "Skill list (comma-separated)",
-                        value=data.get('Skills', ''),
-                        height=100,
-                        help="Example: Heading, Man Marking, Interception"
-                    )
+                    with _edit_tabs[3]:
+                        st.subheader("🎮 Skills")
+                        skills = st.text_area(
+                            "Skill list (comma-separated)",
+                            value=data.get('Skills', ''),
+                            height=100,
+                            help="Example: Heading, Man Marking, Interception"
+                        )
                     
-                    st.divider()
-                    st.subheader("🚀 Booster Type")
-                    current_booster_type = _normalize_booster_type(data.get('Booster Type', 'National' if data.get('National Booster', False) else 'None'))
-                    booster_type = st.selectbox(
-                        "Booster Type",
-                        ["None", "National", "Club", "League"],
-                        index=["None", "National", "Club", "League"].index(current_booster_type),
-                        help="Choose the booster scope. Only one type can be active at a time. The ratings apply for the selected group."
-                    )
-                    booster_enabled = booster_type != 'None'
-                    col1, col2, col3 = st.columns(3)
-                    with col1:
-                        booster_1_7 = st.number_input(
-                            "Boosted Rating (1–7 team mates)",
-                            min_value=1, max_value=150,
-                            value=int(data.get('Booster Rating 1-7', 0) or data.get('Rating', 90)),
-                            help="Effective boosted Rating when you own 1–7 players in the selected group"
+                        st.divider()
+                        st.subheader("🚀 Booster Type")
+                        current_booster_type = _normalize_booster_type(data.get('Booster Type', 'National' if data.get('National Booster', False) else 'None'))
+                        booster_type = st.selectbox(
+                            "Booster Type",
+                            ["None", "National", "Club", "League"],
+                            index=["None", "National", "Club", "League"].index(current_booster_type),
+                            help="Choose the booster scope. Only one type can be active at a time. The ratings apply for the selected group."
                         )
-                    with col2:
-                        booster_8_10 = st.number_input(
-                            "Boosted Rating (8–10 team mates)",
-                            min_value=1, max_value=150,
-                            value=int(data.get('Booster Rating 8-10', 0) or data.get('Rating', 90)),
-                            help="Effective boosted Rating when you own 8–10 players in the selected group"
-                        )
-                    with col3:
-                        booster_11_23 = st.number_input(
-                            "Boosted Rating (11–23 team mates)",
-                            min_value=1, max_value=150,
-                            value=int(data.get('Booster Rating 11-23', 0) or data.get('Rating', 90)),
-                            help="Effective boosted Rating when you own 11–23 players in the selected group"
-                        )
+                        booster_enabled = booster_type != 'None'
+                        col1, col2, col3 = st.columns(3)
+                        with col1:
+                            booster_1_7 = st.number_input(
+                                "Boosted Rating (1–7 team mates)",
+                                min_value=1, max_value=150,
+                                value=int(data.get('Booster Rating 1-7', 0) or data.get('Rating', 90)),
+                                help="Effective boosted Rating when you own 1–7 players in the selected group"
+                            )
+                        with col2:
+                            booster_8_10 = st.number_input(
+                                "Boosted Rating (8–10 team mates)",
+                                min_value=1, max_value=150,
+                                value=int(data.get('Booster Rating 8-10', 0) or data.get('Rating', 90)),
+                                help="Effective boosted Rating when you own 8–10 players in the selected group"
+                            )
+                        with col3:
+                            booster_11_23 = st.number_input(
+                                "Boosted Rating (11–23 team mates)",
+                                min_value=1, max_value=150,
+                                value=int(data.get('Booster Rating 11-23', 0) or data.get('Rating', 90)),
+                                help="Effective boosted Rating when you own 11–23 players in the selected group"
+                            )
 
                     st.divider()
                     
