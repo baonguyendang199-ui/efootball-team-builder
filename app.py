@@ -3795,8 +3795,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .card-pitch { position: absolute; }
         .card-sub { position: relative; margin-bottom: 5px; width: 80px; height: 110px; }
         .card-sub:hover { transform: scale(1.05) !important; }
-        .flip-card { perspective: 700px; transition: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-        .flip-card:hover { transform: translate(-50%, -50%) !important; z-index: 100 !important; }
+        .flip-card { perspective: 700px; transition: transform 0.15s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+        .flip-card:hover { transform: translate(-50%, -50%) scale(1.08) !important; z-index: 100 !important; }
         .flip-card.flipped { z-index: 100 !important; }
         .pitch.all-flipped .flip-card { z-index: 100 !important; }
         .pitch.all-flipped .flip-inner { transform: rotateY(180deg); }
