@@ -974,8 +974,9 @@ POSITION_SKILLS_PRIORITY = {
     "GK": [
         "GK Low Punt", "One-touch Pass", "Fighting Spirit",
         "Through Passing", "GK Long Throw", "GK Penalty Saver",
-        "Outside Curler", "Low Lofted Pass", "Weighted Pass",
-        "GK High Punt", "Captaincy",
+        "Aerial Superiority", "Acrobatic Clearance", "Outside Curler",
+        "Low Lofted Pass", "Pinpoint Crossing", "Weighted Pass",
+        "Interception", "GK High Punt", "Captaincy",
     ],
 }
 
