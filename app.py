@@ -3702,7 +3702,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 _dominant_is_a = _key_a < _key_b
                 return _dominant_is_a != _wants_left(_fa)
             # Dead tie on both weak-foot numbers: whoever has more PASSING
-            # skills takes the pair-rule side.
+            # skills takes the OTHER side (like the better weak foot),
+            # leaving the pair-rule side to the weaker passer.
             # Any skill with "pass" in its name (including Show Time
             # specials like Visionary Pass / Phenomenal Pass), plus
             # Pinpoint Crossing and Outside Curler.
@@ -3716,7 +3717,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 return _count
             if _skill_count(_a) != _skill_count(_b):
                 _more_skills_is_a = _skill_count(_a) > _skill_count(_b)
-                return _more_skills_is_a != _wants_left(_fa)
+                return _more_skills_is_a == _wants_left(_fa)
         return False
 
     # H1 and H2 XIs are arranged independently: the second-half pair is
