@@ -6190,16 +6190,17 @@ def main():
                                  else 'Không đủ lọt Top 23 squad mục tiêu nào — loại')
                         _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4)
                         _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3)
-                        st.markdown(
-                            "<style>.pick-flip{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}"
+                        import streamlit.components.v1 as _components
+                        _txt = '#e8e8e8' if st.get_option('theme.base') == 'dark' else '#1a1a1a'
+                        _components.html(
+                            f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}"
                             ".pick-inner{position:relative;transition:transform .45s ease;transform-style:preserve-3d;min-height:118px}"
                             ".pick-flip.flipped .pick-inner{transform:rotateY(180deg)}"
                             ".pick-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}"
                             ".pick-back{transform:rotateY(180deg)}</style>"
                             f"<div class='pick-flip' onclick=\"this.classList.toggle('flipped')\"><div class='pick-inner'>"
                             f"<div class='pick-face'>{_front}</div><div class='pick-face pick-back'>{_back}</div>"
-                            "</div></div>",
-                            unsafe_allow_html=True)
+                            "</div></div>", height=134, scrolling=False)
                         with st.expander(f"Lý do — {r['Player']}"):
                             _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔', '⚠️', '✅ Nếu')) or 'là nâng cấp' in _x]
                             for _reason in (_key_reasons or r['Reasons'][:2]):
