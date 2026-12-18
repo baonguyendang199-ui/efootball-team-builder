@@ -3192,7 +3192,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if flip_player is not None:
             back_face_html = create_card_html(flip_player, face_only=True)
             return f"""
-        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onclick="this.classList.toggle('flipped')" title="Chạm để xem cầu thủ hiệp 2">
+        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.classList.toggle('flipped')" title="Chạm để xem cầu thủ hiệp 2">
             <div class="flip-inner">
                 <div class="flip-face flip-front"><div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div></div>
                 <div class="flip-face flip-back">{back_face_html}</div>
@@ -3256,18 +3256,19 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .card-pitch { position: absolute; }
         .card-sub { position: relative; margin-bottom: 5px; width: 80px; height: 110px; }
         .card-sub:hover { transform: scale(1.05) !important; }
-        .flip-card { perspective: 900px; transition: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-        .flip-card:hover { transform: translate(-50%, -50%) !important; }
-        .flip-inner { position: relative; width: 100%; height: 100%; transform: translateZ(0); transition: transform 0.55s cubic-bezier(0.22, 0.61, 0.21, 1); transform-style: preserve-3d; will-change: transform; }
+        .flip-card { perspective: 700px; transition: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+        .flip-card:hover { transform: translate(-50%, -50%) !important; z-index: inherit !important; }
+        .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.38s ease-out; transform-style: preserve-3d; }
         .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
-        .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: visibility 0s linear 0.275s; }
-        .flip-front { visibility: visible; }
-        .flip-back { transform: rotateY(180deg); visibility: hidden; }
-        .flip-card.flipped .flip-front { visibility: hidden; }
-        .flip-card.flipped .flip-back { visibility: visible; }
+        .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: opacity 0s linear 0.19s; }
+        .flip-front { opacity: 1; }
+        .flip-back { transform: rotateY(180deg); opacity: 0; }
+        .flip-card.flipped .flip-front { opacity: 0; }
+        .flip-card.flipped .flip-back { opacity: 1; }
         .card-face-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
-        .flip-face .p-bg { backdrop-filter: none; }
-        .flip-face .p-img-box img { filter: none; }
+        .flip-face .p-bg { backdrop-filter: none; box-shadow: none; }
+        .flip-face .p-img-box img { filter: none; transition: none; }
+        .flip-face .p-rating { text-shadow: none; }
         .p-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(30,41,59,0.9) 0%, rgba(15,23,42,1) 100%); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); border-bottom: 3px solid var(--accent); border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
         .p-header { position: absolute; top: 3px; left: 3px; right: 3px; display: flex; justify-content: space-between; align-items: center; z-index: 3; }
         .p-pos { font-family: 'Exo 2'; font-size: 9px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.6); padding: 1px 4px; border-radius: 3px; }
