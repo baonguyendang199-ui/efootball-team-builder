@@ -30,6 +30,12 @@ formation_editor_component = st.components.v1.declare_component(
     path=str(Path(__file__).resolve().parent / "components" / "formation_editor"),
 )
 
+# eFootball.Run build calculator (React app built to a single static file)
+efootball_run_component = st.components.v1.declare_component(
+    "efootball_run",
+    path=str(Path(__file__).resolve().parent / "components" / "efootball_run"),
+)
+
 st.set_page_config(
     page_title="Efootball Team Builder",
     page_icon="⚽",
@@ -4750,7 +4756,7 @@ def main():
         # 3. Menu điều hướng
         main_menu = st.radio(
             "📑 Navigation",
-            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills"],
+            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🧮 Build Calculator"],
             index=0
         )
 
@@ -4775,6 +4781,9 @@ def main():
 
         elif main_menu == "🎮 Manage Skills":
             st.session_state.current_tab = "skills"
+
+        elif main_menu == "🧮 Build Calculator":
+            st.session_state.current_tab = "calculator"
 
 
         # Tools removed
@@ -7255,6 +7264,9 @@ def main():
                                 except Exception as e:
                                     st.error(f"❌ Error saving: {e}")
             
+
+    elif current_tab == 'calculator':
+        efootball_run_component(key="efootball_run")
 
 if __name__ == "__main__":
     main()
