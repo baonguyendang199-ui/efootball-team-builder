@@ -1415,6 +1415,39 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
     }
 
+
+def build_verdict_payload(df, mode, orig):
+    """Dữ liệu kho tối thiểu để component tự tính verdict + trùng thẻ
+    trong JS (cập nhật tức thì khi chỉnh, không rerun/lag). Hàng:
+    [name, rating, position, club, nation, league, type,
+     eff_club, eff_nation, eff_league, epic_priority, top23_count]
+    — đúng các trường evaluate_candidate_pick dùng."""
+    _eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
+    if 'Epic_Priority' not in _eff.columns:
+        _eff['Epic_Priority'] = _eff['Player Type'].apply(
+            lambda x: 0 if str(x).upper() == 'EPIC' else 1)
+    def _num(_v):
+        try:
+            _f = float(_v)
+        except (TypeError, ValueError):
+            return 0
+        return int(_f) if _f == int(_f) else _f
+    _rows = [[
+        str(_r.get('Player', '')), _num(_r.get('Rating', 0)),
+        str(_r.get('Position', '')), str(_r.get('Club', '')),
+        str(_r.get('Nation', '')), str(_r.get('League', '')),
+        str(_r.get('Player Type', '')),
+        _num(_r.get('Effective_Club_Rating', _r.get('Rating', 0))),
+        _num(_r.get('Effective_Nation_Rating', _r.get('Rating', 0))),
+        _num(_r.get('Effective_League_Rating', _r.get('Rating', 0))),
+        _num(_r.get('Epic_Priority', 1)), _num(_r.get('Top23_Count', 0)),
+    ] for _, _r in _eff.iterrows()]
+    return {
+        'rows': _rows, 'mode': mode, 'orig': orig,
+        'targets': {'club': list(target_clubs), 'nation': list(target_nations),
+                    'league': list(target_leagues)},
+    }
+
 def get_player_rank(df, row, group_by, max_size=23):
     """Trả về rank của 1 cầu thủ trong group (Club/Nation/League) theo Top 23."""
     value = row.get(group_by, "")
@@ -7184,10 +7217,11 @@ def main():
                 data = st.session_state.add_preview_data
                 
                 st.markdown("### 📋 Step 2: Review & edit")
+                _payload = data.get('Auto Max Payload')
 
-                # Kết quả quét realtime: nên lấy hay bỏ qua (cùng tiêu chí
-                # với chế độ "Nên lấy thẻ nào"). Banner nằm trong placeholder
-                # để tính lại ngay khi người dùng chỉnh rating/club/nation/...
+                # Verdict nên lấy/bỏ qua: có payload thì component tự tính
+                # trong JS, gộp cả cảnh báo trùng thành một hộp trên cùng.
+                # Banner placeholder dưới đây chỉ cho form nhập tay dự phòng.
                 _verdict_slot = st.empty()
                 def _render_verdict_banner(_verdict, _edited=False):
                     if not _verdict:
@@ -7212,15 +7246,13 @@ def main():
                         f"<div style='font-size:.85rem;opacity:.85;margin-top:3px'>{_frame} · {_detail}</div></div>",
                         unsafe_allow_html=True)
                 _verdict = st.session_state.get('add_pick_verdict')
-                # With a calculator payload the banner is computed AFTER the
-                # component returns its edit value (same run, placeholder
-                # above), so it never lags one edit and needs no extra
-                # st.rerun(). Only the manual fallback renders it here.
-                if not data.get('Auto Max Payload') and _verdict and _verdict.get('Player') == data.get('Player'):
+                if not _payload and _verdict and _verdict.get('Player') == data.get('Player'):
                     _render_verdict_banner(_verdict)
 
-                # Cảnh báo trùng: chỉ ở chế độ Add (Upgrade vốn để thay thẻ cũ)
-                if st.session_state.add_mode == 'new' and data.get('Player'):
+                # Cảnh báo trùng: chỉ ở chế độ Add (Upgrade vốn để thay thẻ cũ).
+                # Có payload thì component hiện gộp trong verdict ở trên cùng,
+                # không còn banner riêng phía Python nữa.
+                if not _payload and st.session_state.add_mode == 'new' and data.get('Player'):
                     _same_name = df[df['Player'].astype(str).str.lower() == str(data['Player']).strip().lower()]
                     if not _same_name.empty:
                         _exact_dup = _same_name[
@@ -7305,7 +7337,6 @@ def main():
                     _render_preview_card()
 
 
-                _payload = data.get('Auto Max Payload')
                 _comp_action = None
                 if _payload:
                     _special_defs = {'Total Package': _CALC_ALL_STATS}
@@ -7363,6 +7394,14 @@ def main():
                             'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
                             'boosterTypes': ["None", "National", "Club", "League"],
                         },
+                        verdictData=build_verdict_payload(
+                            df, st.session_state.add_mode,
+                            {'name': data.get('Player', ''),
+                             'rating': int(data.get('Rating', 0) or 0),
+                             'position': data.get('Position', ''),
+                             'club': data.get('Club', ''), 'nation': data.get('Nation', ''),
+                             'league': data.get('League', ''),
+                             'cardType': _type}),
                         saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
                         stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
                         key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
@@ -7376,36 +7415,9 @@ def main():
                         if _act in ('save', 'cancel') and _nonce and _nonce != st.session_state.get(_edit_key + '_nonce'):
                             st.session_state[_edit_key + '_nonce'] = _nonce
                             _comp_action = _act
-                    # Verdict banner: computed here, AFTER the component
-                    # returned the latest edit, and written into the
-                    # placeholder reserved above the component. The single
-                    # rerun triggered by the component value change is
-                    # therefore enough — no extra st.rerun(), no lag.
-                    _orig_frame = (str(data.get('Player', '')).strip(), int(data.get('Rating', 0) or 0),
-                                   str(data.get('Position', '')).upper(), str(data.get('Club', '')),
-                                   str(data.get('Nation', '')), str(data.get('League', '')),
-                                   str(data.get('Player_Type', 'NON-EPIC')))
-                    _cur_frame = (str(_cur_edit['name']).strip(), int(_cur_edit['rating'] or 0),
-                                  str(_cur_edit['position']).upper(), str(_cur_edit['club']),
-                                  str(_cur_edit['nation']), str(_cur_edit['league']),
-                                  str(_cur_edit['cardType']))
-                    _v_obj, _v_edited = None, False
-                    if _cur_edit['name'] and _cur_frame != _orig_frame:
-                        try:
-                            _v_obj = evaluate_candidate_pick(
-                                {'Player': _cur_edit['name'], 'Rating': int(_cur_edit['rating']),
-                                 'Position': _cur_edit['position'], 'Club': _cur_edit['club'],
-                                 'Nation': _cur_edit['nation'], 'League': _cur_edit['league'],
-                                 'Player_Type': _cur_edit['cardType'], 'Form': _cur_edit['form'],
-                                 'Secondary Positions': _cur_edit['secondary']},
-                                data.get('Player_URL', ''), df, rating_override=int(_cur_edit['rating']))
-                            _v_edited = True
-                        except Exception:
-                            _v_obj = None
-                    if _v_obj is None and _verdict and _verdict.get('Player') == data.get('Player'):
-                        _v_obj = _verdict
-                    if _v_obj:
-                        _render_verdict_banner(_v_obj, _edited=_v_edited)
+                    # Verdict + cảnh báo trùng: component tự tính trong JS
+                    # từ verdictData (gộp một hộp trên cùng, cập nhật tức thì
+                    # khi chỉnh, không banner Python riêng, không rerun phụ).
                     # Variables for shared verdict/save logic below
                     player_name = _cur_edit['name']; rating = int(_cur_edit['rating'] or 0)
                     player_type = _cur_edit['cardType']; position = _cur_edit['position']
