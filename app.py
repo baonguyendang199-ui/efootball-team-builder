@@ -5229,12 +5229,12 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        sq_tab1, = st.tabs(["🤖 Auto Build (Smart)"])
+        pitch_tab, setting_tab = st.tabs(["🏟️ Đội hình", "⚙️ Setting"])
 
-        # =========================================================
-        # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
-        # =========================================================
-        with sq_tab1:
+
+
+
+        with setting_tab:
             st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng")
             
             with st.container(border=True):
@@ -5457,157 +5457,158 @@ def main():
                             sort_mode = f"{stat_key}_{direction}"
                             stat_type = f"{stat_field} ({stat_direction})"
 
-            # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
-            
-            # 1. Kiểm tra nhanh dữ liệu (nếu chọn Team)
-            if build_mode in ["By Team/League", "🎲 Randomize Squad"] and filter_col and filter_val and filter_val != "(All)":
-                check_df = df[df[filter_col].astype(str) == filter_val]
-                if check_df.empty:
-                    st.warning(f"⚠️ No data for {filter_val}")
-                else:
-                    pos_counts = check_df['Position'].value_counts()
-                    missing_msg = []
-                    if pos_counts.get('GK', 0) == 0: missing_msg.append("Missing GK")
-                    if pos_counts.get('CB', 0) < 2: missing_msg.append("Missing natural CB")
-                    if missing_msg:
-                        st.toast(f"⚠️ Squad warning: {', '.join(missing_msg)}", icon="⚠️")
-
-            # 2. Chạy Auto Build
-            best_squad = []
-            found_name = ""
-
-            # Chỉ chạy khi có dữ liệu hợp lệ
-            should_run = True
-            if build_mode == "By Team/League" and (not filter_val or filter_val == "(All)" or filter_val == "-"):
-                # Nếu chọn toàn bộ database thì hơi nặng, nhưng vẫn cho chạy
-                pass 
-
-            if should_run:
-                if lock_formation_enabled:
-                    found_name = locked_formation
-                    spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
-                    with st.spinner(spinner_text):
-                        best_squad = auto_build_squad(
-                            df, found_name, sort_mode=sort_mode,
-                            filter_col=filter_col, filter_val=filter_val,
-                            random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
-                        )
-                        st.session_state['random_squad_second_half_swaps'] = []
-                elif build_mode == "🎲 Randomize Squad":
-                    found_name = st.session_state.random_squad_formation
-                    with st.spinner("🎲 Randomizing squad..."):
-                        best_squad = auto_build_squad(
-                            df, found_name, sort_mode='random',
-                            filter_col=filter_col, filter_val=filter_val,
-                            random_seed=st.session_state.random_squad_seed,
-                        )
-                        st.session_state['random_squad_second_half_swaps'] = []
-                else:
-                    with st.spinner(f"🤖 Auto-generating and scanning {len(ALL_FORMATIONS)} formations..."):
-                        found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
-                
-            if not best_squad:
-                st.warning("⚠️ No suitable players found for squad formation!")
+        # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
+        
+        # 1. Kiểm tra nhanh dữ liệu (nếu chọn Team)
+        if build_mode in ["By Team/League", "🎲 Randomize Squad"] and filter_col and filter_val and filter_val != "(All)":
+            check_df = df[df[filter_col].astype(str) == filter_val]
+            if check_df.empty:
+                st.warning(f"⚠️ No data for {filter_val}")
             else:
-                # Lưu squad vừa build để tab Players dùng chung logic đánh giá Top 23
-                st.session_state['last_built_squad'] = best_squad
-                st.session_state['last_built_formation'] = found_name
+                pos_counts = check_df['Position'].value_counts()
+                missing_msg = []
+                if pos_counts.get('GK', 0) == 0: missing_msg.append("Missing GK")
+                if pos_counts.get('CB', 0) < 2: missing_msg.append("Missing natural CB")
+                if missing_msg:
+                    st.toast(f"⚠️ Squad warning: {', '.join(missing_msg)}", icon="⚠️")
 
-                if found_name:
-                    formation_label = '🔒 Locked formation' if lock_formation_enabled else ('Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)')
-                    st.success(f"✅ {formation_label}: **{found_name}**")
+        # 2. Chạy Auto Build
+        best_squad = []
+        found_name = ""
+
+        # Chỉ chạy khi có dữ liệu hợp lệ
+        should_run = True
+        if build_mode == "By Team/League" and (not filter_val or filter_val == "(All)" or filter_val == "-"):
+            # Nếu chọn toàn bộ database thì hơi nặng, nhưng vẫn cho chạy
+            pass 
+
+        if should_run:
+            if lock_formation_enabled:
+                found_name = locked_formation
+                spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
+                with st.spinner(spinner_text):
+                    best_squad = auto_build_squad(
+                        df, found_name, sort_mode=sort_mode,
+                        filter_col=filter_col, filter_val=filter_val,
+                        random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
+                    )
+                    st.session_state['random_squad_second_half_swaps'] = []
+            elif build_mode == "🎲 Randomize Squad":
+                found_name = st.session_state.random_squad_formation
+                with st.spinner("🎲 Randomizing squad..."):
+                    best_squad = auto_build_squad(
+                        df, found_name, sort_mode='random',
+                        filter_col=filter_col, filter_val=filter_val,
+                        random_seed=st.session_state.random_squad_seed,
+                    )
+                    st.session_state['random_squad_second_half_swaps'] = []
+            else:
+                with st.spinner(f"🤖 Auto-generating and scanning {len(ALL_FORMATIONS)} formations..."):
+                    found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
+            
+        if not best_squad:
+            st.warning("⚠️ No suitable players found for squad formation!")
+        else:
+            # Lưu squad vừa build để tab Players dùng chung logic đánh giá Top 23
+            st.session_state['last_built_squad'] = best_squad
+            st.session_state['last_built_formation'] = found_name
+
+            if found_name:
+                formation_label = '🔒 Locked formation' if lock_formation_enabled else ('Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)')
+                st.success(f"✅ {formation_label}: **{found_name}**")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
-                    missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
-                    if missing_slots:
-                        from collections import Counter
-                        missing_counts = Counter(missing_slots)
-                        missing_text = ", ".join([f"{k} ({v})" for k, v in missing_counts.items()])
-                        st.error(f"⚠️ Lineup incomplete! Missing {len(missing_slots)} positions: **{missing_text}**")
-                        st.info("💡 Formation đã lock nên hệ thống không tự đổi sang sơ đồ khác." if lock_formation_enabled else "💡 The system chose this formation because it requires the fewest additional players.")
-                    # ---------------------------------------------
+                missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
+                if missing_slots:
+                    from collections import Counter
+                    missing_counts = Counter(missing_slots)
+                    missing_text = ", ".join([f"{k} ({v})" for k, v in missing_counts.items()])
+                    st.error(f"⚠️ Lineup incomplete! Missing {len(missing_slots)} positions: **{missing_text}**")
+                    st.info("💡 Formation đã lock nên hệ thống không tự đổi sang sơ đồ khác." if lock_formation_enabled else "💡 The system chose this formation because it requires the fewest additional players.")
+                # ---------------------------------------------
 
-                # --- TÍNH TOÁN CHỈ SỐ (CHO TOÀN BỘ 23 NGƯỜI) ---
-                all_valid_players = [p for p in best_squad if p.get('Rating', 0) > 0]
-                total_players = len(all_valid_players)
+            # --- TÍNH TOÁN CHỈ SỐ (CHO TOÀN BỘ 23 NGƯỜI) ---
+            all_valid_players = [p for p in best_squad if p.get('Rating', 0) > 0]
+            total_players = len(all_valid_players)
 
-                # Use the boosted squad ratings, not raw card Rating, so the display matches
-                # the actual squad formation/booster logic.
-                t_rat = _get_squad_total_boosted_rating(best_squad)
-                a_rat = t_rat / total_players if total_players > 0 else 0
-                
-                # --- LOGIC TÍNH CHỈ SỐ PHỤ ---
-                custom_label = None
-                custom_value = None
+            # Use the boosted squad ratings, not raw card Rating, so the display matches
+            # the actual squad formation/booster logic.
+            t_rat = _get_squad_total_boosted_rating(best_squad)
+            a_rat = t_rat / total_players if total_players > 0 else 0
+            
+            # --- LOGIC TÍNH CHỈ SỐ PHỤ ---
+            custom_label = None
+            custom_value = None
 
-                if build_mode == "By Stats":
-                    def get_val(p, key):
-                        try:
-                            raw = p.get(key, None)
-                            if raw is None and isinstance(p.get('Data', None), dict):
-                                raw = p['Data'].get(key, None)
-                            return float(re.sub(r'[^\d.]', '', str(raw))) if raw not in [None, ''] else 0
-                        except:
-                            return 0
+            if build_mode == "By Stats":
+                def get_val(p, key):
+                    try:
+                        raw = p.get(key, None)
+                        if raw is None and isinstance(p.get('Data', None), dict):
+                            raw = p['Data'].get(key, None)
+                        return float(re.sub(r'[^\d.]', '', str(raw))) if raw not in [None, ''] else 0
+                    except:
+                        return 0
 
-                    if stat_category == "Stat + Direction":
-                        vals = [get_val(p, stat_field) for p in all_valid_players]
-                        avg = sum(vals) / len(vals) if vals else 0
-                        custom_label = f"{stat_field} TB (23)"
-                        custom_value = f"{avg:.1f}"
-                    elif "Ambidextrous" in stat_type:
-                        count_tier1 = 0
-                        count_tier2 = 0
-                        
-                        for p in all_valid_players:
-                            d = p.get('Data', {})
-                            u_str = str(d.get('Weak Foot Usage','')).strip().lower()
-                            a_str = str(d.get('Weak Foot Accuracy','')).strip().lower()
-                            
-                            is_usage_perfect = 'regularly' in u_str or '4' in u_str
-                            is_acc_perfect = 'very high' in a_str or '4' in a_str
-                            
-                            is_usage_good = is_usage_perfect or 'occasionally' in u_str or '3' in u_str
-                            is_acc_good = is_acc_perfect or 'high' in a_str or '3' in a_str
-                            
-                            if is_usage_perfect and is_acc_perfect:
-                                count_tier1 += 1
-                            elif is_usage_good and is_acc_good:
-                                count_tier2 += 1
-                                
-                        custom_label = "Weak foot (Perf/Good)"
-                        # Hiển thị dạng: 5 Perfect / 6 Good
-                        custom_value = f"{count_tier1} Perf / {count_tier2} Good"
-
-                    elif "United Nations" in stat_type:
-                        # FIX: Lấy Nation từ p['Data'] thay vì p['Nation']
-                        nations = set(p.get('Data', {}).get('Nation', '') for p in all_valid_players)
-                        # Type bỏ giá trị rỗng nếu có
-                        if '' in nations: nations.remove('')
-                        
-                        custom_label = "Nation count"
-                        custom_value = f"{len(nations)}"
+                if stat_category == "Stat + Direction":
+                    vals = [get_val(p, stat_field) for p in all_valid_players]
+                    avg = sum(vals) / len(vals) if vals else 0
+                    custom_label = f"{stat_field} TB (23)"
+                    custom_value = f"{avg:.1f}"
+                elif "Ambidextrous" in stat_type:
+                    count_tier1 = 0
+                    count_tier2 = 0
                     
-                    elif "POTW" in stat_type:
-                        potw_c = sum(1 for p in all_valid_players if 'POTW' in str(p['Type']).upper() or 'TRENDING' in str(p['Type']).upper())
-                        custom_label = "POTW card count"
-                        custom_value = f"{potw_c}"
-                    elif "Cao" in stat_type or "Thấp" in stat_type:
-                        vals = [get_val(p, 'Height') for p in all_valid_players]
-                        avg = sum(vals) / len(vals) if vals else 0
-                        custom_label = "Height TB (23)"
-                        custom_value = f"{avg:.1f} cm"
-                    elif "Nặng" in stat_type or "Nhẹ" in stat_type:
-                        vals = [get_val(p, 'Weight') for p in all_valid_players]
-                        avg = sum(vals) / len(vals) if vals else 0
-                        custom_label = "Weight TB (23)"
-                        custom_value = f"{avg:.1f} kg"
-                    elif "Trẻ" in stat_type or "Già" in stat_type:
-                        vals = [get_val(p, 'Age') for p in all_valid_players]
-                        avg = sum(vals) / len(vals) if vals else 0
-                        custom_label = "Age TB (23)"
-                        custom_value = f"{avg:.1f}"
+                    for p in all_valid_players:
+                        d = p.get('Data', {})
+                        u_str = str(d.get('Weak Foot Usage','')).strip().lower()
+                        a_str = str(d.get('Weak Foot Accuracy','')).strip().lower()
+                        
+                        is_usage_perfect = 'regularly' in u_str or '4' in u_str
+                        is_acc_perfect = 'very high' in a_str or '4' in a_str
+                        
+                        is_usage_good = is_usage_perfect or 'occasionally' in u_str or '3' in u_str
+                        is_acc_good = is_acc_perfect or 'high' in a_str or '3' in a_str
+                        
+                        if is_usage_perfect and is_acc_perfect:
+                            count_tier1 += 1
+                        elif is_usage_good and is_acc_good:
+                            count_tier2 += 1
+                            
+                    custom_label = "Weak foot (Perf/Good)"
+                    # Hiển thị dạng: 5 Perfect / 6 Good
+                    custom_value = f"{count_tier1} Perf / {count_tier2} Good"
 
+                elif "United Nations" in stat_type:
+                    # FIX: Lấy Nation từ p['Data'] thay vì p['Nation']
+                    nations = set(p.get('Data', {}).get('Nation', '') for p in all_valid_players)
+                    # Type bỏ giá trị rỗng nếu có
+                    if '' in nations: nations.remove('')
+                    
+                    custom_label = "Nation count"
+                    custom_value = f"{len(nations)}"
+                
+                elif "POTW" in stat_type:
+                    potw_c = sum(1 for p in all_valid_players if 'POTW' in str(p['Type']).upper() or 'TRENDING' in str(p['Type']).upper())
+                    custom_label = "POTW card count"
+                    custom_value = f"{potw_c}"
+                elif "Cao" in stat_type or "Thấp" in stat_type:
+                    vals = [get_val(p, 'Height') for p in all_valid_players]
+                    avg = sum(vals) / len(vals) if vals else 0
+                    custom_label = "Height TB (23)"
+                    custom_value = f"{avg:.1f} cm"
+                elif "Nặng" in stat_type or "Nhẹ" in stat_type:
+                    vals = [get_val(p, 'Weight') for p in all_valid_players]
+                    avg = sum(vals) / len(vals) if vals else 0
+                    custom_label = "Weight TB (23)"
+                    custom_value = f"{avg:.1f} kg"
+                elif "Trẻ" in stat_type or "Già" in stat_type:
+                    vals = [get_val(p, 'Age') for p in all_valid_players]
+                    avg = sum(vals) / len(vals) if vals else 0
+                    custom_label = "Age TB (23)"
+                    custom_value = f"{avg:.1f}"
+
+            with pitch_tab:
                 # --- HIỂN THỊ METRICS (một dòng gọn cho điện thoại) ---
                 if custom_label:
                     st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · {custom_label}: **{custom_value}**")
