@@ -1542,6 +1542,107 @@ FORMATION_COORDS = {
     ],
 }
 
+
+# ==========================================
+# AUTO FORMATION GENERATOR
+# ==========================================
+# The 26 named formations above remain available in Lock formation. When no
+# formation is locked, Smart/Randomize also use these generated shapes so the
+# app is not constrained to the named list. Generated shapes follow football
+# structure rules: 3/4/5 defenders, a central-midfield base, balanced width,
+# and 1-4 attackers with a central SS/CF presence.
+
+def _generated_formation_coords(positions):
+    """Generate pitch coordinates for a generated formation."""
+    from collections import Counter
+    counts = Counter(positions)
+    seen = Counter()
+    coords = []
+    top_by_position = {
+        'GK': 92, 'LB': 78, 'CB': 82, 'RB': 78,
+        'DMF': 66, 'LMF': 48, 'RMF': 48, 'CMF': 56, 'AMF': 38,
+        'LWF': 25, 'RWF': 25, 'SS': 28, 'CF': 15,
+    }
+    fixed_left = {'GK': 50, 'LB': 10, 'RB': 90, 'LMF': 10, 'RMF': 90, 'LWF': 15, 'RWF': 85}
+    central_spread = {
+        1: [50],
+        2: [35, 65],
+        3: [25, 50, 75],
+    }
+    for position in positions:
+        index = seen[position]
+        seen[position] += 1
+        if position in fixed_left:
+            left = fixed_left[position]
+        else:
+            left = central_spread.get(counts[position], [50] * counts[position])[index]
+        coords.append((top_by_position[position], left))
+    return coords
+
+
+def _build_auto_formations():
+    defenses = {
+        3: ['CB', 'CB', 'CB'],
+        4: ['LB', 'CB', 'CB', 'RB'],
+        5: ['LB', 'CB', 'CB', 'CB', 'RB'],
+    }
+    existing_shapes = {tuple(sorted(positions)) for positions in FORMATIONS.values()}
+    generated = {}
+    generated_coords = {}
+
+    for defender_count, defense in defenses.items():
+        remaining = 10 - defender_count
+        for dmf in range(3):
+            for cmf in range(4):
+                for wide_midfield in range(2):
+                    for amf in range(3):
+                        for wide_attack in range(2):
+                            for ss in range(2):
+                                for cf in range(4):
+                                    lmf = rmf = wide_midfield
+                                    lwf = rwf = wide_attack
+                                    midfield_count = dmf + cmf + lmf + rmf + amf
+                                    attack_count = lwf + rwf + ss + cf
+                                    if midfield_count + attack_count != remaining:
+                                        continue
+                                    if not (2 <= midfield_count <= 6 and 1 <= attack_count <= 4):
+                                        continue
+                                    if defender_count == 3 and wide_midfield != 1:
+                                        continue
+                                    if dmf + cmf < 1 or dmf + cmf + amf < 2:
+                                        continue
+                                    if not (1 <= ss + cf <= 3) or amf + ss > 2:
+                                        continue
+                                    if wide_attack and ss + cf != 1:
+                                        continue
+                                    if not wide_attack and ss + cf < 2:
+                                        continue
+                                    if defender_count != 3 and wide_midfield and wide_attack:
+                                        continue
+
+                                    positions = (
+                                        ['GK'] + defense
+                                        + ['DMF'] * dmf
+                                        + ['LMF'] * lmf + ['RMF'] * rmf
+                                        + ['CMF'] * cmf
+                                        + ['AMF'] * amf
+                                        + ['LWF'] * lwf + ['RWF'] * rwf
+                                        + ['SS'] * ss
+                                        + ['CF'] * cf
+                                    )
+                                    if tuple(sorted(positions)) in existing_shapes:
+                                        continue
+                                    role_code = '-'.join(positions[1 + defender_count:])
+                                    name = f"{defender_count}-{midfield_count}-{attack_count} (Auto · {role_code})"
+                                    generated[name] = positions
+                                    generated_coords[name] = _generated_formation_coords(positions)
+    return generated, generated_coords
+
+
+AUTO_FORMATIONS, AUTO_FORMATION_COORDS = _build_auto_formations()
+ALL_FORMATIONS = {**FORMATIONS, **AUTO_FORMATIONS}
+ALL_FORMATION_COORDS = {**FORMATION_COORDS, **AUTO_FORMATION_COORDS}
+
 # ==========================================
 # CẬP NHẬT LOGIC AUTO BUILD (BƯỚC 1)
 # ==========================================
@@ -2157,7 +2258,7 @@ def get_feasible_formations(df, filter_col=None, filter_val=None):
         eligible_positions.append(positions)
 
     feasible = []
-    for formation_name, required_positions in FORMATIONS.items():
+    for formation_name, required_positions in ALL_FORMATIONS.items():
         cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
         for player_idx, positions in enumerate(eligible_positions):
             for slot_idx, required_position in enumerate(required_positions):
@@ -2341,7 +2442,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
 
         pool_df = pool_df_nations.reset_index(drop=True)
 
-    required_positions = FORMATIONS.get(formation_name, [])
+    required_positions = ALL_FORMATIONS.get(formation_name, [])
     if not required_positions:
         return []
     unique_formation_positions = set(required_positions)
@@ -2719,6 +2820,102 @@ def _global_23_man_optimizer(df, sort_mode, filter_col, filter_val, num_candidat
 
 
 
+
+def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16):
+    """Quickly rank every named/generated formation before full squad builds."""
+    pool_df = df.copy()
+    if filter_col and filter_val and filter_val != "(All)":
+        pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
+    if pool_df.empty:
+        return list(ALL_FORMATIONS.keys())[:limit]
+
+    pool_df = pool_df.sort_values(['Rating', 'Epic_Priority'], ascending=[False, True])
+    pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
+
+    if sort_mode == 'united_nations':
+        representatives = pool_df.drop_duplicates(subset=['Nation'], keep='first')
+        if 'GK' not in representatives['Position'].values:
+            current_nations = representatives['Nation'].unique()
+            extra_gks = pool_df[
+                (pool_df['Position'] == 'GK') & (~pool_df['Nation'].isin(current_nations))
+            ].head(3)
+            representatives = pd.concat([representatives, extra_gks])
+        pool_df = representatives.reset_index(drop=True)
+
+    def numeric(column):
+        return pd.to_numeric(pool_df[column], errors='coerce').fillna(0).to_numpy(dtype=float)
+
+    rating = numeric('Rating')
+    if sort_mode == 'rating_asc':
+        scores = -rating
+    elif sort_mode in ('height_desc', 'height_asc'):
+        values = numeric('Height')
+        scores = values if sort_mode.endswith('desc') else -values
+    elif sort_mode in ('weight_desc', 'weight_asc'):
+        values = numeric('Weight')
+        scores = values if sort_mode.endswith('desc') else -values
+    elif sort_mode in ('age_desc', 'age_asc'):
+        values = numeric('Age')
+        scores = values if sort_mode.endswith('desc') else -values
+    elif sort_mode == 'potw_only':
+        is_potw = pool_df['Player Type'].astype(str).str.upper().str.contains('POTW|TRENDING').to_numpy()
+        scores = is_potw.astype(float) * 10000 + rating
+    elif sort_mode == 'ambidextrous':
+        def weak_foot_value(text):
+            value = str(text).strip().lower()
+            if any(key in value for key in ('regularly', 'very high', '4')):
+                return 4
+            if any(key in value for key in ('occasionally', 'high', '3')):
+                return 3
+            if any(key in value for key in ('medium', 'rarely', '2')):
+                return 2
+            return 1
+        usage = pool_df['Weak Foot Usage'].apply(weak_foot_value).to_numpy(dtype=float)
+        accuracy = pool_df['Weak Foot Accuracy'].apply(weak_foot_value).to_numpy(dtype=float)
+        scores = accuracy * 10000 + usage * 100 + rating
+    else:
+        scores = rating
+
+    position_names = ['GK', 'CB', 'LB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']
+    position_index = {position: index for index, position in enumerate(position_names)}
+    eligible = np.zeros((len(pool_df), len(position_names)), dtype=bool)
+    primary = np.zeros((len(pool_df), len(position_names)), dtype=bool)
+    for player_idx, row in pool_df.iterrows():
+        primary_position = str(row.get('Position', '')).strip().upper()
+        positions = {primary_position}
+        positions.update(
+            pos.strip().upper()
+            for pos in str(row.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
+            if pos.strip()
+        )
+        for position in positions:
+            if position in position_index:
+                eligible[player_idx, position_index[position]] = True
+        if primary_position in position_index:
+            primary[player_idx, position_index[primary_position]] = True
+
+    ranked = []
+    for formation_name, required_positions in ALL_FORMATIONS.items():
+        slot_indices = [position_index[position] for position in required_positions]
+        cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
+        for slot_idx, position_idx in enumerate(slot_indices):
+            can_play = eligible[:, position_idx]
+            main_bonus = primary[:, position_idx].astype(float) * 0.0001
+            cost_matrix[can_play, slot_idx] = -(scores[can_play] + main_bonus[can_play])
+        row_indices, assigned_slots = linear_sum_assignment(cost_matrix)
+        objective = 0.0
+        missing = 0
+        for player_idx, slot_idx in zip(row_indices, assigned_slots):
+            if cost_matrix[player_idx, slot_idx] >= 1e9 / 2:
+                missing += 1
+            else:
+                objective -= cost_matrix[player_idx, slot_idx]
+        ranked.append((objective - missing * 1_000_000, formation_name))
+
+    ranked.sort(reverse=True)
+    return [formation_name for _, formation_name in ranked[:limit]]
+
+
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     """
     Tìm sơ đồ tối ưu với logic phân cấp (Tier-based Logic):
@@ -2735,8 +2932,8 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     # Hằng số phạt cho mỗi vị trí thiếu
     MISSING_PENALTY = 1_000_000_000
 
-    # Quét qua toàn bộ sơ đồ
-    for form_name in FORMATIONS.keys():
+    # Chấm nhanh toàn bộ sơ đồ có tên + tự sinh, rồi build đầy đủ nhóm tốt nhất.
+    for form_name in _preselect_formation_candidates(df, sort_mode, filter_col, filter_val):
         # Build thử đội hình
         squad = auto_build_squad(df, form_name, sort_mode, filter_col, filter_val)
 
@@ -2975,7 +3172,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     html_starters = ""
     
     # Lấy tọa độ từ mapping
-    coords = FORMATION_COORDS.get(formation_name)
+    coords = ALL_FORMATION_COORDS.get(formation_name)
 
     # 🛑 SAFE FALLBACK: Nếu không tìm thấy tọa độ, dùng tạm sơ đồ 4-4-2 chuẩn để không bị vỡ hình
     if not coords or len(coords) != 11:
@@ -4980,7 +5177,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption("🤖 Choose a build mode. Lock a formation to use it in every Squad mode; otherwise Smart scans all formations and Randomize picks one at random.")
+            st.caption(f"🤖 Không lock thì app tự tùy biến trong {len(ALL_FORMATIONS)} formation ({len(FORMATIONS)} có tên + {len(AUTO_FORMATIONS)} tự sinh). Lock chỉ khi bạn muốn cố định một sơ đồ.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5051,7 +5248,7 @@ def main():
                         if 'random_squad_seed' not in st.session_state:
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
                         feasible_formations = get_feasible_formations(df, filter_col, filter_val)
-                        formation_choices = feasible_formations or list(FORMATIONS.keys())
+                        formation_choices = feasible_formations or list(ALL_FORMATIONS.keys())
                         if lock_formation_enabled:
                             st.session_state.random_squad_formation = locked_formation
                         elif st.session_state.get('random_squad_formation') not in formation_choices:
@@ -5146,7 +5343,7 @@ def main():
                         )
                         st.session_state['random_squad_second_half_swaps'] = []
                 else:
-                    with st.spinner(f"🤖 Scanning {len(FORMATIONS)} formations to find the optimal squad..."):
+                    with st.spinner(f"🤖 Auto-generating and scanning {len(ALL_FORMATIONS)} formations..."):
                         found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
                 
             if not best_squad:
@@ -5309,7 +5506,7 @@ def main():
                     if half_view == "Hiệp 2":
                         display_squad, second_half_swaps = apply_second_half_swaps(
                             best_squad,
-                            FORMATIONS.get(found_name, []),
+                            ALL_FORMATIONS.get(found_name, []),
                             seed=st.session_state.random_squad_seed + 1,
                             swap_count=5,
                         )
