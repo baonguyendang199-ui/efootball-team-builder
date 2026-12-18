@@ -6133,7 +6133,7 @@ def main():
                             else:
                                 _verdict = "✅ Nên lấy"
                             # Kịch bản +3 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
-                            _rating3 = _base4 - 1
+                            _rating3 = _base4 if _type == 'POTW' else _base4 - 1
                             _enters3 = []
                             _reasons3 = []
                             _fail3 = []
@@ -6286,9 +6286,8 @@ def main():
                         _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
                                  else (r.get('Why3') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
                         _front = _face(r['Rating'] if r.get('DefaultPlus', 4) == 4 else r['Rating'] - 1, f"+{r.get('DefaultPlus', 4)}", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
-                        _back = (_face(r['Rating'], '+4', bool(r.get('Enters')) and not _why4.startswith('⛔'), r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
-                                 if r.get('DefaultPlus', 4) == 3 else
-                                 _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3'))))
+                        _other_plus = 4 if r.get('DefaultPlus', 4) == 3 else 3
+                        _back = _face(r['Rating'] if _other_plus == 4 else r['Rating'] - 1, f'+{_other_plus}', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
                         _why5 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup5')
                                  else (r.get('Why5') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
                         _third = _face(r['Rating'] + 1, '+5', _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
