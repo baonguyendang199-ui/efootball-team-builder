@@ -4133,20 +4133,25 @@ def _calc_total_cost(value):
     return sum(_calc_point_cost(i) for i in range(1, value + 1))
 
 
-def _calc_manager_boost(value):
-    # proficiency 90
-    boost = 3 if value >= 83 else 2 if value >= 55 else 1
+_CALC_PROF_THRESHOLDS = {'85': (86, 58), '88': (85, 57), '89': (84, 56), '90': (83, 55)}
+
+
+def _calc_manager_boost(value, proficiency='90'):
+    if proficiency in (None, 'none', ''):
+        return 0
+    hi, lo = _CALC_PROF_THRESHOLDS.get(str(proficiency), (83, 55))
+    boost = 3 if value >= hi else 2 if value >= lo else 1
     if value + boost > 99:
         return max(0, 99 - value)
     return boost
 
 
-def _calc_final_stat(base, prog, fixed_boost):
+def _calc_final_stat(base, prog, fixed_boost, proficiency='90'):
     base_plus_prog = min(base + prog, 99)
-    return min(base_plus_prog + _calc_manager_boost(base_plus_prog) + fixed_boost, 105)
+    return min(base_plus_prog + _calc_manager_boost(base_plus_prog, proficiency) + fixed_boost, 105)
 
 
-def _calc_best_build(base_stats, position, available_points, fixed_boosts, height, weak_foot_acc):
+def _calc_best_build(base_stats, position, available_points, fixed_boosts, height, weak_foot_acc, proficiency='90', min_build=None):
     """Exact max precise OVR build via DP over progression groups."""
     pos_idx = _CALC_POS_INDEX[position]
     if position == 'GK':
@@ -4155,7 +4160,7 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
         group_names = [g for g in _CALC_GROUPS if not g.startswith('GK')]
 
     def stat_score(stat, prog):
-        final = _calc_final_stat(base_stats[stat], prog, fixed_boosts.get(stat, 0))
+        final = _calc_final_stat(base_stats[stat], prog, fixed_boosts.get(stat, 0), proficiency)
         return max(0, final - 25) * _CALC_STAT_COEF[stat][pos_idx]
 
     # Options per group: (cost, score, {group: value}); Jump is shared by
@@ -4167,8 +4172,8 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
             continue
         if position == 'GK' and group == 'Aerial Strength':
             options = []
-            for aerial in range(16):
-                for gk1 in range(16):
+            for aerial in range((min_build or {}).get('Aerial Strength', 0), 16):
+                for gk1 in range((min_build or {}).get('GK 1', 0), 16):
                     score = sum(stat_score(s, aerial) for s in _CALC_GROUPS['Aerial Strength'] if s != 'Jump')
                     score += stat_score('Goalkeeping', gk1)
                     score += stat_score('Jump', aerial + gk1)
@@ -4178,7 +4183,7 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
             handled.update(['Aerial Strength', 'GK 1'])
         else:
             options = []
-            for value in range(16):
+            for value in range((min_build or {}).get(group, 0), 16):
                 score = sum(stat_score(s, value) for s in _CALC_GROUPS[group])
                 options.append((_calc_total_cost(value), score, {group: value}))
             option_sets.append(options)
@@ -4208,7 +4213,7 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
     return precise, best_build
 
 
-def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, weak_foot_acc):
+def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, weak_foot_acc, proficiency='90'):
     pos_idx = _CALC_POS_INDEX[position]
     prog = {}
     for group, value in build.items():
@@ -4217,7 +4222,7 @@ def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, w
     total = 0
     finals = {}
     for stat in _CALC_ALL_STATS:
-        final = _calc_final_stat(base_stats[stat], prog.get(stat, 0), fixed_boosts.get(stat, 0))
+        final = _calc_final_stat(base_stats[stat], prog.get(stat, 0), fixed_boosts.get(stat, 0), proficiency)
         finals[stat] = final
         total += max(0, final - 25) * _CALC_STAT_COEF[stat][pos_idx]
     total += max(0, height - 111 - 25) * _CALC_HEIGHT_COEF[pos_idx]
@@ -4277,6 +4282,7 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
 
         # Card special boosters (same parsing as the calculator scraper)
         special_boosts = {}
+        specials = []
         special_count = 0
         all_booster_defs = dict(_CALC_NORMAL_BOOSTERS)
         all_booster_defs['Total Package'] = _CALC_ALL_STATS
@@ -4304,6 +4310,7 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
             if not stats:
                 continue
             special_count += 1
+            specials.append({'name': name, 'grade': grade, 'stats': list(stats)})
             for stat in stats:
                 special_boosts[stat] = special_boosts.get(stat, 0) + grade
 
@@ -4328,7 +4335,7 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
                         'build': build, 'normal_booster': booster_name,
                         'base_stats': base_stats, 'points': available_points,
                         'fixed_boosts': boosts, 'height': height,
-                        'weak_foot_acc': weak_foot_acc, 'position': position}
+                        'weak_foot_acc': weak_foot_acc, 'position': position, 'specials': specials, 'max_level': max_level}
         return best
     except Exception:
         return None
@@ -7215,25 +7222,153 @@ def main():
                 _payload = data.get('Auto Max Payload')
                 if _payload:
                     with st.expander("🧮 Build Calculator — chỉnh cách nâng, chỉ số đổi theo", expanded=True):
-                        _groups = [g for g in _CALC_GROUPS if (g.startswith('GK') or g == 'Aerial Strength') == (_payload['position'] == 'GK') or (_payload['position'] != 'GK' and not g.startswith('GK'))]
-                        _key_prefix = f"calc_build_{data.get('Player_ID') or data.get('Player')}"
-                        if st.button("⚡ Auto Max", key=f"{_key_prefix}_auto"):
-                            for _g in _groups:
-                                st.session_state[f"{_key_prefix}_{_g}"] = int(_payload['build'].get(_g, 0))
+                        _kp = f"calc_{data.get('Player_ID') or data.get('Player')}"
+                        _positions = list(_CALC_POS_INDEX.keys())
+                        _c1, _c2, _c3 = st.columns(3)
+                        with _c1:
+                            _pos = st.selectbox("📍 Vị trí tính rating", _positions,
+                                                index=_positions.index(_payload['position']), key=f"{_kp}_pos")
+                        with _c2:
+                            _prof = st.selectbox("🧑‍🏫 Manager proficiency", ['none', '85', '88', '89', '90'],
+                                                 index=4, key=f"{_kp}_prof")
+                        with _c3:
+                            _points = st.number_input("🎯 Điểm nâng tối đa", 0, 200, int(_payload['points']), key=f"{_kp}_points")
+                        _c1, _c2, _c3, _c4 = st.columns(4)
+                        with _c1:
+                            _height = st.number_input("📏 Chiều cao (cm)", 140, 220, int(_payload['height']), key=f"{_kp}_height")
+                        with _c2:
+                            _wfa = st.selectbox("🦶 Chân không thuận (accuracy)", [1, 2, 3, 4],
+                                                index=int(_payload['weak_foot_acc']) - 1, key=f"{_kp}_wfa")
+                        with _c3:
+                            _mgr1 = st.selectbox("➕ Manager boost 1", _CALC_ALL_STATS,
+                                                 index=_CALC_ALL_STATS.index('Finishing'), key=f"{_kp}_mgr1")
+                        with _c4:
+                            _mgr2 = st.selectbox("➕ Manager boost 2", _CALC_ALL_STATS,
+                                                 index=_CALC_ALL_STATS.index('Offensive Awareness'), key=f"{_kp}_mgr2")
+                        _booster_names = ['Không có'] + [n for n, _ in _CALC_NORMAL_BOOSTERS]
+                        _default_booster = _payload.get('normal_booster') or 'Không có'
+                        _c1, _c2 = st.columns([3, 1])
+                        with _c1:
+                            _normal = st.selectbox("🃏 Normal Booster (+1)", _booster_names,
+                                                   index=_booster_names.index(_default_booster) if _default_booster in _booster_names else 0,
+                                                   key=f"{_kp}_normal")
+                        with _c2:
+                            _auto_normal = st.checkbox("Tự chọn tốt nhất", value=False, key=f"{_kp}_autonormal")
+                        _special_defs = dict(_CALC_NORMAL_BOOSTERS)
+                        _special_defs['Total Package'] = _CALC_ALL_STATS
+                        _scraped_specials = _payload.get('specials') or []
+                        _special_boosts = {}
+                        for _si in range(2):
+                            _sc = _scraped_specials[_si] if _si < len(_scraped_specials) else None
+                            _opts = ['Không có'] + list(_special_defs.keys()) + ['Tùy chỉnh 1 chỉ số']
+                            _def_name = _sc['name'] if _sc and _sc['name'] in _opts else ('Tùy chỉnh 1 chỉ số' if _sc else 'Không có')
+                            _c1, _c2 = st.columns([3, 1])
+                            with _c1:
+                                _sname = st.selectbox(f"✨ Special Booster {_si + 1}", _opts,
+                                                      index=_opts.index(_def_name), key=f"{_kp}_spec{_si}")
+                            with _c2:
+                                _sgrade = st.number_input("Grade", 1, 5, int(_sc['grade']) if _sc else 2, key=f"{_kp}_spec{_si}g")
+                            if _sname == 'Tùy chỉnh 1 chỉ số':
+                                _cstat = st.selectbox(f"Chỉ số tùy chỉnh {_si + 1}", _CALC_ALL_STATS, key=f"{_kp}_spec{_si}stat")
+                                _special_boosts[_cstat] = _special_boosts.get(_cstat, 0) + int(_sgrade)
+                            elif _sname != 'Không có':
+                                for _st in _special_defs[_sname]:
+                                    _special_boosts[_st] = _special_boosts.get(_st, 0) + int(_sgrade)
+                        with st.expander("📊 Chỉ số gốc (level 1) — sửa được", expanded=False):
+                            _base = {}
+                            _bcols = st.columns(3)
+                            for _i, _stat in enumerate(_CALC_ALL_STATS):
+                                with _bcols[_i % 3]:
+                                    _base[_stat] = st.number_input(_stat, 1, 120, int(_payload['base_stats'][_stat]), key=f"{_kp}_base_{_stat}")
+                        _target_stats = st.multiselect("🎯 Mục tiêu chỉ số (Auto Max sẽ cố đạt)", _CALC_ALL_STATS, key=f"{_kp}_targets")
+                        _targets = {}
+                        if _target_stats:
+                            _tcols = st.columns(3)
+                            for _i, _stat in enumerate(_target_stats):
+                                with _tcols[_i % 3]:
+                                    _targets[_stat] = st.number_input(f"{_stat} ≥", 1, 110, 90, key=f"{_kp}_target_{_stat}")
+                        def _fixed_for(normal_name):
+                            _fx = {_mgr1: 1}
+                            _fx[_mgr2] = _fx.get(_mgr2, 0) + 1
+                            for _st, _v in _special_boosts.items():
+                                _fx[_st] = _fx.get(_st, 0) + _v
+                            if normal_name and normal_name != 'Không có':
+                                for _st in dict(_CALC_NORMAL_BOOSTERS)[normal_name]:
+                                    _fx[_st] = _fx.get(_st, 0) + 1
+                            return _fx
+                        def _min_build_for(fixed):
+                            _mb = {}
+                            for _stat, _tgt in _targets.items():
+                                _need = 0
+                                while _need < 30 and _calc_final_stat(_base[_stat], _need, fixed.get(_stat, 0), _prof) < _tgt:
+                                    _need += 1
+                                for _g, _gstats in _CALC_GROUPS.items():
+                                    if _stat in _gstats:
+                                        _mb[_g] = max(_mb.get(_g, 0), min(_need, 15))
+                                        break
+                            return _mb
+                        _groups = (['Aerial Strength', 'GK 1', 'GK 2', 'GK 3'] if _pos == 'GK'
+                                   else [g for g in _CALC_GROUPS if not g.startswith('GK')])
+                        _b1, _b2 = st.columns(2)
+                        with _b1:
+                            if st.button("⚡ Auto Max", key=f"{_kp}_auto", use_container_width=True):
+                                _cands = [n for n, _ in _CALC_NORMAL_BOOSTERS] if _auto_normal else [_normal]
+                                _best = None
+                                for _cand in _cands:
+                                    _fx = _fixed_for(_cand)
+                                    _prec, _bld = _calc_best_build(_base, _pos, int(_points), _fx, int(_height), int(_wfa),
+                                                                   proficiency=_prof, min_build=_min_build_for(_fx))
+                                    if _best is None or _prec > _best[0]:
+                                        _best = (_prec, _bld, _cand)
+                                for _g in _groups:
+                                    st.session_state[f"{_kp}_{_g}"] = int(_best[1].get(_g, 0))
+                                if _auto_normal:
+                                    st.session_state[f"{_kp}_normal"] = _best[2]
+                        with _b2:
+                            if st.button("↩️ Reset build về 0", key=f"{_kp}_reset", use_container_width=True):
+                                for _g in _groups:
+                                    st.session_state[f"{_kp}_{_g}"] = 0
                         _build_now = {}
                         _cols = st.columns(2)
                         for _i, _g in enumerate(_groups):
                             with _cols[_i % 2]:
-                                _build_now[_g] = st.slider(_g, 0, 15, int(_payload['build'].get(_g, 0)), key=f"{_key_prefix}_{_g}")
+                                _build_now[_g] = st.slider(_g, 0, 15, int(_payload['build'].get(_g, 0)), key=f"{_kp}_{_g}")
+                        _fixed = _fixed_for(_normal)
                         _used = sum(_calc_total_cost(v) for v in _build_now.values())
                         _precise_now, _finals = _calc_precise_for_build(
-                            _payload['base_stats'], _payload['position'], _build_now,
-                            _payload['fixed_boosts'], _payload['height'], _payload['weak_foot_acc'])
-                        st.markdown(f"**Precise: {_precise_now:.2f}** (lưu {int(_precise_now // 1)}) · Điểm đã dùng **{_used}/{_payload['points']}**" + (" ⚠️ vượt điểm!" if _used > _payload['points'] else "") + (f" · Booster: {_payload['normal_booster']}" if _payload.get('normal_booster') else ""))
-                        _stat_cols = st.columns(3)
-                        for _i, (_stat, _val) in enumerate(_finals.items()):
-                            with _stat_cols[_i % 3]:
-                                st.caption(f"{_stat}: **{_val}**")
+                            _base, _pos, _build_now, _fixed, int(_height), int(_wfa), proficiency=_prof)
+                        st.markdown(f"**Precise ({_pos}): {_precise_now:.2f}** (lưu {int(_precise_now // 1)}) · Điểm **{_used}/{int(_points)}**"
+                                    + (" ⚠️ vượt điểm!" if _used > int(_points) else ""))
+                        _chips = []
+                        for _p in _positions:
+                            _pr, _ = _calc_precise_for_build(_base, _p, _build_now, _fixed, int(_height), int(_wfa), proficiency=_prof)
+                            _chips.append(f"{'**' if _p == _pos else ''}{_p} {_pr:.2f}{'**' if _p == _pos else ''}")
+                        st.caption("Rating mọi vị trí: " + " · ".join(_chips))
+                        if _targets:
+                            st.caption("Mục tiêu: " + " · ".join(
+                                f"{'✅' if _finals[_st] >= _tg else '❌'} {_st} {_finals[_st]}/{_tg}"
+                                for _st, _tg in _targets.items()))
+                        _prog = {}
+                        for _g, _v in _build_now.items():
+                            for _st in _CALC_GROUPS[_g]:
+                                _prog[_st] = _prog.get(_st, 0) + int(_v)
+                        _mgr_boosts = {_mgr1: 1}
+                        _mgr_boosts[_mgr2] = _mgr_boosts.get(_mgr2, 0) + 1
+                        _normal_boosts = {}
+                        if _normal != 'Không có':
+                            for _st in dict(_CALC_NORMAL_BOOSTERS)[_normal]:
+                                _normal_boosts[_st] = 1
+                        _rows = []
+                        for _stat in _CALC_ALL_STATS:
+                            _bp = min(_base[_stat] + _prog.get(_stat, 0), 99)
+                            _rows.append({
+                                'Chỉ số': _stat, 'Gốc': _base[_stat], 'Nâng': _prog.get(_stat, 0),
+                                'Proficiency': _calc_manager_boost(_bp, _prof),
+                                'Manager': _mgr_boosts.get(_stat, 0),
+                                'Normal': _normal_boosts.get(_stat, 0),
+                                'Special': _special_boosts.get(_stat, 0),
+                                'Cuối': _finals[_stat]})
+                        st.dataframe(_rows, use_container_width=True, hide_index=True, height=320)
 
                 st.divider()
 
