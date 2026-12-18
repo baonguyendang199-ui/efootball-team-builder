@@ -3101,9 +3101,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     def _same_foot_pair(_players):
         _feet = [str((_pl.get('Data', {}) or {}).get('Foot', '')).strip().lower() for _pl in _players]
         return len(_feet) == 2 and _feet[0] and _feet[0] == _feet[1] and ('left' in _feet[0] or 'right' in _feet[0])
-    _cf_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == 'CF']
-    if len(_cf_players) == 2 and _same_foot_pair(_cf_players):
-        _paired_positions.add('CF')
+    for _pair_pos in ('CF', 'DMF', 'CMF', 'AMF'):
+        _pair_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == _pair_pos]
+        if len(_pair_players) == 2 and _same_foot_pair(_pair_players):
+            _paired_positions.add(_pair_pos)
     _cb_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == 'CB']
     if len(_cb_players) == 3 or (len(_cb_players) == 2 and _same_foot_pair(_cb_players)):
         _paired_positions.add('CB')
@@ -3276,7 +3277,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         coords = _generated_formation_coords(fallback_positions)
 
     # Xếp cặp theo chân thuận:
-    # - CF pair + LWF/RWF: đảo cánh (chân trái đứng phải, chân phải đứng trái)
+    # - Cặp CF/DMF/CMF/AMF + LWF/RWF: đảo cánh (chân trái đứng phải, chân phải đứng trái)
     # - LMF/RMF + LB/RB: chân thuận đúng cánh (trái đứng trái, phải đứng phải)
     # Cùng chân thuận: người có chân thuận trội hơn (Weak Foot Accuracy thấp hơn)
     # đứng đúng phía của chân thuận theo luật của cặp đó; bằng nhau giữ nguyên.
@@ -3322,10 +3323,11 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 second_half_by_slot[right_slot] = _flip_a
             else:
                 second_half_by_slot.pop(right_slot, None)
-    _cf_slots = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == 'CF']
-    if len(_cf_slots) == 2:
-        _l, _r = sorted(_cf_slots, key=lambda i: coords[i][1])
-        _arrange_pair(_l, _r, inverted=True)
+    for _pair_pos in ('CF', 'DMF', 'CMF', 'AMF'):
+        _pair_slots = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _pair_pos]
+        if len(_pair_slots) == 2:
+            _l, _r = sorted(_pair_slots, key=lambda i: coords[i][1])
+            _arrange_pair(_l, _r, inverted=True)
     for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
         _li = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _lp]
         _ri = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _rp]
