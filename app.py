@@ -7223,6 +7223,8 @@ def main():
                 if _payload:
                     with st.expander("🧮 Build Calculator — chỉnh cách nâng, chỉ số đổi theo", expanded=True):
                         _kp = f"calc_{data.get('Player_ID') or data.get('Player')}"
+                        for _pk, _pv in st.session_state.pop(f"{_kp}_pending", {}).items():
+                            st.session_state[_pk] = _pv
                         _positions = list(_CALC_POS_INDEX.keys())
                         _c1, _c2, _c3 = st.columns(3)
                         with _c1:
@@ -7320,14 +7322,15 @@ def main():
                                                                    proficiency=_prof, min_build=_min_build_for(_fx))
                                     if _best is None or _prec > _best[0]:
                                         _best = (_prec, _bld, _cand)
-                                for _g in _groups:
-                                    st.session_state[f"{_kp}_{_g}"] = int(_best[1].get(_g, 0))
+                                _pend = {f"{_kp}_{_g}": int(_best[1].get(_g, 0)) for _g in _groups}
                                 if _auto_normal:
-                                    st.session_state[f"{_kp}_normal"] = _best[2]
+                                    _pend[f"{_kp}_normal"] = _best[2]
+                                st.session_state[f"{_kp}_pending"] = _pend
+                                st.rerun()
                         with _b2:
                             if st.button("↩️ Reset build về 0", key=f"{_kp}_reset", use_container_width=True):
-                                for _g in _groups:
-                                    st.session_state[f"{_kp}_{_g}"] = 0
+                                st.session_state[f"{_kp}_pending"] = {f"{_kp}_{_g}": 0 for _g in _groups}
+                                st.rerun()
                         _build_now = {}
                         _cols = st.columns(2)
                         for _i, _g in enumerate(_groups):
