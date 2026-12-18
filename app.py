@@ -6048,6 +6048,11 @@ def main():
                                     _score -= 3; _reasons.append("Đã có phiên bản khác CLB trong kho (−3)")
                             # 5) TIÊU CHÍ CHÍNH: có chen được vào Top 23 squad mục tiêu trong kho không?
                             # (Mbappe 102 mà kho đã có bản 107 / Top 23 toàn thẻ mạnh hơn -> không phục vụ build squad)
+                            # Đồng rating: ai thuộc thêm target club/nation/league thì xếp trên
+                            _cand_tc = ((1 if _club in target_clubs else 0)
+                                        + (1 if _nation in target_nations else 0)
+                                        + (1 if _league in target_leagues else 0)
+                                        + (1 if _club == 'FC Barcelona' else 0))
                             _squad_points = 0
                             _enters = []
                             _best_rank = 999
@@ -6068,7 +6073,13 @@ def main():
                                     _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
                                 _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
                                 _ratings = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
-                                _rank = sum(1 for _x in _ratings if _x > _rating) + 1
+                                _pool_others['_tc'] = (
+                                    _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
+                                    + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
+                                    + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
+                                    + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
+                                _rank = int(((_pool_others['_r'] > _rating)
+                                             | ((_pool_others['_r'] == _rating) & (_pool_others['_tc'] > _cand_tc))).sum()) + 1
                                 _threshold = _ratings[22] if len(_ratings) >= 23 else (min(_ratings) if _ratings else 0)
                                 if _rank <= 23:
                                     _gain = max(0, _rating - _threshold) if len(_ratings) >= 23 else _rating - _threshold
@@ -6128,7 +6139,13 @@ def main():
                                     _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
                                 _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
                                 _ratings3 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
-                                _rank3 = sum(1 for _x in _ratings3 if _x > _rating3) + 1
+                                _pool_others['_tc'] = (
+                                    _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
+                                    + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
+                                    + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
+                                    + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
+                                _rank3 = int(((_pool_others['_r'] > _rating3)
+                                              | ((_pool_others['_r'] == _rating3) & (_pool_others['_tc'] > _cand_tc))).sum()) + 1
                                 if _rank3 <= 23:
                                     _enters3.append(f"{_label} {_val} (hạng {_rank3}/23)")
                                     _reasons3.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank3}")
