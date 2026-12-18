@@ -6054,7 +6054,23 @@ def main():
                 st.session_state.add_show_form = False
             if 'add_mode' not in st.session_state:
                 st.session_state.add_mode = 'new'
-            
+
+            # Thêm nhanh từ kết quả "Nên lấy thẻ nào": gắn sẵn link vào
+            # Add (thẻ mới) hoặc Upgrade (đã có bản cùng tên+club+nation+league)
+            # rồi mở luôn preview. Xử lý trước khi radio chế độ được tạo.
+            _pending_quick = st.session_state.pop('compare_quick_add', None)
+            if _pending_quick:
+                if fetch_player_preview_from_pesdb(_pending_quick['url'], _pending_quick.get('sheet_name', '')):
+                    if _pending_quick.get('is_upgrade'):
+                        st.session_state.add_mode_radio = "🔄 Upgrade existing player"
+                        st.session_state.upgrade_selected_player = _pending_quick['sheet_name']
+                        st.session_state.upgrade_url = _pending_quick['url']
+                        st.session_state.last_upgrade_input = _pending_quick['url']
+                    else:
+                        st.session_state.add_mode_radio = "➕ Add"
+                        st.session_state.add_pesdb_url = _pending_quick['url']
+                        st.session_state.last_pesdb_input = _pending_quick['url']
+
             # ========== CHỌN CHẾ ĐỘ ==========
             mode = st.radio(
                 "Choose mode",
@@ -6076,7 +6092,8 @@ def main():
                 selected_player = st.selectbox(
                     "1️⃣ Choose player to upgrade",
                     options=[""] + existing_players,
-                    help="Choose a player from the existing list"
+                    help="Choose a player from the existing list",
+                    key="upgrade_selected_player"
                 )
                 
                 if selected_player:
@@ -6458,7 +6475,7 @@ def main():
                             _why3_text = _why_text(_fail3, _rating3)
                             _why5_text = _why_text(_fail5, _rating5)
                             _results.append({
-                                'Player': _info['Player'], 'Rating': _base4, 'DefaultPlus': _default_plus, 'Position': _pos,
+                                'Player': _info['Player'], 'URL': _url, 'Rating': _base4, 'DefaultPlus': _default_plus, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
                                 'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
@@ -6516,15 +6533,42 @@ def main():
                         _third = _face(r['Rating'] + 1, '+5', _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
-                        _components.html(
-                            f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}}"
-                            ".pick-inner{position:relative;min-height:136px}"
-                            ".pick-face{position:absolute;inset:0;display:none}</style>"
-                            "<div class='pick-flip' onclick=\"var f=this.querySelectorAll('.pick-face');var i=(parseInt(this.dataset.i||0)+1)%3;this.dataset.i=i;f.forEach(function(el,j){el.style.display=(j===i?'block':'none')})\"><div class='pick-inner'>"
-                            f"<div class='pick-face' style='display:block'>{_front}</div>"
-                            f"<div class='pick-face' style='display:none'>{_back}</div>"
-                            f"<div class='pick-face' style='display:none'>{_third}</div>"
-                            "</div></div>", height=152, scrolling=False)
+                        _card_col, _add_col = st.columns([5, 1], vertical_alignment="center")
+                        with _card_col:
+                            _components.html(
+                                f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}}"
+                                ".pick-inner{position:relative;min-height:136px}"
+                                ".pick-face{position:absolute;inset:0;display:none}</style>"
+                                "<div class='pick-flip' onclick=\"var f=this.querySelectorAll('.pick-face');var i=(parseInt(this.dataset.i||0)+1)%3;this.dataset.i=i;f.forEach(function(el,j){el.style.display=(j===i?'block':'none')})\"><div class='pick-inner'>"
+                                f"<div class='pick-face' style='display:block'>{_front}</div>"
+                                f"<div class='pick-face' style='display:none'>{_back}</div>"
+                                f"<div class='pick-face' style='display:none'>{_third}</div>"
+                                "</div></div>", height=152, scrolling=False)
+                        with _add_col:
+                            # Đã có bản cùng tên+club+nation+league -> Upgrade, chưa có -> Add
+                            _exact_rows = df[
+                                (df['Player'].astype(str).str.lower() == str(r['Player']).strip().lower())
+                                & (df['Club'].astype(str) == str(r['Club']))
+                                & (df['Nation'].astype(str) == str(r['Nation']))
+                                & (df['League'].astype(str) == str(r['League']))
+                            ]
+                            _is_upgrade = not _exact_rows.empty
+                            _sheet_name = str(_exact_rows.iloc[0]['Player']) if _is_upgrade else ''
+                            def _queue_quick_add(_url=r.get('URL', ''), _up=_is_upgrade, _name=_sheet_name):
+                                st.session_state.compare_quick_add = {
+                                    'url': _url, 'is_upgrade': _up, 'sheet_name': _name,
+                                }
+                            st.button(
+                                "🔄 Upgrade ngay" if _is_upgrade else "➕ Thêm ngay",
+                                key=f"compare_quick_add_{_i}",
+                                type="primary",
+                                use_container_width=True,
+                                disabled=not r.get('URL'),
+                                help=("Gắn link thẻ này vào Upgrade và xem preview" if _is_upgrade
+                                      else "Gắn link thẻ này vào Add và xem preview")
+                                     if r.get('URL') else "Reset rồi so sánh lại để dùng nút này",
+                                on_click=_queue_quick_add,
+                            )
                     if _take:
                         st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
                         for _i, r in enumerate(_take, 1):
@@ -6544,7 +6588,8 @@ def main():
                     pesdb_input = st.text_input(
                         "PESDB URL or Player ID",
                         placeholder="Example: https://pesdb.net/efootball/players/youri-tielemans-106799730583961",
-                        help="Use the full PESDB player page URL. This source is now the primary fetch target for all player lookups."
+                        help="Use the full PESDB player page URL. This source is now the primary fetch target for all player lookups.",
+                        key="add_pesdb_url"
                     )
 
                     if pesdb_input and pesdb_input != st.session_state.get('last_pesdb_input', ''):
