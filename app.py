@@ -4208,6 +4208,25 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
     return precise, best_build
 
 
+def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, weak_foot_acc):
+    pos_idx = _CALC_POS_INDEX[position]
+    prog = {}
+    for group, value in build.items():
+        for stat in _CALC_GROUPS.get(group, []):
+            prog[stat] = prog.get(stat, 0) + int(value)
+    total = 0
+    finals = {}
+    for stat in _CALC_ALL_STATS:
+        final = _calc_final_stat(base_stats[stat], prog.get(stat, 0), fixed_boosts.get(stat, 0))
+        finals[stat] = final
+        total += max(0, final - 25) * _CALC_STAT_COEF[stat][pos_idx]
+    total += max(0, height - 111 - 25) * _CALC_HEIGHT_COEF[pos_idx]
+    wfa_value = math.floor(59 * weak_foot_acc / 3 + 40)
+    total += max(0, wfa_value - 25) * 4
+    precise = round(100 * max((total + 500) / 1000, 40)) / 100
+    return precise, finals
+
+
 def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
     """Auto Max rating from a PESDB player page, mirroring the calculator.
 
@@ -4306,7 +4325,10 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
                 base_stats, position, available_points, boosts, height, weak_foot_acc)
             if best is None or precise > best['precise']:
                 best = {'rating': int(math.floor(precise)), 'precise': precise,
-                        'build': build, 'normal_booster': booster_name}
+                        'build': build, 'normal_booster': booster_name,
+                        'base_stats': base_stats, 'points': available_points,
+                        'fixed_boosts': boosts, 'height': height,
+                        'weak_foot_acc': weak_foot_acc, 'position': position}
         return best
     except Exception:
         return None
@@ -4993,6 +5015,7 @@ def extract_full_player_info(player_url: str) -> dict:
                 info['Auto Max Build'] = ' · '.join(
                     f"{_g} {_v}" for _g, _v in _auto_max['build'].items() if _v)
                 info['Auto Max Booster'] = _auto_max['normal_booster']
+                info['Auto Max Payload'] = _auto_max
 
             if info.get('Player') or info.get('Rating') or info.get('Club') or info.get('League'):
                 return info
@@ -6747,6 +6770,8 @@ def main():
                         'Booster Rating 1-7': 0,
                         'Booster Rating 8-10': 0,
                         'Booster Rating 11-23': 0,
+                        'Auto Max Payload': player_info.get('Auto Max Payload'),
+                        'Auto Max Precise': player_info.get('Auto Max Precise'),
                     }
                     st.session_state.add_show_form = True
                     # Quét realtime: chấm luôn nên lấy hay bỏ qua ngay trong preview
@@ -7170,7 +7195,7 @@ def main():
                 <div style="background:{_grad};border-radius:16px;padding:16px;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35)">
                   <div style="display:flex;gap:16px;align-items:flex-start">
                     <div style="text-align:center">
-                      <div style="font-size:42px;font-weight:900;line-height:1">{data.get('Rating') or '-'}</div>
+                      <div style="font-size:42px;font-weight:900;line-height:1">{(f"{data['Auto Max Precise']:.2f}" if data.get('Auto Max Precise') else data.get('Rating')) or '-'}</div>
                       <div style="font-size:17px;font-weight:800;letter-spacing:1px">{data.get('Position') or '-'}</div>
                       <div style="margin-top:6px;background:rgba(0,0,0,.4);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800">{_type}</div>
                     </div>
@@ -7186,6 +7211,29 @@ def main():
                 </div>
                 """, unsafe_allow_html=True)
 
+
+                _payload = data.get('Auto Max Payload')
+                if _payload:
+                    with st.expander("🧮 Build Calculator — chỉnh cách nâng, chỉ số đổi theo", expanded=True):
+                        _groups = [g for g in _CALC_GROUPS if (g.startswith('GK') or g == 'Aerial Strength') == (_payload['position'] == 'GK') or (_payload['position'] != 'GK' and not g.startswith('GK'))]
+                        _key_prefix = f"calc_build_{data.get('Player_ID') or data.get('Player')}"
+                        if st.button("⚡ Auto Max", key=f"{_key_prefix}_auto"):
+                            for _g in _groups:
+                                st.session_state[f"{_key_prefix}_{_g}"] = int(_payload['build'].get(_g, 0))
+                        _build_now = {}
+                        _cols = st.columns(2)
+                        for _i, _g in enumerate(_groups):
+                            with _cols[_i % 2]:
+                                _build_now[_g] = st.slider(_g, 0, 15, int(_payload['build'].get(_g, 0)), key=f"{_key_prefix}_{_g}")
+                        _used = sum(_calc_total_cost(v) for v in _build_now.values())
+                        _precise_now, _finals = _calc_precise_for_build(
+                            _payload['base_stats'], _payload['position'], _build_now,
+                            _payload['fixed_boosts'], _payload['height'], _payload['weak_foot_acc'])
+                        st.markdown(f"**Precise: {_precise_now:.2f}** (lưu {int(_precise_now // 1)}) · Điểm đã dùng **{_used}/{_payload['points']}**" + (" ⚠️ vượt điểm!" if _used > _payload['points'] else "") + (f" · Booster: {_payload['normal_booster']}" if _payload.get('normal_booster') else ""))
+                        _stat_cols = st.columns(3)
+                        for _i, (_stat, _val) in enumerate(_finals.items()):
+                            with _stat_cols[_i % 3]:
+                                st.caption(f"{_stat}: **{_val}**")
 
                 st.divider()
 
