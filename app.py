@@ -3683,7 +3683,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 return num
         digits = ''.join(ch for ch in text if ch.isdigit())
         return int(digits) if digits else 1
-    def _pair_should_swap(_a, _b, inverted):
+    def _pair_should_swap(_a, _b, inverted, shooting=False):
         _fa, _fb = _foot_of(_a), _foot_of(_b)
         # Desired side for a left-footed player: right if inverted else left.
         def _wants_left(foot):
@@ -3701,22 +3701,33 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             if _key_a != _key_b:
                 _dominant_is_a = _key_a < _key_b
                 return _dominant_is_a != _wants_left(_fa)
-            # Dead tie on both weak-foot numbers: whoever has more PASSING
-            # skills takes the OTHER side (like the better weak foot),
-            # leaving the pair-rule side to the weaker passer.
-            # Any skill with "pass" in its name (including Show Time
-            # specials like Visionary Pass / Phenomenal Pass), plus
-            # Pinpoint Crossing and Outside Curler.
+            # Dead tie on both weak-foot numbers: count PASSING skills,
+            # except attacking pairs (LWF/RWF, CF, SS) count SHOOTING
+            # skills. Passing: more takes the OTHER side (like the better
+            # weak foot), leaving the pair-rule side to the weaker passer.
+            # Shooting: more takes the pair-rule side, cutting inside on
+            # the preferred foot, and yields the weak-foot cut-inside side
+            # to the other player.
+            # Passing = any skill with "pass" in its name (including Show
+            # Time specials), plus Pinpoint Crossing and Outside Curler.
+            # Shooting = any skill with shot/shooting/curler/finishing in
+            # its name (including Show Time specials like Blitz Curler /
+            # Phenomenal Finishing).
             def _skill_count(_pl):
                 _skills = str((_pl.get('Data', {}) or {}).get('Skills', ''))
                 _count = 0
                 for _s in _skills.split(','):
                     _name = _s.strip().lower().replace('-', ' ')
-                    if 'pass' in _name or _name in ('pinpoint crossing', 'outside curler'):
+                    if shooting:
+                        if any(_w in _name for _w in ('shot', 'shooting', 'curler', 'finishing')):
+                            _count += 1
+                    elif 'pass' in _name or _name in ('pinpoint crossing', 'outside curler'):
                         _count += 1
                 return _count
             if _skill_count(_a) != _skill_count(_b):
                 _more_skills_is_a = _skill_count(_a) > _skill_count(_b)
+                if shooting:
+                    return _more_skills_is_a != _wants_left(_fa)
                 return _more_skills_is_a == _wants_left(_fa)
         return False
 
@@ -3736,14 +3747,14 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             return sorted(
                 [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
                 key=lambda _i: coords[_i][1])
-        def _arrange_slots(_left, _right, _inverted):
+        def _arrange_slots(_left, _right, _inverted, _shooting=False):
             if _same_foot_pair([_players[_left], _players[_right]]):
                 _badge_slots.update((_left, _right))
                 if _weak_score(_players[_left]) == _weak_score(_players[_right]):
                     _usage_slots.update((_left, _right))
-            if _pair_should_swap(_players[_left], _players[_right], _inverted):
+            if _pair_should_swap(_players[_left], _players[_right], _inverted, _shooting):
                 _players[_left], _players[_right] = _players[_right], _players[_left]
-        def _arrange_triple(_slots, _inverted):
+        def _arrange_triple(_slots, _inverted, _shooting=False):
             # Best weak foot (accuracy first, usage breaks ties) plays on a
             # side, not in the middle: only the two outer players are
             # arranged by foot like a pair (badge only when they share a
@@ -3761,17 +3772,18 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _middle = next(_pl for _pl in _rest if _pl is not _partner)
             for _slot, _player in zip(_slots, [_best, _middle, _partner]):
                 _players[_slot] = _player
-            _arrange_slots(_slots[0], _slots[2], _inverted)
+            _arrange_slots(_slots[0], _slots[2], _inverted, _shooting)
         for _pair_pos in ('CF', 'SS', 'DMF', 'CMF', 'AMF'):
             _pair_slots = _slots_of(_pair_pos)
+            _shooting = _pair_pos in ('CF', 'SS')
             if len(_pair_slots) == 2:
-                _arrange_slots(_pair_slots[0], _pair_slots[1], True)
+                _arrange_slots(_pair_slots[0], _pair_slots[1], True, _shooting)
             elif len(_pair_slots) == 3 and _pair_pos != 'CF':
-                _arrange_triple(_pair_slots, True)
+                _arrange_triple(_pair_slots, True, _shooting)
         for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
             _li, _ri = _slots_of(_lp), _slots_of(_rp)
             if len(_li) == 1 and len(_ri) == 1:
-                _arrange_slots(_li[0], _ri[0], _inv)
+                _arrange_slots(_li[0], _ri[0], _inv, _lp == 'LWF')
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False)
