@@ -7299,13 +7299,77 @@ def main():
 
 
                 _payload = data.get('Auto Max Payload')
+                _comp_action = None
                 if _payload:
                     _special_defs = {'Total Package': _CALC_ALL_STATS}
                     _special_defs.update(dict(_CALC_NORMAL_BOOSTERS))
                     for _x in (_payload.get('specials') or []):
                         if _x.get('name') and _x['name'] not in _special_defs:
                             _special_defs[_x['name']] = _x.get('stats') or []
-                    build_calculator_component(
+                    _edit_key = f"calc_edit_{data.get('Player_ID') or data.get('Player')}"
+                    _edit_defaults = {
+                        'name': data.get('Player', ''), 'rating': int(data.get('Rating', 90) or 90),
+                        'cardType': str(data.get('Player_Type', 'NON-EPIC') or 'NON-EPIC').upper(),
+                        'position': data.get('Position', ''),
+                        'positionStyle': POSITIONS.get(data.get('Position', ''), 'Forward'),
+                        'secondary': data.get('Secondary Positions', ''),
+                        'nation': data.get('Nation', ''), 'club': data.get('Club', ''),
+                        'league': data.get('League', ''), 'region': data.get('Region', ''),
+                        'height': str(data.get('Height', '') or ''), 'weight': str(data.get('Weight', '') or ''),
+                        'age': str(data.get('Age', '') or ''), 'foot': data.get('Foot', ''),
+                        'wfUsage': data.get('Weak Foot Usage', ''), 'wfAcc': data.get('Weak Foot Accuracy', ''),
+                        'form': data.get('Form', ''), 'injury': data.get('Injury Resistance', ''),
+                        'skills': data.get('Skills', ''),
+                        'boosterType': _normalize_booster_type(data.get('Booster Type', 'National' if data.get('National Booster', False) else 'None')),
+                        'booster17': int(data.get('Booster Rating 1-7', 0) or data.get('Rating', 90) or 90),
+                        'booster810': int(data.get('Booster Rating 8-10', 0) or data.get('Rating', 90) or 90),
+                        'booster1123': int(data.get('Booster Rating 11-23', 0) or data.get('Rating', 90) or 90),
+                        'isBench': bool(data.get('Is Bench', False)),
+                    }
+                    _cur_edit = {**_edit_defaults, **(st.session_state.get(_edit_key) or {})}
+                    # Banner verdict computed from latest edit state, rendered inside component
+                    _comp_verdict = None
+                    _orig_frame = (str(data.get('Player', '')).strip(), int(data.get('Rating', 0) or 0),
+                                   str(data.get('Position', '')).upper(), str(data.get('Club', '')),
+                                   str(data.get('Nation', '')), str(data.get('League', '')),
+                                   str(data.get('Player_Type', 'NON-EPIC')))
+                    _cur_frame = (str(_cur_edit['name']).strip(), int(_cur_edit['rating'] or 0),
+                                  str(_cur_edit['position']).upper(), str(_cur_edit['club']),
+                                  str(_cur_edit['nation']), str(_cur_edit['league']),
+                                  str(_cur_edit['cardType']))
+                    _v_obj, _v_edited = None, False
+                    if _cur_edit['name'] and _cur_frame != _orig_frame:
+                        try:
+                            _v_obj = evaluate_candidate_pick(
+                                {'Player': _cur_edit['name'], 'Rating': int(_cur_edit['rating']),
+                                 'Position': _cur_edit['position'], 'Club': _cur_edit['club'],
+                                 'Nation': _cur_edit['nation'], 'League': _cur_edit['league'],
+                                 'Player_Type': _cur_edit['cardType'], 'Form': _cur_edit['form'],
+                                 'Secondary Positions': _cur_edit['secondary']},
+                                data.get('Player_URL', ''), df, rating_override=int(_cur_edit['rating']))
+                            _v_edited = True
+                        except Exception:
+                            _v_obj = None
+                    if _v_obj is None and _verdict and _verdict.get('Player') == data.get('Player'):
+                        _v_obj = _verdict
+                    if _v_obj:
+                        _v_good = _v_obj['Verdict'] != "⏭️ Bỏ qua"
+                        _v_precise = _v_obj.get('Precise')
+                        _v_shown = f"{_v_precise:.2f}" if _v_precise else _v_obj['Rating']
+                        _v_detail = (" · ".join(f"🎯 {_e}" for _e in (_v_obj.get('Enters') or [])) if _v_good else
+                                     next((_x for _x in _v_obj.get('Reasons', []) if _x.startswith('⛔')),
+                                          _v_obj.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào'))
+                        _comp_verdict = {
+                            'good': _v_good, 'title': f"{_v_obj['Verdict']} — {_v_obj['Score']} điểm",
+                            'detail': ((f"Xét theo thông tin đang chỉnh (rating {_v_shown} · {_v_obj.get('Club', '')} · "
+                                        f"{_v_obj.get('Nation', '')} · {_v_obj.get('League', '')})")
+                                       if _v_edited else f"Rating Auto Max chính xác: {_v_shown}") + f" · {_v_detail}",
+                        }
+                    _existing_positions = sorted(df['Position'].unique().tolist(),
+                                                 key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
+                    if data.get('Position') and data['Position'] not in _existing_positions:
+                        _existing_positions.insert(0, data['Position'])
+                    _comp_value = build_calculator_component(
                         player={
                             'name': data.get('Player') or 'Unknown Player',
                             'club': data.get('Club') or '-', 'nation': data.get('Nation') or '-',
@@ -7320,326 +7384,319 @@ def main():
                         groups=_CALC_GROUPS, stats=_CALC_ALL_STATS, defaults=_CALC_DEFAULT_STATS,
                         boosters=dict(_CALC_NORMAL_BOOSTERS), specialDefs=_special_defs,
                         craftOptions=_payload.get('craft_options') or [n for n, _ in _CALC_NORMAL_BOOSTERS],
+                        edit=_edit_defaults, verdict=_comp_verdict,
+                        editOptions={
+                            'positions': _existing_positions, 'styles': POSITION_STYLES,
+                            'posStyleMap': POSITIONS,
+                            'nations': sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()]),
+                            'clubs': sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()]),
+                            'leagues': sorted([x for x in df['League'].astype(str).unique() if str(x).strip()]),
+                            'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
+                            'boosterTypes': ["None", "National", "Club", "League"],
+                        },
+                        saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
                         stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
                         key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
                         default=None,
                     )
+                    if isinstance(_comp_value, dict) and isinstance(_comp_value.get('edit'), dict):
+                        st.session_state[_edit_key] = _comp_value['edit']
+                        _cur_edit = {**_edit_defaults, **_comp_value['edit']}
+                        _act = _comp_value.get('action')
+                        _nonce = _comp_value.get('nonce')
+                        if _act in ('save', 'cancel') and _nonce and _nonce != st.session_state.get(_edit_key + '_nonce'):
+                            st.session_state[_edit_key + '_nonce'] = _nonce
+                            _comp_action = _act
+                    # Variables for shared verdict/save logic below
+                    player_name = _cur_edit['name']; rating = int(_cur_edit['rating'] or 0)
+                    player_type = _cur_edit['cardType']; position = _cur_edit['position']
+                    position_style = _cur_edit['positionStyle']; secondary_pos = _cur_edit['secondary']
+                    nation = _cur_edit['nation']; club = _cur_edit['club']; league = _cur_edit['league']
+                    region_val = _cur_edit['region']; height_val = _cur_edit['height']
+                    weight_val = _cur_edit['weight']; age_val = _cur_edit['age']
+                    foot_val = _cur_edit['foot']; wf_usage_val = _cur_edit['wfUsage']
+                    wf_acc_val = _cur_edit['wfAcc']; form_val = _cur_edit['form']
+                    injury_val = _cur_edit['injury']; skills = _cur_edit['skills']
+                    booster_type = _cur_edit['boosterType']; booster_enabled = booster_type != 'None'
+                    booster_1_7 = int(_cur_edit['booster17'] or 0)
+                    booster_8_10 = int(_cur_edit['booster810'] or 0)
+                    booster_11_23 = int(_cur_edit['booster1123'] or 0)
+                    is_bench_val = bool(_cur_edit.get('isBench', False))
+                    cancel_btn = _comp_action == 'cancel'
+                    save_btn = _comp_action == 'save'
 
-                st.divider()
+                if not _payload:
+                    st.divider()
 
-                # Form chỉnh sửa
-                # Không dùng st.form: widget phải rerun ngay khi chỉnh để
-                # banner nên lấy/bỏ qua tính lại theo hệ quy chiếu mới
-                with st.container():
-                    _edit_tabs = st.tabs(['👤 Thông tin', '🌍 Đội bóng', '📊 Thể chất', '🎮 Skills & Booster'])
-                    with _edit_tabs[0]:
-                        st.subheader("✏️ Player information")
+                    # Form chỉnh sửa
+                    # Không dùng st.form: widget phải rerun ngay khi chỉnh để
+                    # banner nên lấy/bỏ qua tính lại theo hệ quy chiếu mới
+                    with st.container():
+                        _edit_tabs = st.tabs(['👤 Thông tin', '🌍 Đội bóng', '📊 Thể chất', '🎮 Skills & Booster'])
+                        with _edit_tabs[0]:
+                            st.subheader("✏️ Player information")
                     
-                        # Row 1: Tên + Rating + Type
-                        col1, col2, col3 = st.columns(3)
-                        with col1:
-                            player_name = st.text_input("👤 Player name *", value=data.get('Player', ''), placeholder="Example: Lionel Messi")
-                        with col2:
-                            rating = st.number_input("⭐ Rating *", min_value=1, max_value=150, value=data.get('Rating', 90))
-                        with col3:
-                            type_options = ["NON-EPIC", "POTW", "EPIC"]
-                            current_type = data.get('Player_Type', 'NON-EPIC')
-                            type_idx = type_options.index(current_type) if current_type in type_options else 0
-                            player_type = st.selectbox("🏷️ Card Type *", type_options, index=type_idx)
+                            # Row 1: Tên + Rating + Type
+                            col1, col2, col3 = st.columns(3)
+                            with col1:
+                                player_name = st.text_input("👤 Player name *", value=data.get('Player', ''), placeholder="Example: Lionel Messi")
+                            with col2:
+                                rating = st.number_input("⭐ Rating *", min_value=1, max_value=150, value=data.get('Rating', 90))
+                            with col3:
+                                type_options = ["NON-EPIC", "POTW", "EPIC"]
+                                current_type = data.get('Player_Type', 'NON-EPIC')
+                                type_idx = type_options.index(current_type) if current_type in type_options else 0
+                                player_type = st.selectbox("🏷️ Card Type *", type_options, index=type_idx)
                     
-                        # Row 2: Position + Nhóm vị trí
-                        col1, col2 = st.columns(2)
-                        with col1:
-                            existing_positions = sorted(df['Position'].unique().tolist(), key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
-                            current_pos = data.get('Position', '')
-                            if current_pos and current_pos not in existing_positions:
-                                existing_positions.insert(0, current_pos)
-                            position_idx = existing_positions.index(current_pos) if current_pos in existing_positions else 0
-                            position = st.selectbox("📍 Main Position *", existing_positions, index=position_idx)
-                        with col2:
-                            position_style = st.selectbox(
-                                "🎮 Position Group *",
-                                POSITION_STYLES,
-                                index=POSITION_STYLES.index(POSITIONS.get(position, "Forward"))
-                            )
+                            # Row 2: Position + Nhóm vị trí
+                            col1, col2 = st.columns(2)
+                            with col1:
+                                existing_positions = sorted(df['Position'].unique().tolist(), key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
+                                current_pos = data.get('Position', '')
+                                if current_pos and current_pos not in existing_positions:
+                                    existing_positions.insert(0, current_pos)
+                                position_idx = existing_positions.index(current_pos) if current_pos in existing_positions else 0
+                                position = st.selectbox("📍 Main Position *", existing_positions, index=position_idx)
+                            with col2:
+                                position_style = st.selectbox(
+                                    "🎮 Position Group *",
+                                    POSITION_STYLES,
+                                    index=POSITION_STYLES.index(POSITIONS.get(position, "Forward"))
+                                )
 
-                        # --- MỚI: VỊ TRÍ PHỤ ---
-                        st.markdown("#### 🔁 Secondary Positions")
-                        secondary_pos = st.text_input(
-                            "Enter secondary positions (comma-separated)", 
-                            value=data.get('Secondary Positions', ''),
-                            help="Example: LWF, SS, AMF. Leave blank if none."
-                        )
-                        # -----------------------
-                    
-                    with _edit_tabs[1]:
-                        st.subheader("🌍 Team information")
-                    
-                        # Row 3: Nation + Club + League
-                        col1, col2, col3 = st.columns(3)
-                    
-                        with col1:
-                            existing_nations = [""] + sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()])
-                            current_nation = data.get('Nation', '')
-                            if current_nation and current_nation not in existing_nations:
-                                existing_nations.insert(1, current_nation)
-                            nation_idx = existing_nations.index(current_nation) if current_nation in existing_nations else 0
-                            nation = st.selectbox("🏴 Nation", existing_nations, index=nation_idx)
-                            if nation == "":
-                                nation_new = st.text_input("Enter a new nation", key="nation_new")
-                                if nation_new:
-                                    nation = nation_new
-                    
-                        with col2:
-                            existing_clubs = [""] + sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()])
-                            current_club = data.get('Club', '')
-                            if current_club and current_club not in existing_clubs:
-                                existing_clubs.insert(1, current_club)
-                            club_idx = existing_clubs.index(current_club) if current_club in existing_clubs else 0
-                            club = st.selectbox("⚽ Club", existing_clubs, index=club_idx)
-                            if club == "":
-                                club_new = st.text_input("Enter a new club", key="club_new")
-                                if club_new:
-                                    club = club_new
-                    
-                        with col3:
-                            existing_leagues = [""] + sorted([x for x in df['League'].astype(str).unique() if str(x).strip()])
-                            current_league = data.get('League', '')
-                            if current_league and current_league not in existing_leagues:
-                                existing_leagues.insert(1, current_league)
-                            league_idx = existing_leagues.index(current_league) if current_league in existing_leagues else 0
-                            league = st.selectbox("🏆 League", existing_leagues, index=league_idx)
-                            if league == "":
-                                league_new = st.text_input("Enter a new league", key="league_new")
-                                if league_new:
-                                    league = league_new
-                    
-                    # Row 4: Thể chất & thuộc tính
-                    with _edit_tabs[2]:
-                        st.subheader("📊 Physicals & Attributes")
-                        col1, col2, col3, col4 = st.columns(4)
-                        with col1:
-                            region_val = st.text_input("Region", value=data.get('Region', ''))
-                        with col2:
-                            height_val = st.text_input("Height (cm)", value=str(data.get('Height', '') or ''))
-                        with col3:
-                            weight_val = st.text_input("Weight (kg)", value=str(data.get('Weight', '') or ''))
-                        with col4:
-                            age_val = st.text_input("Age", value=str(data.get('Age', '') or ''))
-                    
-                        col1, col2, col3, col4 = st.columns(4)
-                        with col1:
-                            foot_val = st.text_input("Foot", value=data.get('Foot', ''))
-                        with col2:
-                            wf_usage_val = st.text_input("Weak Foot Usage", value=data.get('Weak Foot Usage', ''))
-                        with col3:
-                            wf_acc_val = st.text_input("Weak Foot Accuracy", value=data.get('Weak Foot Accuracy', ''))
-                        with col4:
-                            form_val = st.text_input("Form", value=data.get('Form', ''))
-                    
-                        col1, col2 = st.columns(2)
-                        with col1:
-                            injury_val = st.text_input("Injury Resistance", value=data.get('Injury Resistance', ''))
-                    
-                        # Skills
-                    with _edit_tabs[3]:
-                        st.subheader("🎮 Skills")
-                        skills = st.text_area(
-                            "Skill list (comma-separated)",
-                            value=data.get('Skills', ''),
-                            height=100,
-                            help="Example: Heading, Man Marking, Interception"
-                        )
-                    
-                        st.subheader("🚀 Booster Type")
-                        current_booster_type = _normalize_booster_type(data.get('Booster Type', 'National' if data.get('National Booster', False) else 'None'))
-                        booster_type = st.selectbox(
-                            "Booster Type",
-                            ["None", "National", "Club", "League"],
-                            index=["None", "National", "Club", "League"].index(current_booster_type),
-                            help="Choose the booster scope. Only one type can be active at a time. The ratings apply for the selected group."
-                        )
-                        booster_enabled = booster_type != 'None'
-                        col1, col2, col3 = st.columns(3)
-                        with col1:
-                            booster_1_7 = st.number_input(
-                                "Boosted Rating (1–7 team mates)",
-                                min_value=1, max_value=150,
-                                value=int(data.get('Booster Rating 1-7', 0) or data.get('Rating', 90)),
-                                help="Effective boosted Rating when you own 1–7 players in the selected group"
+                            # --- MỚI: VỊ TRÍ PHỤ ---
+                            st.markdown("#### 🔁 Secondary Positions")
+                            secondary_pos = st.text_input(
+                                "Enter secondary positions (comma-separated)", 
+                                value=data.get('Secondary Positions', ''),
+                                help="Example: LWF, SS, AMF. Leave blank if none."
                             )
-                        with col2:
-                            booster_8_10 = st.number_input(
-                                "Boosted Rating (8–10 team mates)",
-                                min_value=1, max_value=150,
-                                value=int(data.get('Booster Rating 8-10', 0) or data.get('Rating', 90)),
-                                help="Effective boosted Rating when you own 8–10 players in the selected group"
+                            # -----------------------
+                    
+                        with _edit_tabs[1]:
+                            st.subheader("🌍 Team information")
+                    
+                            # Row 3: Nation + Club + League
+                            col1, col2, col3 = st.columns(3)
+                    
+                            with col1:
+                                existing_nations = [""] + sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()])
+                                current_nation = data.get('Nation', '')
+                                if current_nation and current_nation not in existing_nations:
+                                    existing_nations.insert(1, current_nation)
+                                nation_idx = existing_nations.index(current_nation) if current_nation in existing_nations else 0
+                                nation = st.selectbox("🏴 Nation", existing_nations, index=nation_idx)
+                                if nation == "":
+                                    nation_new = st.text_input("Enter a new nation", key="nation_new")
+                                    if nation_new:
+                                        nation = nation_new
+                    
+                            with col2:
+                                existing_clubs = [""] + sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()])
+                                current_club = data.get('Club', '')
+                                if current_club and current_club not in existing_clubs:
+                                    existing_clubs.insert(1, current_club)
+                                club_idx = existing_clubs.index(current_club) if current_club in existing_clubs else 0
+                                club = st.selectbox("⚽ Club", existing_clubs, index=club_idx)
+                                if club == "":
+                                    club_new = st.text_input("Enter a new club", key="club_new")
+                                    if club_new:
+                                        club = club_new
+                    
+                            with col3:
+                                existing_leagues = [""] + sorted([x for x in df['League'].astype(str).unique() if str(x).strip()])
+                                current_league = data.get('League', '')
+                                if current_league and current_league not in existing_leagues:
+                                    existing_leagues.insert(1, current_league)
+                                league_idx = existing_leagues.index(current_league) if current_league in existing_leagues else 0
+                                league = st.selectbox("🏆 League", existing_leagues, index=league_idx)
+                                if league == "":
+                                    league_new = st.text_input("Enter a new league", key="league_new")
+                                    if league_new:
+                                        league = league_new
+                    
+                        # Row 4: Thể chất & thuộc tính
+                        with _edit_tabs[2]:
+                            st.subheader("📊 Physicals & Attributes")
+                            col1, col2, col3, col4 = st.columns(4)
+                            with col1:
+                                region_val = st.text_input("Region", value=data.get('Region', ''))
+                            with col2:
+                                height_val = st.text_input("Height (cm)", value=str(data.get('Height', '') or ''))
+                            with col3:
+                                weight_val = st.text_input("Weight (kg)", value=str(data.get('Weight', '') or ''))
+                            with col4:
+                                age_val = st.text_input("Age", value=str(data.get('Age', '') or ''))
+                    
+                            col1, col2, col3, col4 = st.columns(4)
+                            with col1:
+                                foot_val = st.text_input("Foot", value=data.get('Foot', ''))
+                            with col2:
+                                wf_usage_val = st.text_input("Weak Foot Usage", value=data.get('Weak Foot Usage', ''))
+                            with col3:
+                                wf_acc_val = st.text_input("Weak Foot Accuracy", value=data.get('Weak Foot Accuracy', ''))
+                            with col4:
+                                form_val = st.text_input("Form", value=data.get('Form', ''))
+                    
+                            col1, col2 = st.columns(2)
+                            with col1:
+                                injury_val = st.text_input("Injury Resistance", value=data.get('Injury Resistance', ''))
+                    
+                            # Skills
+                        with _edit_tabs[3]:
+                            st.subheader("🎮 Skills")
+                            skills = st.text_area(
+                                "Skill list (comma-separated)",
+                                value=data.get('Skills', ''),
+                                height=100,
+                                help="Example: Heading, Man Marking, Interception"
                             )
-                        with col3:
-                            booster_11_23 = st.number_input(
-                                "Boosted Rating (11–23 team mates)",
-                                min_value=1, max_value=150,
-                                value=int(data.get('Booster Rating 11-23', 0) or data.get('Rating', 90)),
-                                help="Effective boosted Rating when you own 11–23 players in the selected group"
+                    
+                            st.subheader("🚀 Booster Type")
+                            current_booster_type = _normalize_booster_type(data.get('Booster Type', 'National' if data.get('National Booster', False) else 'None'))
+                            booster_type = st.selectbox(
+                                "Booster Type",
+                                ["None", "National", "Club", "League"],
+                                index=["None", "National", "Club", "League"].index(current_booster_type),
+                                help="Choose the booster scope. Only one type can be active at a time. The ratings apply for the selected group."
                             )
+                            booster_enabled = booster_type != 'None'
+                            col1, col2, col3 = st.columns(3)
+                            with col1:
+                                booster_1_7 = st.number_input(
+                                    "Boosted Rating (1–7 team mates)",
+                                    min_value=1, max_value=150,
+                                    value=int(data.get('Booster Rating 1-7', 0) or data.get('Rating', 90)),
+                                    help="Effective boosted Rating when you own 1–7 players in the selected group"
+                                )
+                            with col2:
+                                booster_8_10 = st.number_input(
+                                    "Boosted Rating (8–10 team mates)",
+                                    min_value=1, max_value=150,
+                                    value=int(data.get('Booster Rating 8-10', 0) or data.get('Rating', 90)),
+                                    help="Effective boosted Rating when you own 8–10 players in the selected group"
+                                )
+                            with col3:
+                                booster_11_23 = st.number_input(
+                                    "Boosted Rating (11–23 team mates)",
+                                    min_value=1, max_value=150,
+                                    value=int(data.get('Booster Rating 11-23', 0) or data.get('Rating', 90)),
+                                    help="Effective boosted Rating when you own 11–23 players in the selected group"
+                                )
 
                     
-                    # Buttons
-                    col1, col2, col3 = st.columns([2, 1, 1])
-                    with col2:
-                        cancel_btn = st.button("❌ Cancel", use_container_width=True)
-                    with col3:
-                        save_btn = st.button("💾 Save player", type="primary", use_container_width=True)
+                        # Buttons
+                        col1, col2, col3 = st.columns([2, 1, 1])
+                        with col2:
+                            cancel_btn = st.button("❌ Cancel", use_container_width=True)
+                        with col3:
+                            save_btn = st.button("💾 Save player", type="primary", use_container_width=True)
+                        is_bench_val = bool(data.get('Is Bench', False))
                     
-                    # Hệ quy chiếu đổi theo thông tin đang chỉnh: rating, club,
-                    # nation, league, vị trí, loại thẻ khác dữ liệu gốc thì
-                    # chấm lại banner ngay theo giá trị mới
-                    _edited_frame = (str(player_name).strip(), int(rating), str(position).upper(),
-                                     str(club), str(nation), str(league), str(player_type))
-                    _original_frame = (str(data.get('Player', '')).strip(), int(data.get('Rating', 0) or 0),
-                                       str(data.get('Position', '')).upper(), str(data.get('Club', '')),
-                                       str(data.get('Nation', '')), str(data.get('League', '')),
-                                       str(data.get('Player_Type', 'NON-EPIC')))
-                    if player_name and _edited_frame != _original_frame:
-                        try:
-                            _live_verdict = evaluate_candidate_pick(
-                                {'Player': player_name, 'Rating': int(rating), 'Position': position,
-                                 'Club': club, 'Nation': nation, 'League': league,
-                                 'Player_Type': player_type, 'Form': form_val,
-                                 'Secondary Positions': secondary_pos},
-                                data.get('Player_URL', ''), df, rating_override=int(rating))
+                # Hệ quy chiếu đổi theo thông tin đang chỉnh: rating, club,
+                # nation, league, vị trí, loại thẻ khác dữ liệu gốc thì
+                # chấm lại banner ngay theo giá trị mới
+                _edited_frame = (str(player_name).strip(), int(rating), str(position).upper(),
+                                 str(club), str(nation), str(league), str(player_type))
+                _original_frame = (str(data.get('Player', '')).strip(), int(data.get('Rating', 0) or 0),
+                                   str(data.get('Position', '')).upper(), str(data.get('Club', '')),
+                                   str(data.get('Nation', '')), str(data.get('League', '')),
+                                   str(data.get('Player_Type', 'NON-EPIC')))
+                if player_name and _edited_frame != _original_frame:
+                    try:
+                        _live_verdict = evaluate_candidate_pick(
+                            {'Player': player_name, 'Rating': int(rating), 'Position': position,
+                             'Club': club, 'Nation': nation, 'League': league,
+                             'Player_Type': player_type, 'Form': form_val,
+                             'Secondary Positions': secondary_pos},
+                            data.get('Player_URL', ''), df, rating_override=int(rating))
+                        if not _payload:
                             _render_verdict_banner(_live_verdict, _edited=True)
-                        except Exception:
-                            pass
+                    except Exception:
+                        pass
 
-                    # Xử lý buttons
-                    if cancel_btn:
-                        st.session_state.add_preview_data = None
-                        st.session_state.add_show_form = False
-                        st.rerun()
-                    
-                    if save_btn:
-                        if not player_name:
-                            st.error("❌ Please enter a player name!")
-                        elif not position:
-                            st.error("❌ Please select a position!")
-                        else:
-                            player_type_norm = normalize_player_type(player_type)
-                            # CHẾ ĐỘ UPGRADE
-                            if st.session_state.add_mode == 'upgrade':
-                                matching_cards = df[
-                                    (df['Player'] == player_name) &
-                                    (df['Club'].astype(str) == club) &
-                                    (df['Nation'].astype(str) == nation) &
-                                    (df['League'].astype(str) == league)
-                                ]
+                # Xử lý buttons
+                if cancel_btn:
+                    st.session_state.add_preview_data = None
+                    st.session_state.add_show_form = False
+                    st.rerun()
+                
+                if save_btn:
+                    if not player_name:
+                        st.error("❌ Please enter a player name!")
+                    elif not position:
+                        st.error("❌ Please select a position!")
+                    else:
+                        player_type_norm = normalize_player_type(player_type)
+                        # CHẾ ĐỘ UPGRADE
+                        if st.session_state.add_mode == 'upgrade':
+                            matching_cards = df[
+                                (df['Player'] == player_name) &
+                                (df['Club'].astype(str) == club) &
+                                (df['Nation'].astype(str) == nation) &
+                                (df['League'].astype(str) == league)
+                            ]
+                            
+                            new_df = df.copy()
+                            
+                            if not matching_cards.empty:
+                                old_idx = matching_cards.index[0]
+                                old_rating = matching_cards.iloc[0]['Rating']
+                                old_type = matching_cards.iloc[0]['Player Type']
                                 
-                                new_df = df.copy()
+                                new_df.at[old_idx, 'Rating'] = int(rating)
+                                new_df.at[old_idx, 'Position'] = position
+                                new_df.at[old_idx, 'Position Style'] = position_style
+                                new_df.at[old_idx, 'Secondary Positions'] = secondary_pos # LƯU VỊ TRÍ PHỤ
+                                new_df.at[old_idx, 'Player Type'] = player_type_norm
+                                new_df.at[old_idx, 'Region'] = region_val
+                                new_df.at[old_idx, 'Height'] = height_val
+                                new_df.at[old_idx, 'Weight'] = weight_val
+                                new_df.at[old_idx, 'Age'] = age_val
+                                new_df.at[old_idx, 'Foot'] = foot_val
+                                new_df.at[old_idx, 'Weak Foot Usage'] = wf_usage_val
+                                new_df.at[old_idx, 'Weak Foot Accuracy'] = wf_acc_val
+                                new_df.at[old_idx, 'Form'] = form_val
+                                new_df.at[old_idx, 'Injury Resistance'] = injury_val
+                                new_df.at[old_idx, 'Player URL'] = data.get('Player_URL', '')
+                                new_df.at[old_idx, 'Player ID'] = data.get('Player_ID', '')
+                                new_df.at[old_idx, 'Skills'] = skills
+                                new_df.at[old_idx, 'Epic_Priority'] = 0 if player_type_norm == "EPIC" else 1
+                                new_df.at[old_idx, 'National Booster'] = booster_type == 'National'
+                                new_df.at[old_idx, 'Booster Type'] = booster_type
+                                new_df.at[old_idx, 'Booster Rating 1-7'] = booster_1_7 if booster_enabled else 0
+                                new_df.at[old_idx, 'Booster Rating 8-10'] = booster_8_10 if booster_enabled else 0
+                                new_df.at[old_idx, 'Booster Rating 11-23'] = booster_11_23 if booster_enabled else 0
+                                if 'Is Bench' in new_df.columns:
+                                    new_df.at[old_idx, 'Is Bench'] = is_bench_val
                                 
-                                if not matching_cards.empty:
-                                    old_idx = matching_cards.index[0]
-                                    old_rating = matching_cards.iloc[0]['Rating']
-                                    old_type = matching_cards.iloc[0]['Player Type']
-                                    
-                                    new_df.at[old_idx, 'Rating'] = int(rating)
-                                    new_df.at[old_idx, 'Position'] = position
-                                    new_df.at[old_idx, 'Position Style'] = position_style
-                                    new_df.at[old_idx, 'Secondary Positions'] = secondary_pos # LƯU VỊ TRÍ PHỤ
-                                    new_df.at[old_idx, 'Player Type'] = player_type_norm
-                                    new_df.at[old_idx, 'Region'] = region_val
-                                    new_df.at[old_idx, 'Height'] = height_val
-                                    new_df.at[old_idx, 'Weight'] = weight_val
-                                    new_df.at[old_idx, 'Age'] = age_val
-                                    new_df.at[old_idx, 'Foot'] = foot_val
-                                    new_df.at[old_idx, 'Weak Foot Usage'] = wf_usage_val
-                                    new_df.at[old_idx, 'Weak Foot Accuracy'] = wf_acc_val
-                                    new_df.at[old_idx, 'Form'] = form_val
-                                    new_df.at[old_idx, 'Injury Resistance'] = injury_val
-                                    new_df.at[old_idx, 'Player URL'] = data.get('Player_URL', '')
-                                    new_df.at[old_idx, 'Player ID'] = data.get('Player_ID', '')
-                                    new_df.at[old_idx, 'Skills'] = skills
-                                    new_df.at[old_idx, 'Epic_Priority'] = 0 if player_type_norm == "EPIC" else 1
-                                    new_df.at[old_idx, 'National Booster'] = booster_type == 'National'
-                                    new_df.at[old_idx, 'Booster Type'] = booster_type
-                                    new_df.at[old_idx, 'Booster Rating 1-7'] = booster_1_7 if booster_enabled else 0
-                                    new_df.at[old_idx, 'Booster Rating 8-10'] = booster_8_10 if booster_enabled else 0
-                                    new_df.at[old_idx, 'Booster Rating 11-23'] = booster_11_23 if booster_enabled else 0
-                                    
-                                    try:
-                                        if save_data_to_gsheet(new_df):
-                                            rating_diff = int(rating) - old_rating
-                                            st.success(f"✅ Upgraded **{player_name}**: {old_rating} ({old_type}) → {rating} ({player_type}) ({rating_diff:+d})")
-                                            st.info(f"📍 {club} | {nation} | {league}")
-                                            
-                                            st.session_state.add_preview_data = None
-                                            st.session_state.add_show_form = False
-                                            st.cache_data.clear()
-                                            st.balloons()
-                                            
-                                            time.sleep(1.5)
-                                            st.rerun()
-                                        else:
-                                            st.error("❌ Could not save data!")
-                                    except Exception as e:
-                                        st.error(f"❌ Error: {e}")
-                                else:
-                                    st.warning(f"⚠️ No existing card found with this Club/Nation/League")
-                                    st.info("💡 Will add a new version instead of upgrading")
-                                    
-                                    new_player = {
-                                        "Player": player_name,
-                                        "Rating": int(rating),
-                                        "Position": position,
-                                        "Position Style": position_style,
-                                        "Secondary Positions": secondary_pos, # LƯU VỊ TRÍ PHỤ
-                                        "Player Type": player_type_norm,
-                                        "Nation": nation,
-                                        "Club": club,
-                                        "League": league,
-                                        "Region": region_val,
-                                        "Height": height_val,
-                                        "Weight": weight_val,
-                                        "Age": age_val,
-                                        "Foot": foot_val,
-                                        "Weak Foot Usage": wf_usage_val,
-                                        "Weak Foot Accuracy": wf_acc_val,
-                                        "Form": form_val,
-                                        "Injury Resistance": injury_val,
-                                        "Player URL": data.get('Player_URL', ''),
-                                        "Player ID": data.get('Player_ID', ''),
-                                        "Skills": skills,
-                                        "Epic_Priority": 0 if player_type_norm == "EPIC" else 1,
-                                        "National Booster": booster_type == 'National',
-                                        "Booster Type": booster_type,
-                                        "Booster Rating 1-7": booster_1_7 if booster_enabled else 0,
-                                        "Booster Rating 8-10": booster_8_10 if booster_enabled else 0,
-                                        "Booster Rating 11-23": booster_11_23 if booster_enabled else 0,
-                                    }
-                                    
-                                    new_df = pd.concat([new_df, pd.DataFrame([new_player])], ignore_index=True)
-                                    
-                                    try:
-                                        if save_data_to_gsheet(new_df):
-                                            st.success(f"✅ Successfully added player **{player_name}**!")
-
-                                            st.session_state.add_preview_data = None
-                                            st.session_state.add_show_form = False
-                                            st.cache_data.clear()
-                                            st.balloons()
-
-                                            time.sleep(1)
-                                            st.rerun()
-                                        else:
-                                            st.error("❌ Could not save data to Google Sheets!")
-                                    except Exception as e:
-                                        st.error(f"❌ Error saving: {e}")
+                                try:
+                                    if save_data_to_gsheet(new_df):
+                                        rating_diff = int(rating) - old_rating
+                                        st.success(f"✅ Upgraded **{player_name}**: {old_rating} ({old_type}) → {rating} ({player_type}) ({rating_diff:+d})")
+                                        st.info(f"📍 {club} | {nation} | {league}")
+                                        
+                                        st.session_state.add_preview_data = None
+                                        st.session_state.add_show_form = False
+                                        st.cache_data.clear()
+                                        st.balloons()
+                                        
+                                        time.sleep(1.5)
+                                        st.rerun()
+                                    else:
+                                        st.error("❌ Could not save data!")
+                                except Exception as e:
+                                    st.error(f"❌ Error: {e}")
                             else:
+                                st.warning(f"⚠️ No existing card found with this Club/Nation/League")
+                                st.info("💡 Will add a new version instead of upgrading")
+                                
                                 new_player = {
                                     "Player": player_name,
                                     "Rating": int(rating),
                                     "Position": position,
                                     "Position Style": position_style,
-                                    "Secondary Positions": secondary_pos,
+                                    "Secondary Positions": secondary_pos, # LƯU VỊ TRÍ PHỤ
                                     "Player Type": player_type_norm,
                                     "Nation": nation,
                                     "Club": club,
@@ -7662,10 +7719,11 @@ def main():
                                     "Booster Rating 1-7": booster_1_7 if booster_enabled else 0,
                                     "Booster Rating 8-10": booster_8_10 if booster_enabled else 0,
                                     "Booster Rating 11-23": booster_11_23 if booster_enabled else 0,
+                                        "Is Bench": is_bench_val,
                                 }
-
-                                new_df = pd.concat([df, pd.DataFrame([new_player])], ignore_index=True)
-
+                                
+                                new_df = pd.concat([new_df, pd.DataFrame([new_player])], ignore_index=True)
+                                
                                 try:
                                     if save_data_to_gsheet(new_df):
                                         st.success(f"✅ Successfully added player **{player_name}**!")
@@ -7681,6 +7739,55 @@ def main():
                                         st.error("❌ Could not save data to Google Sheets!")
                                 except Exception as e:
                                     st.error(f"❌ Error saving: {e}")
+                        else:
+                            new_player = {
+                                "Player": player_name,
+                                "Rating": int(rating),
+                                "Position": position,
+                                "Position Style": position_style,
+                                "Secondary Positions": secondary_pos,
+                                "Player Type": player_type_norm,
+                                "Nation": nation,
+                                "Club": club,
+                                "League": league,
+                                "Region": region_val,
+                                "Height": height_val,
+                                "Weight": weight_val,
+                                "Age": age_val,
+                                "Foot": foot_val,
+                                "Weak Foot Usage": wf_usage_val,
+                                "Weak Foot Accuracy": wf_acc_val,
+                                "Form": form_val,
+                                "Injury Resistance": injury_val,
+                                "Player URL": data.get('Player_URL', ''),
+                                "Player ID": data.get('Player_ID', ''),
+                                "Skills": skills,
+                                "Epic_Priority": 0 if player_type_norm == "EPIC" else 1,
+                                "National Booster": booster_type == 'National',
+                                "Booster Type": booster_type,
+                                "Booster Rating 1-7": booster_1_7 if booster_enabled else 0,
+                                "Booster Rating 8-10": booster_8_10 if booster_enabled else 0,
+                                "Booster Rating 11-23": booster_11_23 if booster_enabled else 0,
+                                        "Is Bench": is_bench_val,
+                            }
+
+                            new_df = pd.concat([df, pd.DataFrame([new_player])], ignore_index=True)
+
+                            try:
+                                if save_data_to_gsheet(new_df):
+                                    st.success(f"✅ Successfully added player **{player_name}**!")
+
+                                    st.session_state.add_preview_data = None
+                                    st.session_state.add_show_form = False
+                                    st.cache_data.clear()
+                                    st.balloons()
+
+                                    time.sleep(1)
+                                    st.rerun()
+                                else:
+                                    st.error("❌ Could not save data to Google Sheets!")
+                            except Exception as e:
+                                st.error(f"❌ Error saving: {e}")
             
 
     elif current_tab == 'calculator':

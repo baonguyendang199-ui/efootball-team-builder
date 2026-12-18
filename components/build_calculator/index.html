@@ -89,6 +89,25 @@ th,td{padding:6px 5px;border-bottom:1px solid #22314c;text-align:right}
 th:first-child,td:first-child{text-align:left}
 th{color:#93a7c4}
 .targetline{font-size:13px;margin-top:9px;line-height:1.7}
+
+.verdict{border-radius:14px;padding:12px 14px;margin-bottom:12px;border:1px solid}
+.verdict.good{border-color:rgba(46,204,113,.5);border-left:5px solid #2ecc71;background:rgba(46,204,113,.13)}
+.verdict.bad{border-color:rgba(231,76,60,.5);border-left:5px solid #e74c3c;background:rgba(231,76,60,.12)}
+.verdict .vt{font-weight:900;font-size:17px}.verdict.good .vt{color:#2ecc71}.verdict.bad .vt{color:#e74c3c}
+.verdict .vd{font-size:13px;opacity:.88;margin-top:3px}
+.etabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.etab{flex:0 0 auto;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:11px;padding:9px 13px;font-weight:900;cursor:pointer;font-size:13px}
+.etab.on{background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;border-color:#38bdf8}
+.efield label{display:block;font-size:11px;font-weight:900;color:#93a7c4;letter-spacing:1px;text-transform:uppercase;margin-bottom:5px}
+.efield input,.efield select,.efield textarea{width:100%;background:#0d1626;color:#eef2f7;border:1px solid #33445f;border-radius:10px;padding:10px;font-size:14px}
+.efield textarea{min-height:74px;resize:vertical}
+.egrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:11px}
+.egrid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px}
+.actionbar{display:grid;grid-template-columns:1fr 2fr;gap:9px;margin-top:14px}
+button.cancel{border:1px solid #3b4f73;background:#131e33;color:#e2eaf6;border-radius:13px;padding:14px;font-weight:950;font-size:15px;cursor:pointer}
+button.save{border:0;background:linear-gradient(135deg,#ef4444,#f43f5e);color:#fff;border-radius:13px;padding:14px;font-weight:950;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(244,63,94,.35)}
+button.save:active,button.cancel:active{transform:scale(.98)}
+@media(max-width:560px){.egrid{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){
  .hero{padding:13px}.hero-in{gap:11px}.big{min-width:76px}.big .precise{font-size:34px}
  .hero img,.noimg{width:82px;height:104px}.name{font-size:19px}.keystats{gap:11px}.ks b{font-size:17px}
@@ -99,7 +118,12 @@ th{color:#93a7c4}
 <div class="wrap" id="root"></div>
 <script>
 const send=(type,data)=>window.parent.postMessage({isStreamlitMessage:true,type,...data},"*");
-let A=null,S=null,lastKey=null;
+let A=null,S=null,lastKey=null,sendTimer=null,lastSentHash="";
+function sendState(action){const payload={edit:{...S.edit},precise:S._precise||null};
+ if(action){payload.action=action;payload.nonce=Date.now()+"-"+Math.random().toString(36).slice(2,9)}
+ const h=JSON.stringify(payload);if(!action&&h===lastSentHash)return;lastSentHash=h;
+ send("streamlit:setComponentValue",{value:payload})}
+function scheduleSend(){clearTimeout(sendTimer);sendTimer=setTimeout(()=>sendState(),350)}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const POS=["GK","CB","LB","RB","DMF","CMF","LMF","RMF","AMF","LWF","RWF","SS","CF"];
@@ -155,7 +179,7 @@ function optimize(respect,useTargets){const points=Math.max(0,(S.level-1)*2);
   if(useTargets)Object.entries(minBuildFor(fx)).forEach(([g,v])=>mb[g]=Math.max(mb[g]||0,v));
   const r=bestBuild(S.pos,points,fx,mb);
   if(!best||r.precise>best.precise)best={...r,cand:c}});
- Object.assign(S.build,best.build);if(S.autoNormal&&canCraft())S.normal=best.cand;render()}
+ Object.assign(S.build,best.build);S.ratingAuto=true;if(S.autoNormal&&canCraft())S.normal=best.cand;render()}
 function initState(){const p=A.payload,scraped=p.specials||[];
  const grp=scraped.filter(x=>["regular","total","custom","group"].includes(x.type));
  const single=scraped.find(x=>x.type==="single");
@@ -166,9 +190,57 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   single:{stat:single?single.stat:"Không có",grade:single?single.grade:2},
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
- A.stats.forEach(s=>S.targets[s]=0)}
+ A.stats.forEach(s=>S.targets[s]=0);
+ S.edit={...(A.edit||{})};S.ratingAuto=true;S.editTab=0;
+ if(S.edit.position)S.pos=S.edit.position}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
+function verdictHtml(){const v=A.verdict;if(!v)return"";
+ return`<div class="verdict ${v.good?"good":"bad"}" id="verdictBox"><div class="vt">${esc(v.title)}</div><div class="vd">${esc(v.detail)}</div></div>`}
+function updateVerdict(){const el=$("verdictBox");const html=verdictHtml();
+ if(el&&html)el.outerHTML=html;else if(!el&&html){const r=$("root");r.insertAdjacentHTML("afterbegin",html)}
+ else if(el&&!html)el.remove();resize()}
+const GRADS={EPIC:"linear-gradient(135deg,#3a2a05,#8a6d1f 55%,#d4af37)",
+ POTW:"linear-gradient(135deg,#2a0a3a,#6d28a8 55%,#a855f7)",
+ "NON-EPIC":"linear-gradient(135deg,#0a1f3a,#1d4e89 55%,#3b82f6)"};
+function editHtml(){const e=S.edit,o=A.editOptions||{};
+ const dl=(id,opts)=>`<datalist id="${id}">${(opts||[]).map(x=>`<option value="${esc(x)}">`).join("")}</datalist>`;
+ const F=(lab,inner)=>`<div class="efield"><label>${lab}</label>${inner}</div>`;
+ const T=(k,ph="")=>`<input data-edit="${k}" value="${esc(e[k]??"")}" placeholder="${ph}">`;
+ const N=(k,min,max)=>`<input type="number" data-editnum="${k}" min="${min}" max="${max}" value="${esc(e[k]??"")}">`;
+ const SEL=(k,opts)=>`<select data-editsel="${k}">${optList(opts||[],e[k])}</select>`;
+ const tabs=["👤 Thông tin","🌍 Đội bóng","📊 Thể chất","🎮 Skills & Booster"];
+ let body="";
+ if(S.editTab===0)body=`<div class="egrid">
+   ${F("👤 Player name *",T("name","Example: Lionel Messi"))}
+   ${F("⭐ Rating * (lưu)",N("rating",1,150))}
+   ${F("🏷️ Card Type *",SEL("cardType",o.cardTypes))}
+   ${F("📍 Main Position *",SEL("position",o.positions))}
+   ${F("🎮 Position Group *",SEL("positionStyle",o.styles))}
+   ${F("🔁 Secondary Positions",T("secondary","LWF, SS, AMF"))}</div>
+   <label class="toggle"><input type="checkbox" id="isBench" ${e.isBench?"checked":""}><span class="tgl"></span>🪑 Is Bench (dự bị)</label>`;
+ else if(S.editTab===1)body=`<div class="egrid">
+   ${F("🏴 Nation",`<input data-edit="nation" list="dlNation" value="${esc(e.nation??"")}">`)}
+   ${F("⚽ Club",`<input data-edit="club" list="dlClub" value="${esc(e.club??"")}">`)}
+   ${F("🏆 League",`<input data-edit="league" list="dlLeague" value="${esc(e.league??"")}">`)}
+   ${F("Region",T("region"))}</div>
+   ${dl("dlNation",o.nations)}${dl("dlClub",o.clubs)}${dl("dlLeague",o.leagues)}
+   <div class="bstats">Gõ để chọn từ danh sách có sẵn hoặc nhập mới.</div>`;
+ else if(S.editTab===2)body=`<div class="egrid">
+   ${F("Height (cm)",T("height"))}${F("Weight (kg)",T("weight"))}${F("Age",T("age"))}
+   ${F("Foot",T("foot"))}${F("Weak Foot Usage",T("wfUsage"))}${F("Weak Foot Accuracy",T("wfAcc"))}
+   ${F("Form",T("form"))}${F("Injury Resistance",T("injury"))}</div>`;
+ else body=`<div style="margin-top:11px">${F("🎮 Skill list (comma-separated)",
+   `<textarea data-edit="skills">${esc(e.skills??"")}</textarea>`)}</div>
+   <div class="egrid">${F("🚀 Booster Type",SEL("boosterType",o.boosterTypes))}
+   ${F("Boosted Rating (1–7)",N("booster17",1,150))}
+   ${F("Boosted Rating (8–10)",N("booster810",1,150))}
+   ${F("Boosted Rating (11–23)",N("booster1123",1,150))}</div>`;
+ return`<div class="panel"><div class="sec">✏️ Chỉnh thông tin cầu thủ</div>
+  <div class="etabs">${tabs.map((t,i)=>`<button class="etab ${S.editTab===i?"on":""}" data-etab="${i}">${t}</button>`).join("")}</div>
+  ${body}
+  <div class="actionbar"><button class="cancel" id="btnCancel">❌ Cancel</button>
+  <button class="save" id="btnSave">${esc(A.saveLabel||"💾 Save player")}</button></div></div>`}
 function render(){
  if(!canCraft()&&(S.autoNormal||S.normal!=="Không có")){S.autoNormal=false;S.normal="Không có"}
  const points=Math.max(0,(S.level-1)*2),groups=groupsFor(S.pos);
@@ -181,6 +253,9 @@ function render(){
  const hasTargets=Object.values(S.targets).some(v=>v>0);
  const buildCode=groups.map(g=>S.build[g]||0).join("-")+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");
  const pl=A.player;
+ S._precise=precise;
+ if(S.ratingAuto)S.edit.rating=Math.floor(precise);
+ S.edit.position=S.pos;
  const keyStats=[["Offensive Awareness","OFF"],["Ball Control","DRI"],["Finishing","FIN"],["Speed","SPD"],["Kicking Power","POW"],["Physical Contact","PHY"]];
  const typeLab={regular:"Regular",total:"Total Package",custom:"Riêng của thẻ"};
  const specCards=S.spec.map((x,i)=>{const stats=x.name!=="Không có"?(A.specialDefs[x.name]||[]):[];
@@ -194,19 +269,20 @@ function render(){
    <div class="bstats">${stats.length?esc(stats.join(" · ")):"Chưa chọn booster"}</div></div>`}).join("");
  const craft=A.payload.craft_slot;
  const relevant=A.stats.filter(st=>((st.startsWith("GK")||st==="Goalkeeping")===(S.pos==="GK"))||(S.pos==="GK"&&["Jump","Physical Contact","Speed","Acceleration"].includes(st)));
- $("root").innerHTML=`
- <div class="hero" style="background:${pl.gradient}"><div class="hero-in">
+ $("root").innerHTML=verdictHtml()+`
+ <div class="hero" style="background:${GRADS[S.edit.cardType]||pl.gradient}"><div class="hero-in">
   <div class="big"><div class="precise">${precise.toFixed(2)}</div><div class="pos">${S.pos}</div>
-   <span class="badge">${esc(pl.type)}</span></div>
+   <span class="badge">${esc(S.edit.cardType||pl.type)}</span></div>
   ${pl.img?`<img src="${esc(pl.img)}">`:`<div class="noimg">👤</div>`}
-  <div class="hero-info"><div class="name">${esc(pl.name)}</div>
-   <div class="sub">⚽ ${esc(pl.club)} · 🏴 ${esc(pl.nation)}</div>
-   <div class="sub2">🏆 ${esc(pl.league)} · ${S.height}cm · Lv.${S.level}</div>
-   <div class="sub2">Vị trí phụ: ${esc(pl.secondary||"—")}</div>
+  <div class="hero-info"><div class="name" id="heroName">${esc(S.edit.name||pl.name)}</div>
+   <div class="sub" id="heroClub">⚽ ${esc(S.edit.club||pl.club)} · 🏴 ${esc(S.edit.nation||pl.nation)}</div>
+   <div class="sub2" id="heroLeague">🏆 ${esc(S.edit.league||pl.league)} · ${S.height}cm · Lv.${S.level} · Lưu ${S.edit.rating}</div>
+   <div class="sub2" id="heroSec">Vị trí phụ: ${esc(S.edit.secondary||"—")}</div>
    <div class="keystats">${keyStats.map(([s,l])=>`<div class="ks"><span>${l}</span><b>${finals[s]}</b></div>`).join("")}</div>
   </div></div>
   <div class="chips">${pl.chips.map(c=>`<span class="chip">${esc(c)}</span>`).join("")}
    <span class="chip">Build: <b>${esc(buildCode)}</b></span></div></div>
+ ${editHtml()}
  <div class="panel">
   <div class="sec">📍 Vị trí · rating mọi vị trí</div>
   <div class="posrow">${POS.map(p=>`<button class="poschip ${p===S.pos?"on":""}" data-pos="${p}"><b>${p}</b><span>${preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`).join("")}</div>
@@ -271,20 +347,46 @@ function render(){
     <td>${spec[st]||0}</td><td><b>${finals[st]}</b></td></tr>`}).join("")}
    <tr><td>Weak Foot Accuracy</td><td>${S.wfa}</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td><b>${S.wfa}</b></td></tr>
    </table></details>
+  <div class="actionbar"><button class="cancel" id="btnCancel2">❌ Cancel</button>
+  <button class="save" id="btnSave2">${esc(A.saveLabel||"💾 Save player")}</button></div>
  </div>`;
- bind();resize();
- send("streamlit:setComponentValue",{value:{precise,build:{...S.build},normal:S.normal,pos:S.pos}});
+ bind();resize();scheduleSend();
 }
 function resize(){requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:document.body.scrollHeight+8}))}
 function bind(){
- document.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;render()});
+ document.querySelectorAll("[data-etab]").forEach(b=>b.onclick=()=>{S.editTab=+b.dataset.etab;render()});
+ document.querySelectorAll("[data-edit]").forEach(i=>i.oninput=()=>{
+   S.edit[i.dataset.edit]=i.value;
+   if(i.dataset.edit==="name"&&$("heroName"))$("heroName").textContent=i.value;
+   if(i.dataset.edit==="height"){const h=parseInt(i.value);if(h)S.height=h}
+   if(i.dataset.edit==="wfAcc"){const m={low:1,medium:2,high:3,"very high":4};
+     const v=m[String(i.value).trim().toLowerCase()];if(v)S.wfa=v}
+   scheduleSend()});
+ document.querySelectorAll("[data-editnum]").forEach(i=>i.oninput=()=>{
+   S.edit[i.dataset.editnum]=+i.value||0;
+   if(i.dataset.editnum==="rating")S.ratingAuto=false;
+   scheduleSend()});
+ document.querySelectorAll("[data-editsel]").forEach(i=>i.onchange=()=>{
+   const k=i.dataset.editsel;S.edit[k]=i.value;
+   if(k==="position"){S.pos=i.value;S.ratingAuto=true;
+     S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle}
+   render()});
+ const bench=$("isBench");if(bench)bench.onchange=()=>{S.edit.isBench=bench.checked;scheduleSend()};
+ const doSave=()=>{if(!String(S.edit.name||"").trim()){S.editTab=0;render();
+     const n=document.querySelector('[data-edit="name"]');if(n){n.focus();n.style.borderColor="#ef4444"}return}
+   sendState("save")};
+ const doCancel=()=>sendState("cancel");
+ ["btnSave","btnSave2"].forEach(id=>{const b=$(id);if(b)b.onclick=doSave});
+ ["btnCancel","btnCancel2"].forEach(id=>{const b=$(id);if(b)b.onclick=doCancel});
+ document.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;S.ratingAuto=true;
+   S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle;render()});
  document.querySelectorAll("[data-prof]").forEach(b=>b.onclick=()=>{S.prof=b.dataset.prof;render()});
  document.querySelectorAll("[data-group]").forEach(r=>r.oninput=()=>{
    const g=r.dataset.group,old=S.build[g]||0,v=+r.value;
    const points=Math.max(0,(S.level-1)*2);
    const used=groupsFor(S.pos).reduce((t,x)=>t+totalCost(x===g?v:(S.build[x]||0)),0);
    if(v>old&&used>points){r.value=old;return}
-   S.build[g]=v;render()});
+   S.build[g]=v;S.ratingAuto=true;render()});
  document.querySelectorAll("[data-spec]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.spec].name=s.value;render()});
  document.querySelectorAll("[data-specg]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.specg].grade=Math.max(1,Math.min(6,+s.value||2));render()});
  $("singleStat").onchange=e=>{S.single.stat=e.target.value;render()};
@@ -317,8 +419,9 @@ function bind(){
  $("wfa").onchange=e=>{S.wfa=Math.max(1,Math.min(4,+e.target.value||2));render()};
 }
 window.addEventListener("message",e=>{
- if(e.data.type==="streamlit:render"){A=e.data.args;
-  if(A.stateKey!==lastKey){lastKey=A.stateKey;initState()}
-  render()}});
+ if(e.data.type==="streamlit:render"){const newKey=e.data.args.stateKey;
+  A=e.data.args;
+  if(newKey!==lastKey){lastKey=newKey;initState();render()}
+  else updateVerdict()}});
 send("streamlit:componentReady",{apiVersion:1});
 </script></body></html>
