@@ -5001,18 +5001,15 @@ def main():
                 with c1:
                     st.markdown("##### 1. Mode")
                     build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
-                    lock_formation_enabled = st.checkbox("🔒 Lock formation", key="squad_lock_formation")
                     formation_names = list(FORMATIONS.keys())
-                    default_locked_formation = st.session_state.get('random_squad_formation')
-                    if default_locked_formation not in formation_names:
-                        default_locked_formation = '4-2-3-1 (Wide)'
-                    locked_formation = st.selectbox(
-                        "Locked formation:",
-                        formation_names,
-                        index=formation_names.index(default_locked_formation),
-                        disabled=not lock_formation_enabled,
-                        key="squad_locked_formation",
+                    selected_locked_formation = st.selectbox(
+                        "🔒 Lock formation:",
+                        ["(Không lock formation)"] + formation_names,
+                        index=0,
+                        key="squad_lock_formation_select",
                     )
+                    lock_formation_enabled = selected_locked_formation != "(Không lock formation)"
+                    locked_formation = selected_locked_formation if lock_formation_enabled else None
                 
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
