@@ -725,7 +725,7 @@ def get_gsheet_connection():
     client = gspread.authorize(credentials)
     return client
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=600)
 def load_data_from_gsheet():
     """Read data from Google Sheets"""
     try:
@@ -5513,30 +5513,41 @@ def main():
             # Nếu chọn toàn bộ database thì hơi nặng, nhưng vẫn cho chạy
             pass 
 
-        if should_run:
-            if lock_formation_enabled:
-                found_name = locked_formation
-                spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
-                with st.spinner(spinner_text):
-                    best_squad = auto_build_squad(
-                        df, found_name, sort_mode=sort_mode,
-                        filter_col=filter_col, filter_val=filter_val,
-                        random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
-                    )
-                    st.session_state['random_squad_second_half_swaps'] = []
-            elif build_mode == "🎲 Randomize Squad":
-                found_name = st.session_state.random_squad_formation
-                with st.spinner("🎲 Randomizing squad..."):
-                    best_squad = auto_build_squad(
-                        df, found_name, sort_mode='random',
-                        filter_col=filter_col, filter_val=filter_val,
-                        random_seed=st.session_state.random_squad_seed,
-                    )
-                    st.session_state['random_squad_second_half_swaps'] = []
-            else:
-                with st.spinner(f"🤖 Auto-generating and scanning {len(ALL_FORMATIONS)} formations..."):
-                    found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
+        _build_cache_key = (
+            build_mode, filter_col, filter_val, sort_mode,
+            locked_formation if lock_formation_enabled else st.session_state.get('random_squad_formation'),
+            st.session_state.get('random_squad_seed') if build_mode == '🎲 Randomize Squad' else None,
+            len(df),
+        )
+        _build_cache = st.session_state.get('squad_build_cache')
+        if _build_cache and _build_cache[0] == _build_cache_key:
+            found_name, best_squad = _build_cache[1], _build_cache[2]
+        else:
+            if should_run:
+                if lock_formation_enabled:
+                    found_name = locked_formation
+                    spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
+                    with st.spinner(spinner_text):
+                        best_squad = auto_build_squad(
+                            df, found_name, sort_mode=sort_mode,
+                            filter_col=filter_col, filter_val=filter_val,
+                            random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
+                        )
+                        st.session_state['random_squad_second_half_swaps'] = []
+                elif build_mode == "🎲 Randomize Squad":
+                    found_name = st.session_state.random_squad_formation
+                    with st.spinner("🎲 Randomizing squad..."):
+                        best_squad = auto_build_squad(
+                            df, found_name, sort_mode='random',
+                            filter_col=filter_col, filter_val=filter_val,
+                            random_seed=st.session_state.random_squad_seed,
+                        )
+                        st.session_state['random_squad_second_half_swaps'] = []
+                else:
+                    with st.spinner(f"🤖 Auto-generating and scanning {len(ALL_FORMATIONS)} formations..."):
+                        found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
             
+            st.session_state['squad_build_cache'] = (_build_cache_key, found_name, best_squad)
         if not best_squad:
             st.warning("⚠️ No suitable players found for squad formation!")
         else:
@@ -5546,7 +5557,7 @@ def main():
 
             if found_name:
                 formation_label = '🔒 Locked formation' if lock_formation_enabled else ('Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)')
-                st.success(f"✅ {formation_label}: **{found_name}**")
+                st.caption(f"✅ {formation_label}: **{found_name}**")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
                 missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
