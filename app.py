@@ -5345,18 +5345,35 @@ def main():
                 if is_bench_player(row.get('Is Bench', False)):
                     st.caption("🪑 Bench")
 
+            # Cho phép đổi vị trí gốc ngay trong popup: vị trí được chọn
+            # nhân đôi điểm, các vị trí còn lại thành vị trí phụ (x1).
+            # Chỉ đổi cách tính điểm ở đây, không sửa dữ liệu cầu thủ.
+            selected_primary = primary_position
+            if len(positions) > 1:
+                primary_nonce = st.session_state.get(f"skill_primary_nonce_{idx}", 0)
+                selected_primary = st.radio(
+                    "Vị trí gốc (×2 điểm)",
+                    positions,
+                    index=0,
+                    horizontal=True,
+                    key=f"skill_primary_position_{idx}_{primary_nonce}",
+                )
+            ordered_positions = [selected_primary] + [
+                position for position in positions if position != selected_primary
+            ]
+
             st.markdown("**Skill gốc:**")
             st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
             st.divider()
             combined = get_combined_recommended_skills(
-                positions,
+                ordered_positions,
                 str(row.get('Skills', '')),
                 count=5,
                 is_bench=is_bench_player(row.get('Is Bench', False)),
             )
             positions_label = " + ".join(
-                f"{position} (gốc)" if position == primary_position else f"{position} (phụ)"
-                for position in positions
+                f"{position} (gốc)" if position == selected_primary else f"{position} (phụ)"
+                for position in ordered_positions
             )
             st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
             st.caption("Vị trí gốc nhân đôi điểm, vị trí phụ tính một lần; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
@@ -5501,6 +5518,8 @@ def main():
                                     st.rerun()
 
                             if st.button(btn_label, key=f"tr_{idx}", type="primary", use_container_width=True):
+                                nonce_key = f"skill_primary_nonce_{idx}"
+                                st.session_state[nonce_key] = st.session_state.get(nonce_key, 0) + 1
                                 show_skill_targets_modal(idx, row)
 
     elif current_tab == 'squad':
