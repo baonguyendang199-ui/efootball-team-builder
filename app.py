@@ -1080,6 +1080,18 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
     Bench vẫn luôn có Super Sub ở cuối.
     """
     positions = [p for p in positions if p in POSITION_SKILLS_PRIORITY]
+    # Mirrored positions share one identical priority list (LMF/RMF,
+    # LWF/RWF, LB/RB): count that list only once, keeping the first
+    # occurrence (the primary position when it is one of the pair).
+    deduped_positions = []
+    seen_priority_lists = set()
+    for position in positions:
+        priority_key = tuple(POSITION_SKILLS_PRIORITY[position])
+        if priority_key in seen_priority_lists:
+            continue
+        seen_priority_lists.add(priority_key)
+        deduped_positions.append(position)
+    positions = deduped_positions
     if not positions or count <= 0:
         return []
     base_normalized = {
@@ -5381,7 +5393,7 @@ def main():
                     for position in preview_positions
                 )
                 st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
-                st.caption("Điểm cộng sòng phẳng từ mọi vị trí, gốc và phụ như nhau; hạng càng cao trong bảng ưu tiên của vị trí đó điểm càng lớn.")
+                st.caption("Điểm cộng sòng phẳng từ mọi vị trí, gốc và phụ như nhau; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
                 for number, entry in enumerate(combined, start=1):
                     if entry['score'] is None:
                         st.markdown(f"**{number}. {entry['skill']}** — bắt buộc cho Bench")
