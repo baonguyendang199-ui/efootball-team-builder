@@ -5271,13 +5271,13 @@ def main():
                         # Small starting presets only: they place the tokens,
                         # then the user drags them around like Edit Position.
                         custom_presets = {
+                            '4-3-1-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 2},
                             '4-3-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
                             '4-2-3-1': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 2, 'CMF': 0, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 1},
                             '4-4-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 0, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
                             '3-5-2': {'LB': 0, 'CB': 3, 'RB': 0, 'DMF': 1, 'CMF': 1, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
                             '5-3-2': {'LB': 1, 'CB': 3, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 1, 'CF': 1},
                             '4-1-2-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 0, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
-                            '4-3-1-2': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 2},
                         }
 
                         def reset_drag_editor():
@@ -5290,7 +5290,7 @@ def main():
                             "Preset bắt đầu:",
                             list(custom_presets.keys()),
                             index=0,
-                            key="custom_formation_preset",
+                            key="custom_formation_preset_v2",
                             on_change=reset_drag_editor,
                             help="Chọn preset để đặt sẵn các token, sau đó kéo thả trực tiếp trên sân.",
                         )
