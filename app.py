@@ -4371,6 +4371,16 @@ def main():
             .grad-purple { background: linear-gradient(135deg, #e879f9, #9333ea); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
             .grad-green { background: linear-gradient(135deg, #4ade80, #16a34a); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
             .grad-red { background: linear-gradient(135deg, #f87171, #dc2626); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+            .depth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+            .depth-chip { border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,0.03); }
+            .depth-chip .pos { font-weight: 800; font-size: 0.85rem; }
+            .depth-chip .meta { color: #94a3b8; font-size: 0.72rem; }
+            @media only screen and (max-width: 640px) {
+                [data-testid="stHorizontalBlock"]:has(.glass-card) { flex-direction: row !important; flex-wrap: wrap !important; }
+                [data-testid="stHorizontalBlock"]:has(.glass-card) > div { flex: 1 1 44% !important; min-width: 44% !important; }
+                .glass-card { height: 92px; padding: 12px 14px; }
+                .stat-value { font-size: 1.7rem; }
+            }
         </style>
         """, unsafe_allow_html=True)
 
@@ -4433,6 +4443,67 @@ def main():
                 <div class="stat-sub">{sub_text}</div>
             </div>
             """, unsafe_allow_html=True)
+
+        # --- NEW: COLLECTION HEALTH (phần cũ giữ nguyên bên dưới) ---
+        st.markdown("""
+        <div class="section-header">
+            <span>🩺 SỨC KHỎE BỘ SƯU TẬP</span>
+            <span class="header-pill">NEW</span>
+        </div>
+        """, unsafe_allow_html=True)
+
+        _positions = ['GK', 'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']
+        _depth_chips = []
+        _thin_positions = []
+        for _pos in _positions:
+            _pos_df = df[df['Position'].astype(str).str.upper() == _pos]
+            _count = len(_pos_df)
+            _best = int(_pos_df['Rating_num'].max()) if _count and _pos_df['Rating_num'].notna().any() else 0
+            if _count == 0:
+                _color, _label = '#f87171', 'thiếu hẳn'
+                _thin_positions.append(_pos)
+            elif _count <= 2:
+                _color, _label = '#fbbf24', 'mỏng'
+                _thin_positions.append(_pos)
+            else:
+                _color, _label = '#4ade80', 'đủ sâu'
+            _depth_chips.append(
+                f'<div class="depth-chip"><span class="pos" style="color:{_color}">{_pos}</span> '
+                f'<span class="meta">{_count} thẻ · best {_best or "-"} · {_label}</span></div>'
+            )
+        st.markdown('<div class="depth-grid">' + ''.join(_depth_chips) + '</div>', unsafe_allow_html=True)
+        if _thin_positions:
+            st.caption(f"⚠️ Vị trí cần bổ sung: **{', '.join(_thin_positions)}** (0–2 thẻ ở vị trí chính).")
+        else:
+            st.caption("✅ Mọi vị trí đều có ít nhất 3 thẻ ở vị trí chính.")
+
+        # Mục tiêu sưu tập Barcelona: đủ mọi vị trí
+        _barca_df = df[df['Club'].astype(str).str.contains('Barcelona', case=False, na=False)]
+        _barca_positions = sorted(set(_barca_df['Position'].astype(str).str.upper()) & set(_positions),
+                                  key=_positions.index)
+        _barca_missing = [pos for pos in _positions if pos not in _barca_positions]
+        _barca_avg = _barca_df['Rating_num'].mean() if len(_barca_df) else 0
+        st.markdown(f"**🔵🔴 Mục tiêu Barcelona: {len(_barca_positions)}/13 vị trí** · {len(_barca_df)} thẻ · Avg {_barca_avg:.1f}")
+        st.progress(len(_barca_positions) / 13)
+        if _barca_missing:
+            st.caption(f"Còn thiếu vị trí Barcelona: **{', '.join(_barca_missing)}**")
+        else:
+            st.caption("🏆 Đã đủ cầu thủ Barcelona cho mọi vị trí!")
+
+        # Trùng lặp + thẻ mới nhất + thẻ mạnh nhất
+        _dup_groups = df.groupby(['Player', 'Club', 'Nation', 'League']).size()
+        _dup_extra = int((_dup_groups[_dup_groups > 1] - 1).sum()) if len(_dup_groups) else 0
+        _strongest = df.loc[df['Rating_num'].idxmax()] if df['Rating_num'].notna().any() else None
+        _newest = df.tail(5).iloc[::-1]
+        _newest_text = " · ".join(
+            f"{row['Player']} ({row['Position']} {int(row['Rating_num']) if pd.notna(row['Rating_num']) else '-'})"
+            for _, row in _newest.iterrows()
+        )
+        st.markdown(
+            f"**♻️ Thẻ trùng thừa:** {_dup_extra} thẻ"
+            + (f" · **⭐ Mạnh nhất:** {_strongest['Player']} ({int(_strongest['Rating_num'])})" if _strongest is not None else "")
+        )
+        st.caption(f"🆕 Mới thêm gần nhất: {_newest_text}")
 
         # --- ROW 1: DATA OVERVIEW ---
         st.markdown("""
