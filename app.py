@@ -3098,10 +3098,15 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     for _p in starters[:11]:
         _pos_counts[str(_p.get('Position', '')).strip().upper()] = _pos_counts.get(str(_p.get('Position', '')).strip().upper(), 0) + 1
     _paired_positions = set()
-    if _pos_counts.get('CF', 0) == 2:
+    def _same_foot_pair(_players):
+        _feet = [str((_pl.get('Data', {}) or {}).get('Foot', '')).strip().lower() for _pl in _players]
+        return len(_feet) == 2 and _feet[0] and _feet[0] == _feet[1] and ('left' in _feet[0] or 'right' in _feet[0])
+    _cf_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == 'CF']
+    if len(_cf_players) == 2 and _same_foot_pair(_cf_players):
         _paired_positions.add('CF')
     for _lp, _rp in (('LWF', 'RWF'), ('LMF', 'RMF'), ('LB', 'RB')):
-        if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1:
+        _pair_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() in (_lp, _rp)]
+        if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1 and _same_foot_pair(_pair_players):
             _paired_positions.update((_lp, _rp))
     # --- 4. HTML GENERATOR ---
     def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False):
