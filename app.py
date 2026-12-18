@@ -5931,7 +5931,15 @@ def main():
                     placeholder="Link cầu thủ hoặc link pack, ví dụ:\nhttps://pesdb.net/efootball/packs/european-club-championship-2026-12-17",
                     key="compare_links",
                 )
-                if st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True):
+                _cmp_col1, _cmp_col2 = st.columns([3, 1])
+                with _cmp_col2:
+                    if st.button("🔄 Reset", use_container_width=True, key="compare_reset"):
+                        st.session_state.compare_results = None
+                        st.session_state.compare_links = ""
+                        st.rerun()
+                with _cmp_col1:
+                    _compare_clicked = st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True)
+                if _compare_clicked:
                     _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
                     # Link pack -> tự tách link mọi cầu thủ trong pack
                     _expanded = []
