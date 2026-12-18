@@ -3700,13 +3700,17 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 return _dominant_is_a != _wants_left(_fa)
             # Dead tie on both weak-foot numbers: whoever has more PASSING
             # skills takes the pair-rule side.
-            _passing_skills = {'through passing', 'one touch pass',
-                               'weighted pass', 'low lofted pass',
-                               'pinpoint crossing'}
+            # Any skill with "pass" in its name (including Show Time
+            # specials like Visionary Pass / Phenomenal Pass), plus
+            # Pinpoint Crossing and Outside Curler.
             def _skill_count(_pl):
                 _skills = str((_pl.get('Data', {}) or {}).get('Skills', ''))
-                return len([_s for _s in _skills.split(',')
-                            if _s.strip().lower().replace('-', ' ') in _passing_skills])
+                _count = 0
+                for _s in _skills.split(','):
+                    _name = _s.strip().lower().replace('-', ' ')
+                    if 'pass' in _name or _name in ('pinpoint crossing', 'outside curler'):
+                        _count += 1
+                return _count
             if _skill_count(_a) != _skill_count(_b):
                 _more_skills_is_a = _skill_count(_a) > _skill_count(_b)
                 return _more_skills_is_a != _wants_left(_fa)
