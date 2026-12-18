@@ -5932,7 +5932,7 @@ def main():
                     key="compare_links",
                 )
                 if st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True):
-                        _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
+                    _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
                     # Link pack -> tự tách link mọi cầu thủ trong pack
                     _expanded = []
                     for _ln in _links:
