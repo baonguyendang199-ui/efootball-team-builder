@@ -5769,7 +5769,10 @@ def main():
                 frozenset(entry['skill'] for entry in _variant)
                 for _variant in _variants
             ]
-            _core_skills = set.intersection(*_variant_sets) if _variant_sets else set()
+            _core_skills = (
+                set(_variant_sets[0]).intersection(*_variant_sets[1:])
+                if _variant_sets else set()
+            )
             _entry_by_skill = {}
             for _variant in _variants:
                 for _entry in _variant:
