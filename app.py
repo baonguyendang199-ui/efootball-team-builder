@@ -1408,8 +1408,7 @@ POSITION_STYLE_ORDER = {
 # position zones, so the slot counts are what matter. Current mobile limits
 # observed in-game/community evidence include at most 3 CB and 2 CF; wide
 # roles are one per side. The user's extra rule is at least 1 DMF.
-# Fluid Formation (v6.0.0) is handled in the Squad UI as an attacking shape
-# plus an auto-derived defensive shape for the same XI.
+
 
 POSITION_ORDER = [
     'GK', 'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF',
@@ -2202,79 +2201,6 @@ def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=
         if _formation_is_feasible(ALL_FORMATIONS[name], eligible_positions):
             return name
     return None
-
-
-def build_fluid_defensive_view(squad, attacking_positions):
-    """Derive a defensive Fluid Formation shape for the same starting XI.
-
-    The defensive shape must be a valid Edit Position formation, contain at
-    least one DMF, and be no more attacking than the attacking shape. The same
-    11 starters are reassigned to its slots, preferring eligible positions.
-    Returns ``(defensive_formation_name, display_squad)``.
-    """
-    starters = [player for player in squad if player.get('Is_Starter') and player.get('Player') != '---']
-    bench = [player for player in squad if not player.get('Is_Starter')]
-    if len(starters) != 11 or len(attacking_positions) != 11:
-        return None, squad
-
-    def eligible_positions(player):
-        data = player.get('Data', {}) or {}
-        primary = str(data.get('Position') or player.get('Real_Position') or player.get('Position', '')).strip().upper()
-        positions = {primary}
-        positions.update(
-            pos.strip().upper()
-            for pos in str(data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
-            if pos.strip()
-        )
-        return primary, positions
-
-    starter_info = [eligible_positions(player) for player in starters]
-    eligible_counts = {
-        position: sum(position in positions for _, positions in starter_info)
-        for position in POSITION_ORDER
-    }
-    attack_defenders, attack_midfielders, attack_attackers = _formation_line_counts(attacking_positions)
-
-    candidates = []
-    for name, positions in ALL_FORMATIONS.items():
-        defenders, midfielders, attackers = _formation_line_counts(positions)
-        if defenders < attack_defenders or attackers > attack_attackers:
-            continue
-        if defenders == attack_defenders and midfielders <= attack_midfielders and attackers >= attack_attackers:
-            continue
-        counts = _formation_counts(positions)
-        eligibility_upper_bound = sum(
-            min(count, eligible_counts[position]) for position, count in counts.items()
-        )
-        defensive_bias = defenders * 3 + midfielders * 2 - attackers * 2 + counts['DMF']
-        candidates.append((eligibility_upper_bound, defensive_bias, name, positions))
-    if not candidates:
-        return None, squad
-    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-
-    best = None
-    for _, defensive_bias, name, positions in candidates[:60]:
-        cost_matrix = np.full((11, 11), 1000.0)
-        for player_idx, (primary, eligible) in enumerate(starter_info):
-            for slot_idx, required in enumerate(positions):
-                if required in eligible:
-                    cost_matrix[player_idx, slot_idx] = 0 if required == primary else 1
-        player_indices, slot_indices = linear_sum_assignment(cost_matrix)
-        eligible_assigned = sum(cost_matrix[player_idx, slot_idx] < 100 for player_idx, slot_idx in zip(player_indices, slot_indices))
-        primary_assigned = sum(cost_matrix[player_idx, slot_idx] == 0 for player_idx, slot_idx in zip(player_indices, slot_indices))
-        score = (eligible_assigned, primary_assigned, defensive_bias)
-        if best is None or score > best[0]:
-            assignment = {slot_idx: player_idx for player_idx, slot_idx in zip(player_indices, slot_indices)}
-            best = (score, name, positions, assignment)
-
-    _, defensive_name, defensive_positions, assignment = best
-    defensive_starters = []
-    for slot_idx, required in enumerate(defensive_positions):
-        player = dict(starters[assignment[slot_idx]])
-        player['Position'] = required
-        player['Is_Starter'] = True
-        defensive_starters.append(player)
-    return defensive_name, defensive_starters + [dict(player) for player in bench]
 
 
 def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
@@ -5208,7 +5134,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, 2 CF, tối thiểu 1 DMF); Lock để tự đặt số lượng từng vị trí, hoặc bật Fluid Formation để có thêm hình dạng phòng ngự.")
+            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, 2 CF, tối thiểu 1 DMF); Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5238,12 +5164,6 @@ def main():
                     custom_formation_selected = selected_locked_formation == "(Tùy biến formation...)"
                     lock_formation_enabled = False
                     locked_formation = None
-                    fluid_formation_enabled = st.checkbox(
-                        "Fluid Formation (ATK/DEF)",
-                        value=False,
-                        key="squad_fluid_formation",
-                        help="Như eFootball Mobile v6: một hình dạng khi tấn công và một hình dạng phòng ngự cho cùng đội hình chính.",
-                    )
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
                     if custom_formation_selected:
@@ -5647,31 +5567,7 @@ def main():
                             st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
                     st.session_state['last_built_squad'] = display_squad
 
-                display_formation_name = found_name
-                if fluid_formation_enabled:
-                    _, fluid_toggle_col, _ = st.columns([1, 2, 1])
-                    with fluid_toggle_col:
-                        fluid_view = st.radio(
-                            "Fluid Formation:",
-                            ["Tấn công", "Phòng ngự"],
-                            horizontal=True,
-                            label_visibility="collapsed",
-                            key="squad_fluid_view",
-                        )
-                    if fluid_view == "Phòng ngự":
-                        defensive_name, defensive_squad = build_fluid_defensive_view(
-                            display_squad,
-                            ALL_FORMATIONS.get(found_name, []),
-                        )
-                        if defensive_name:
-                            display_squad = defensive_squad
-                            display_formation_name = defensive_name
-                            st.caption(f"🛡️ Fluid Formation — Phòng ngự: **{defensive_name}**")
-                        else:
-                            st.warning("Không tạo được hình dạng phòng ngự hợp lệ cho đội hình chính này.")
-                    else:
-                        st.caption(f"⚔️ Fluid Formation — Tấn công: **{found_name}**")
-                render_pitch_view(display_squad, formation_name=display_formation_name, sort_mode=sort_mode)
+                render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode)
                
 
         # Manual squad tab removed.
