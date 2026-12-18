@@ -7387,7 +7387,7 @@ def main():
                         groups=_CALC_GROUPS, stats=_CALC_ALL_STATS, defaults=_CALC_DEFAULT_STATS,
                         boosters=dict(_CALC_NORMAL_BOOSTERS), specialDefs=_special_defs,
                         craftOptions=_payload.get('craft_options') or [n for n, _ in _CALC_NORMAL_BOOSTERS],
-                        edit=_edit_defaults, verdict=_comp_verdict,
+                        edit=_cur_edit, verdict=_comp_verdict,
                         editOptions={
                             'positions': _existing_positions, 'styles': POSITION_STYLES,
                             'posStyleMap': POSITIONS,

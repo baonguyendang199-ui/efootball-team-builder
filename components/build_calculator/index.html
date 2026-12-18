@@ -238,7 +238,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
- S.edit={...(A.edit||{})};S.ratingAuto=true;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;
+ S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;
  if(S.edit.position)S.pos=S.edit.position}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
@@ -302,6 +302,7 @@ function renderInner(){
  const pl=A.player;
  S._precise=precise;
  if(S.ratingAuto)S.edit.rating=Math.floor(precise);
+ S.edit.ratingManual=!S.ratingAuto;
  S.edit.position=S.pos;
  const keyStats=[["Offensive Awareness","OFF"],["Ball Control","DRI"],["Finishing","FIN"],["Speed","SPD"],["Kicking Power","POW"],["Physical Contact","PHY"]];
  const typeLab={regular:"Regular",total:"Total Package",custom:"Riêng của thẻ"};
@@ -323,7 +324,7 @@ function renderInner(){
   ${pl.img?`<img src="${esc(pl.img)}">`:`<div class="noimg">👤</div>`}
   <div class="hero-info"><div class="name" id="heroName">${esc(S.edit.name||pl.name)}</div>
    <div class="sub" id="heroClub">⚽ ${esc(S.edit.club||pl.club)} · 🏴 ${esc(S.edit.nation||pl.nation)}</div>
-   <div class="sub2" id="heroLeague">🏆 ${esc(S.edit.league||pl.league)} · ${S.height}cm · Lv.${S.level} · Lưu ${S.edit.rating}</div>
+   <div class="sub2" id="heroLeague">🏆 ${esc(S.edit.league||pl.league)} · <span id="heroHeight">${S.height}cm</span> · Lv.<span id="heroLevel">${S.level}</span> · Lưu <span id="heroRating">${S.edit.rating}</span></div>
    <div class="sub2" id="heroSec">Vị trí phụ: ${esc(S.edit.secondary||"—")}</div>
    <div class="keystats">${keyStats.map(([s,l])=>`<div class="ks"><span>${l}</span><b>${finals[s]}</b></div>`).join("")}</div>
   </div></div>
@@ -367,7 +368,7 @@ function renderInner(){
   <div class="posrow">${POS.map(p=>`<button class="poschip ${p===S.pos?"on":""}" data-pos="${p}"><b>${p}</b><span>${preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`).join("")}</div>
   <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
   <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
-  <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b>${Math.floor(precise)}</b></span></div>
+  <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b id="pointsRating">${S.edit.rating}</b></span></div>
   <div class="grid2" id="progressionSliders" style="margin-top:11px">${groups.map(g=>{const v=S.build[g]||0;return`
    <div class="slider-row"><div class="slider-head"><span>${g}</span><span class="cost">${totalCost(v)} điểm</span><span class="val">${v}</span></div>
    <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%">
@@ -457,18 +458,27 @@ function render(){try{renderInner()}catch(err){
   try{$("root").innerHTML='<div style="background:rgba(231,76,60,.15);border:1px solid #e74c3c;border-radius:14px;padding:16px;color:#ffb3ab;font-size:14px;line-height:1.6"><b>⚠️ Panel calculator gặp lỗi hiển thị</b><br>'+esc(err&&err.message||err)+'<br><span style="opacity:.8">Hãy chụp màn hình này gửi lại để sửa. Dữ liệu cầu thủ không bị mất.</span></div>'}catch(_){}
   resize()}}
 function resize(){requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:document.body.scrollHeight+8}))}
+function renderKeepFocus(el){const sel=el.id?"#"+el.id:
+   el.dataset.specg!==undefined?`[data-specg="${el.dataset.specg}"]`:
+   el.dataset.target!==undefined?`[data-target="${el.dataset.target}"]`:
+   el.dataset.base!==undefined?`[data-base="${el.dataset.base}"]`:null;
+ render();if(sel){const n=document.querySelector(sel);
+   if(n){n.focus();try{n.setSelectionRange(n.value.length,n.value.length)}catch(_){}}}}
 function bind(){
  document.querySelectorAll("[data-etab]").forEach(b=>b.onclick=()=>{S.editTab=+b.dataset.etab;render()});
  document.querySelectorAll("[data-edit]").forEach(i=>i.oninput=()=>{
    S.edit[i.dataset.edit]=i.value;
    if(i.dataset.edit==="name"&&$("heroName"))$("heroName").textContent=i.value;
-   if(i.dataset.edit==="height"){const h=parseInt(i.value);if(h)S.height=h}
+   if(i.dataset.edit==="height"){const h=parseInt(i.value);if(h){S.height=h;
+     const hh=document.getElementById("heroHeight");if(hh)hh.textContent=h+"cm"}}
    if(i.dataset.edit==="wfAcc"){const m={low:0,medium:1,high:2,"very high":3};
      const v=m[String(i.value).trim().toLowerCase()];if(v!==undefined)S.wfa=v}
    scheduleSend()});
  document.querySelectorAll("[data-editnum]").forEach(i=>i.oninput=()=>{
    S.edit[i.dataset.editnum]=+i.value||0;
-   if(i.dataset.editnum==="rating")S.ratingAuto=false;
+   if(i.dataset.editnum==="rating"){S.ratingAuto=false;S.edit.ratingManual=true;
+     const hr=document.getElementById("heroRating");if(hr)hr.textContent=i.value;
+     const pr=document.getElementById("pointsRating");if(pr)pr.textContent=i.value}
    scheduleSend()});
  document.querySelectorAll("[data-editsel]").forEach(i=>i.onchange=()=>{
    const k=i.dataset.editsel;S.edit[k]=i.value;
@@ -496,15 +506,19 @@ function bind(){
    if(v>old&&used>points){r.value=old;return}
    S.build[g]=v;S.manually=true;S.ratingAuto=true;render()});
  document.querySelectorAll("[data-spec]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.spec].name=s.value;render()});
- document.querySelectorAll("[data-specg]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.specg].grade=Math.max(1,Math.min(6,+s.value||2));render()});
+ document.querySelectorAll("[data-specg]").forEach(s=>s.oninput=()=>{const v=+s.value;
+   if(!v||v<1||v>6)return;S.spec[+s.dataset.specg].grade=v;renderKeepFocus(s)});
  $("singleStat").onchange=e=>{S.single.stat=e.target.value;render()};
- $("singleGrade").onchange=e=>{S.single.grade=Math.max(1,Math.min(8,+e.target.value||2));render()};
+ $("singleGrade").oninput=e=>{const v=+e.target.value;
+   if(!v||v<1||v>8)return;S.single.grade=v;renderKeepFocus(e.target)};
  $("normalSel").onchange=e=>{S.normal=e.target.value;render()};
  $("autoNormal").onchange=e=>{S.autoNormal=e.target.checked;render()};
  $("mgr1").onchange=e=>{S.mgr1=e.target.value;render()};
  $("mgr2").onchange=e=>{S.mgr2=e.target.value;render()};
- $("level").onchange=e=>{S.level=Math.max(1,Math.min(200,+e.target.value||1));render()};
- $("height").onchange=e=>{S.height=Math.max(100,Math.min(250,+e.target.value||180));render()};
+ $("level").oninput=e=>{const v=+e.target.value;
+   if(!v||v<1||v>200)return;S.level=v;renderKeepFocus(e.target)};
+ $("height").oninput=e=>{const v=+e.target.value;
+   if(!v||v<100||v>250)return;S.height=v;S.edit.height=String(v);renderKeepFocus(e.target)};
  $("bAuto").onclick=()=>optimize(false,false);
  $("bFill").onclick=()=>optimize(true,false);
  $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){S.showTargets=true;render();
@@ -538,11 +552,14 @@ function bind(){
    A.stats.forEach(st=>{const gk=st.startsWith("GK")||st==="Goalkeeping";
      if((gk&&S.pos==="GK")||(!gk&&S.pos!=="GK"))S.targets[st]=v});render()});
  $("tClear").onclick=()=>{A.stats.forEach(st=>S.targets[st]=0);render()};
- document.querySelectorAll("[data-target]").forEach(i=>i.onchange=()=>{
-   S.targets[i.dataset.target]=Math.max(0,Math.min(105,+i.value||0));render()});
- document.querySelectorAll("[data-base]").forEach(i=>i.onchange=()=>{
-   S.base[i.dataset.base]=Math.max(1,Math.min(99,+i.value||40));render()});
- $("wfa").onchange=e=>{const v=parseInt(e.target.value);S.wfa=isNaN(v)?1:Math.max(0,Math.min(3,v));render()};
+ document.querySelectorAll("[data-target]").forEach(i=>i.oninput=()=>{
+   if(i.value===""||+i.value<0||+i.value>105)return;
+   S.targets[i.dataset.target]=+i.value;renderKeepFocus(i)});
+ document.querySelectorAll("[data-base]").forEach(i=>i.oninput=()=>{
+   const v=+i.value;if(!v||v<1||v>99)return;
+   S.base[i.dataset.base]=v;renderKeepFocus(i)});
+ $("wfa").oninput=e=>{const v=parseInt(e.target.value);
+   if(isNaN(v)||v<0||v>3)return;S.wfa=v;renderKeepFocus(e.target)};
 }
 window.addEventListener("message",e=>{
  if(e.data.type==="streamlit:render"){const newKey=e.data.args.stateKey;
