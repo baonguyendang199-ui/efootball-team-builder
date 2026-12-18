@@ -5740,14 +5740,33 @@ def main():
             # Chỉ đổi cách tính điểm ở đây, không sửa dữ liệu cầu thủ.
             selected_primary = primary_position
             if len(positions) > 1:
-                primary_nonce = st.session_state.get(f"skill_primary_nonce_{idx}", 0)
-                selected_primary = st.radio(
-                    "Vị trí gốc (×2 điểm)",
-                    positions,
-                    index=0,
-                    horizontal=True,
-                    key=f"skill_primary_position_{idx}_{primary_nonce}",
-                )
+                # Only offer primary choices that change the recommended
+                # skill SET: if two choices give the same 5 skills (order
+                # may differ), keep the first and hide the duplicate.
+                _seen_skill_sets = set()
+                _primary_options = []
+                for _candidate in positions:
+                    _ordered = [_candidate] + [p for p in positions if p != _candidate]
+                    _skills = frozenset(
+                        entry['skill'] for entry in get_combined_recommended_skills(
+                            _ordered,
+                            str(row.get('Skills', '')),
+                            count=5,
+                            is_bench=is_bench_player(row.get('Is Bench', False)),
+                        )
+                    )
+                    if _skills not in _seen_skill_sets:
+                        _seen_skill_sets.add(_skills)
+                        _primary_options.append(_candidate)
+                if len(_primary_options) > 1:
+                    primary_nonce = st.session_state.get(f"skill_primary_nonce_{idx}", 0)
+                    selected_primary = st.radio(
+                        "Vị trí gốc (×2 điểm)",
+                        _primary_options,
+                        index=0,
+                        horizontal=True,
+                        key=f"skill_primary_position_{idx}_{primary_nonce}",
+                    )
             ordered_positions = [selected_primary] + [
                 position for position in positions if position != selected_primary
             ]
