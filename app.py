@@ -4980,7 +4980,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption("🤖 Choose a build mode. Randomize Squad picks a random formation and 23 random players.")
+            st.caption("🤖 Choose a build mode. Lock a formation to use it in every Squad mode; otherwise Smart scans all formations and Randomize picks one at random.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -4995,10 +4995,24 @@ def main():
                 stat_category = None
                 stat_type = None
                 second_half_enabled = False
+                lock_formation_enabled = False
+                locked_formation = None
                 
                 with c1:
                     st.markdown("##### 1. Mode")
                     build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
+                    lock_formation_enabled = st.checkbox("🔒 Lock formation", key="squad_lock_formation")
+                    formation_names = list(FORMATIONS.keys())
+                    default_locked_formation = st.session_state.get('random_squad_formation')
+                    if default_locked_formation not in formation_names:
+                        default_locked_formation = '4-2-3-1 (Wide)'
+                    locked_formation = st.selectbox(
+                        "Locked formation:",
+                        formation_names,
+                        index=formation_names.index(default_locked_formation),
+                        disabled=not lock_formation_enabled,
+                        key="squad_locked_formation",
+                    )
                 
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
@@ -5041,15 +5055,20 @@ def main():
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
                         feasible_formations = get_feasible_formations(df, filter_col, filter_val)
                         formation_choices = feasible_formations or list(FORMATIONS.keys())
-                        if st.session_state.get('random_squad_formation') not in formation_choices:
+                        if lock_formation_enabled:
+                            st.session_state.random_squad_formation = locked_formation
+                        elif st.session_state.get('random_squad_formation') not in formation_choices:
                             st.session_state.random_squad_formation = random.choice(formation_choices)
-                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**")
-                        if not feasible_formations:
+                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
+                        if lock_formation_enabled and locked_formation not in feasible_formations:
+                            st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
+                        elif not feasible_formations:
                             st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để tạo đủ 23 người cho bất kỳ sơ đồ nào.")
                         if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
-                            current_formation = st.session_state.random_squad_formation
-                            other_formations = [name for name in formation_choices if name != current_formation]
-                            st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
+                            if not lock_formation_enabled:
+                                current_formation = st.session_state.random_squad_formation
+                                other_formations = [name for name in formation_choices if name != current_formation]
+                                st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
                     elif build_mode == "By Stats":
                         # Giao diện chọn loại Squad
@@ -5110,7 +5129,17 @@ def main():
                 pass 
 
             if should_run:
-                if build_mode == "🎲 Randomize Squad":
+                if lock_formation_enabled:
+                    found_name = locked_formation
+                    spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
+                    with st.spinner(spinner_text):
+                        best_squad = auto_build_squad(
+                            df, found_name, sort_mode=sort_mode,
+                            filter_col=filter_col, filter_val=filter_val,
+                            random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
+                        )
+                        st.session_state['random_squad_second_half_swaps'] = []
+                elif build_mode == "🎲 Randomize Squad":
                     found_name = st.session_state.random_squad_formation
                     with st.spinner("🎲 Randomizing squad..."):
                         best_squad = auto_build_squad(
@@ -5131,7 +5160,8 @@ def main():
                 st.session_state['last_built_formation'] = found_name
 
                 if found_name:
-                    st.success(f"✅ {'Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)'}: **{found_name}**")
+                    formation_label = '🔒 Locked formation' if lock_formation_enabled else ('Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)')
+                    st.success(f"✅ {formation_label}: **{found_name}**")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
                     missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
@@ -5140,7 +5170,7 @@ def main():
                         missing_counts = Counter(missing_slots)
                         missing_text = ", ".join([f"{k} ({v})" for k, v in missing_counts.items()])
                         st.error(f"⚠️ Lineup incomplete! Missing {len(missing_slots)} positions: **{missing_text}**")
-                        st.info("💡 The system chose this formation because it requires the fewest additional players.")
+                        st.info("💡 Formation đã lock nên hệ thống không tự đổi sang sơ đồ khác." if lock_formation_enabled else "💡 The system chose this formation because it requires the fewest additional players.")
                     # ---------------------------------------------
 
                 # --- TÍNH TOÁN CHỈ SỐ (CHO TOÀN BỘ 23 NGƯỜI) ---
