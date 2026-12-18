@@ -5761,35 +5761,45 @@ def main():
             st.divider()
             st.markdown(f"#### 🎯 5 skill cần thêm — xét {' + '.join(positions)}")
             st.caption("Mỗi vị trí lần lượt làm gốc nhân đôi điểm, các vị trí còn lại tính một lần, rồi gộp các bộ skill khác nhau thành một danh sách; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
-            _shown_skills = set()
-            for _rank in range(5):
-                _entries = []
-                for _variant in _variants:
-                    if _rank < len(_variant):
-                        _entry = _variant[_rank]
-                        if _entry['skill'] not in _shown_skills and all(
-                            _e['skill'] != _entry['skill'] for _e in _entries
-                        ):
-                            _entries.append(_entry)
-                for _sub, _entry in enumerate(_entries, start=1):
-                    _shown_skills.add(_entry['skill'])
-                    _label = str(_rank + 1) if len(_entries) == 1 else f"{_rank + 1}.{_sub}"
-                    # Bracket the primary position(s) that produce this
-                    # skill; skills in every variant need no bracket.
-                    _primaries = [
-                        _cand for _cand, _set in _all_variants
-                        if _entry['skill'] in _set
-                    ]
-                    _bracket = (
-                        f" ({', '.join(_primaries)})"
-                        if len(_primaries) < len(_all_variants) else ""
-                    )
-                    if _entry['score'] is None:
-                        st.markdown(f"**{_label}. {_entry['skill']}**{_bracket} — bắt buộc cho Bench")
-                    else:
-                        st.markdown(
-                            f"**{_label}. {_entry['skill']}**{_bracket} — {_entry['score']} điểm"
-                        )
+            # Skills in EVERY variant are the core list, numbered
+            # sequentially; skills only in some variants are alternatives
+            # for the remaining slot(s), sub-numbered (5.1, 5.2) and
+            # bracketed with the primary position(s) producing them.
+            _variant_sets = [
+                frozenset(entry['skill'] for entry in _variant)
+                for _variant in _variants
+            ]
+            _core_skills = set.intersection(*_variant_sets) if _variant_sets else set()
+            _entry_by_skill = {}
+            for _variant in _variants:
+                for _entry in _variant:
+                    _entry_by_skill.setdefault(_entry['skill'], _entry)
+            _ordered_skills = []
+            for _variant in _variants:
+                for _entry in _variant:
+                    if _entry['skill'] not in _ordered_skills:
+                        _ordered_skills.append(_entry['skill'])
+            _core = [s for s in _ordered_skills if s in _core_skills]
+            _alternatives = [s for s in _ordered_skills if s not in _core_skills]
+
+            def _render_skill(_label, _skill):
+                _entry = _entry_by_skill[_skill]
+                _primaries = [
+                    _cand for _cand, _set in _all_variants if _skill in _set
+                ]
+                _bracket = (
+                    f" ({', '.join(_primaries)})"
+                    if len(_primaries) < len(_all_variants) else ""
+                )
+                if _entry['score'] is None:
+                    st.markdown(f"**{_label}. {_skill}**{_bracket} — bắt buộc cho Bench")
+                else:
+                    st.markdown(f"**{_label}. {_skill}**{_bracket} — {_entry['score']} điểm")
+
+            for _number, _skill in enumerate(_core, start=1):
+                _render_skill(str(_number), _skill)
+            for _sub, _skill in enumerate(_alternatives, start=1):
+                _render_skill(f"{len(_core) + 1}.{_sub}", _skill)
 
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
         with st.container(border=True):
