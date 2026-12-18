@@ -2910,7 +2910,7 @@ PROTECTED_CLUBS = ["FC Barcelona"]
 target_nations = [
     "Spain", "France", "Argentina", "England", "Portugal", 
     "Brazil", "Netherlands", "Belgium", "Italy", "Germany", 
-    "Uruguay", "Japan"
+    "Uruguay", "Japan", "Czechia"
         ]
         
 target_leagues = ["Spanish League", "English League", "Italian League", "Bundesliga", "Ligue 1 McDonald's", "MEIJI YASUDA J1 LEAGUE", "Trendyol Süper Lig", "Brasileirão Betano" ]
