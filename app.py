@@ -9,6 +9,7 @@ from pathlib import Path
 from datetime import datetime
 import re
 import hashlib
+import unicodedata
 import uuid
 from urllib.parse import quote, urlparse
 import requests
@@ -6081,7 +6082,28 @@ def main():
                                     _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
                             # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
                             _score = _squad_points + (_score - _rating) + max(0, _rating - 95)
+                            # Check trùng TOÀN KHO: đã có phiên bản của chính cầu thủ này
+                            # (bất kỳ club nào) rating bằng/tốt hơn -> không lấy nữa
+                            def _norm_name(_n):
+                                _n = unicodedata.normalize('NFKD', str(_n))
+                                _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
+                                return re.sub(r'[^a-z0-9 ]', '', _n.lower()).strip()
+                            _same = df[df['Player'].astype(str).map(_norm_name) == _norm_name(_info['Player'])].copy()
+                            _same['_r'] = pd.to_numeric(_same['Rating'], errors='coerce')
+                            _same = _same.dropna(subset=['_r'])
+                            _best_same = int(_same['_r'].max()) if not _same.empty else None
                             _dup_better = any('trùng (−15)' in _r for _r in _reasons)
+                            if _best_same is not None and _best_same >= _rating:
+                                _best_row = _same.loc[_same['_r'].idxmax()]
+                                _reasons.append(
+                                    f"⛔ Đã có phiên bản tốt hơn trong kho: {_best_row['Player']} "
+                                    f"{_best_same} ({_best_row.get('Club', '')}) ≥ thẻ này {_rating} — không lấy"
+                                )
+                                _dup_better = True
+                                _enters = []
+                                _score = min(_score, 0)
+                            elif _best_same is not None:
+                                _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
                             if _dup_better or not _enters:
                                 _verdict = "⏭️ Bỏ qua"
                             elif _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
