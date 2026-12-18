@@ -3683,7 +3683,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 return num
         digits = ''.join(ch for ch in text if ch.isdigit())
         return int(digits) if digits else 1
-    def _pair_should_swap(_a, _b, inverted, shooting=False):
+    def _pair_should_swap(_a, _b, inverted, shooting=False, cb=False):
         _fa, _fb = _foot_of(_a), _foot_of(_b)
         # Desired side for a left-footed player: right if inverted else left.
         def _wants_left(foot):
@@ -3729,6 +3729,23 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 if shooting:
                     return _more_skills_is_a != _wants_left(_fa)
                 return _more_skills_is_a == _wants_left(_fa)
+            if cb:
+                # CB only, passing skills also tied: a DMF secondary
+                # position marks the better passer, then LB/RB (equal).
+                # Better passer takes the other side, like passing skills.
+                def _cb_pass_rank(_pl):
+                    _data = _pl.get('Data', {}) or {}
+                    _positions = {str(_data.get('Position', '')).strip().upper()}
+                    for _p in str(_data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(','):
+                        _positions.add(_p.strip().upper())
+                    if 'DMF' in _positions:
+                        return 2
+                    if _positions & {'LB', 'RB'}:
+                        return 1
+                    return 0
+                if _cb_pass_rank(_a) != _cb_pass_rank(_b):
+                    _better_passer_is_a = _cb_pass_rank(_a) > _cb_pass_rank(_b)
+                    return _better_passer_is_a == _wants_left(_fa)
         return False
 
     # H1 and H2 XIs are arranged independently: the second-half pair is
@@ -3747,14 +3764,14 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             return sorted(
                 [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
                 key=lambda _i: coords[_i][1])
-        def _arrange_slots(_left, _right, _inverted, _shooting=False):
+        def _arrange_slots(_left, _right, _inverted, _shooting=False, _cb=False):
             if _same_foot_pair([_players[_left], _players[_right]]):
                 _badge_slots.update((_left, _right))
                 if _weak_score(_players[_left]) == _weak_score(_players[_right]):
                     _usage_slots.update((_left, _right))
-            if _pair_should_swap(_players[_left], _players[_right], _inverted, _shooting):
+            if _pair_should_swap(_players[_left], _players[_right], _inverted, _shooting, _cb):
                 _players[_left], _players[_right] = _players[_right], _players[_left]
-        def _arrange_triple(_slots, _inverted, _shooting=False):
+        def _arrange_triple(_slots, _inverted, _shooting=False, _cb=False):
             # Best weak foot (accuracy first, usage breaks ties) plays on a
             # side, not in the middle: only the two outer players are
             # arranged by foot like a pair (badge only when they share a
@@ -3772,7 +3789,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _middle = next(_pl for _pl in _rest if _pl is not _partner)
             for _slot, _player in zip(_slots, [_best, _middle, _partner]):
                 _players[_slot] = _player
-            _arrange_slots(_slots[0], _slots[2], _inverted, _shooting)
+            _arrange_slots(_slots[0], _slots[2], _inverted, _shooting, _cb)
         for _pair_pos in ('CF', 'SS', 'DMF', 'CMF', 'AMF'):
             _pair_slots = _slots_of(_pair_pos)
             _shooting = _pair_pos in ('CF', 'SS')
@@ -3786,9 +3803,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 _arrange_slots(_li[0], _ri[0], _inv, _lp == 'LWF')
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
-            _arrange_slots(_cb_slots[0], _cb_slots[1], False)
+            _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
         elif len(_cb_slots) == 3:
-            _arrange_triple(_cb_slots, False)
+            _arrange_triple(_cb_slots, False, _cb=True)
 
     _arrange_xi(_front_players, _front_badge_slots, _front_usage_slots)
     _arrange_xi(_back_players, _back_badge_slots, _back_usage_slots)
