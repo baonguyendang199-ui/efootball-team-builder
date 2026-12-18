@@ -8,7 +8,7 @@
   body { margin: 0; background: transparent; }
   .wrap { max-width: 460px; margin: 0 auto; }
   .pitch {
-    position: relative; height: 430px; overflow: hidden; border-radius: 14px;
+    position: relative; height: 340px; overflow: hidden; border-radius: 14px;
     background:
       repeating-linear-gradient(180deg, rgba(255,255,255,.045) 0 43px, rgba(0,0,0,.045) 43px 86px),
       linear-gradient(180deg, #15803d, #14532d);
@@ -60,7 +60,7 @@
   function send(type, data) {
     window.parent.postMessage(Object.assign({isStreamlitMessage:true, type:type}, data || {}), '*');
   }
-  function setHeight() { send('streamlit:setFrameHeight', {height: 492}); }
+  function setHeight() { send('streamlit:setFrameHeight', {height: 402}); }
   function emit() {
     send('streamlit:setComponentValue', {value: tokens.map(t => ({position:t.position, top:t.top, left:t.left}))});
   }
