@@ -6985,30 +6985,19 @@ def main():
                                 f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
                                 f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
                                 f"<div>{_chips}</div>"
-                                f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để xem trường hợp khác ⇄</div></div>"
+                                f"</div>"
                                 f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
                                 f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
-                        _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
-                                 else (r.get('Why3') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
-                        _front = _face(r['Rating'], f"+{r.get('DefaultPlus', 4)}", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
-                        _back = _face(r['Rating'] - 1, f"+{r.get('DefaultPlus', 4) - 1}", _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
-                        _why5 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup5')
-                                 else (r.get('Why5') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
-                        _third = _face(r['Rating'] + 1, f"+{r.get('DefaultPlus', 4) + 1}", _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
+                        _front = _face(r['Rating'], "AUTO MAX", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
                         _card_col, _add_col = st.columns([5, 1], vertical_alignment="center")
                         with _card_col:
                             _components.html(
-                                f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}}"
-                                ".pick-inner{position:relative;min-height:136px}"
-                                ".pick-face{position:absolute;inset:0;display:none}</style>"
-                                "<div class='pick-flip' onclick=\"var f=this.querySelectorAll('.pick-face');var i=(parseInt(this.dataset.i||0)+1)%3;this.dataset.i=i;f.forEach(function(el,j){el.style.display=(j===i?'block':'none')})\"><div class='pick-inner'>"
-                                f"<div class='pick-face' style='display:block'>{_front}</div>"
-                                f"<div class='pick-face' style='display:none'>{_back}</div>"
-                                f"<div class='pick-face' style='display:none'>{_third}</div>"
-                                "</div></div>", height=152, scrolling=False)
+                                f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}</style>"
+                                f"<div style='min-height:136px;margin:8px 0'>{_front}</div>",
+                                height=152, scrolling=False)
                         with _add_col:
                             # Đã có bản cùng tên+club+nation+league -> Upgrade, chưa có -> Add
                             _exact_rows = df[
@@ -7115,8 +7104,7 @@ def main():
                     _good = _verdict['Verdict'] != "⏭️ Bỏ qua"
                     _color = '#2ecc71' if _good else '#e74c3c'
                     _bg = 'rgba(46,204,113,.13)' if _good else 'rgba(231,76,60,.12)'
-                    _plus = _verdict.get('DefaultPlus', 4)
-                    _shown_rating = _verdict['Rating'] if _plus == 4 else _verdict['Rating'] - 1
+                    _shown_rating = _verdict['Rating']
                     if _good:
                         _detail = " · ".join(f"🎯 {_e}" for _e in (_verdict.get('Enters') or []))
                     else:
@@ -7124,7 +7112,7 @@ def main():
                                        _verdict.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
                     _frame = (f"Xét theo thông tin đang chỉnh (rating {_shown_rating} · {_verdict.get('Club', '')} · "
                               f"{_verdict.get('Nation', '')} · {_verdict.get('League', '')})"
-                              if _edited else f"Xét ở trường hợp +{_plus} (rating {_shown_rating})")
+                              if _edited else f"Rating Auto Max chính xác: {_shown_rating}")
                     _verdict_slot.markdown(
                         f"<div style='border:1px solid {_color}66;border-left:5px solid {_color};border-radius:14px;"
                         f"padding:12px 14px;background:{_bg};margin:6px 0 10px'>"
