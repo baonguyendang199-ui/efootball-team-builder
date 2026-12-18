@@ -5451,7 +5451,7 @@ def main():
                         sort_mode = f"{stat_key}_{direction}"
                         stat_type = f"{stat_field} ({stat_direction})"
 
-    st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
+        st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
 
         # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
         
