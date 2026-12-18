@@ -3210,21 +3210,26 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             position_css = f"top: {top}%; left: {left}%; transform: translate(-50%, -50%); z-index: {z_idx};"
             card_class = "card-pitch"
 
+        # Bottom badges stack above the name bar instead of overlapping:
+        # H1/H2 first, then the WF label, then the highlight metric.
+        _show_weak_badge = (str(pos).strip().upper() in _paired_positions) if weak_badge is None else weak_badge
+        _weak_bottom = 40 if substitution_badge else 24
+        _metric_bottom = 24 + (17 if substitution_badge else 0) + (17 if _show_weak_badge else 0)
+
         badge_html = ""
         if val_display:
             label_html = f"<span style='color:#94a3b8; margin-right:3px; font-weight:500'>{metric_label}:</span>" if metric_label else ""
-            badge_html = f'<div style="position:absolute; bottom:24px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,0.95); color:{stat_color}; font-size:9px; font-weight:700; padding:1px 8px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); z-index:20; white-space:nowrap; display:flex; align-items:center; box-shadow:0 2px 4px rgba(0,0,0,0.5);">{label_html}<span>{val_display}</span></div>'
+            badge_html = f'<div style="position:absolute; bottom:{_metric_bottom}px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,0.95); color:{stat_color}; font-size:9px; font-weight:700; padding:1px 8px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); z-index:20; white-space:nowrap; display:flex; align-items:center; box-shadow:0 2px 4px rgba(0,0,0,0.5);">{label_html}<span>{val_display}</span></div>'
 
         if p['Player'] == "---": return f'<div class="empty-slot {card_class}" style="{position_css}"></div>'
 
         weak_badge_html = ""
-        _show_weak_badge = (str(pos).strip().upper() in _paired_positions) if weak_badge is None else weak_badge
         if _show_weak_badge:
             _foot_txt = str(data.get('Foot', '')).strip()
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
             _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
             weak_badge_html = (
-                '<div style="position:absolute; bottom:24px; left:50%; transform:translateX(-50%); '
+                f'<div style="position:absolute; bottom:{_weak_bottom}px; left:50%; transform:translateX(-50%); '
                 'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
                 'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
                 f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc}</div>'
