@@ -6054,6 +6054,7 @@ def main():
                                         + (1 if _league in target_leagues else 0)
                                         + (1 if _club == 'FC Barcelona' else 0))
                             _squad_points = 0
+                            _fail4 = []
                             _enters = []
                             _best_rank = 999
                             _max_gain = 0
@@ -6090,6 +6091,8 @@ def main():
                                     _max_gain = max(_max_gain, _gain)
                                     _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
                                 else:
+                                    _tie_above = int(((_pool_others['_r'] == _rating) & (_pool_others['_tc'] > _cand_tc)).sum())
+                                    _fail4.append((_rank, _label, _val, _threshold, _tie_above))
                                     _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
                             # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
                             _score = _squad_points + (_score - _rating) + max(0, _rating - 95)
@@ -6125,6 +6128,7 @@ def main():
                             _rating3 = _rating - 1
                             _enters3 = []
                             _reasons3 = []
+                            _fail3 = []
                             for _label, _col, _val, _targets in [
                                 ('Club', 'Club', _club, target_clubs),
                                 ('Nation', 'Nation', _nation, target_nations),
@@ -6151,6 +6155,8 @@ def main():
                                     _reasons3.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank3}")
                                 else:
                                     _thr3 = _ratings3[22] if len(_ratings3) >= 23 else (min(_ratings3) if _ratings3 else 0)
+                                    _tie_above3 = int(((_pool_others['_r'] == _rating3) & (_pool_others['_tc'] > _cand_tc)).sum())
+                                    _fail3.append((_rank3, _label, _val, _thr3, _tie_above3))
                                     _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
                             _dup3 = _best_same is not None and _best_same >= _rating3
                             if _dup3:
@@ -6164,11 +6170,21 @@ def main():
                                     _reasons.append(f"✅ Nếu chỉ +3 ({_rating3}): vẫn vào Top 23 {', '.join(_enters3)} — lấy được cả hai trường hợp")
                                 else:
                                     _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn +4 ({_rating})")
+                            def _why_text(_fails, _rt):
+                                if not _fails:
+                                    return 'Không vào được Top 23 squad mục tiêu nào — loại'
+                                _rk, _lb, _vl, _th, _tie = min(_fails)
+                                if _tie:
+                                    return (f"Không lấy — {_lb} {_vl} hạng {_rk}/23: có {_tie} thẻ cùng {_rt} thuộc nhiều target "
+                                            f"club/nation/league hơn xếp trên (thẻ này {_cand_tc} target)")
+                                return f"Không lấy — {_lb} {_vl} hạng {_rk}/23, ngưỡng Top 23 là {_th}"
+                            _why4_text = _why_text(_fail4, _rating)
+                            _why3_text = _why_text(_fail3, _rating3)
                             _results.append({
                                 'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3,
+                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text,
                             })
                         st.session_state.compare_results = _results
 
@@ -6211,9 +6227,9 @@ def main():
                                 f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để lật xem trường hợp {'+3' if _plus == '+4' else '+4'} ⇄</div></div>"
                                 f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
                                 f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
-                        _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), 'Không vào được Top 23 squad mục tiêu nào')
+                        _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
                         _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
-                                 else 'Không đủ lọt Top 23 squad mục tiêu nào — loại')
+                                 else (r.get('Why3') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
                         _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
                         _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
                         import streamlit.components.v1 as _components
