@@ -5228,13 +5228,14 @@ def main():
                                 show_skill_targets_modal(idx, row)
 
     elif current_tab == 'squad':
-        st.markdown("#### ⚽ Squad Management")
-        pitch_tab, setting_tab = st.tabs(["🏟️ Đội hình", "⚙️ Setting"])
-
-
-
-
-        with setting_tab:
+        title_col, setting_btn_col = st.columns([4, 1], vertical_alignment="center")
+        with title_col:
+            st.markdown("#### ⚽ Squad Management")
+        with setting_btn_col:
+            if st.button("⚙️", key="open_squad_settings_btn", help="Mở setting"):
+                st.session_state['show_squad_settings'] = True
+        @st.dialog("⚙️ Setting", width="large")
+        def squad_settings_dialog():
             st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng")
             
             with st.container(border=True):
@@ -5457,6 +5458,36 @@ def main():
                             sort_mode = f"{stat_key}_{direction}"
                             stat_type = f"{stat_field} ({stat_direction})"
 
+            st.session_state['squad_settings'] = {
+                'build_mode': build_mode,
+                'filter_col': filter_col,
+                'filter_val': filter_val,
+                'sort_mode': sort_mode,
+                'stat_category': stat_category,
+                'stat_type': stat_type,
+                'stat_field': locals().get('stat_field'),
+                'lock_formation_enabled': lock_formation_enabled,
+                'locked_formation': locked_formation,
+            }
+            if st.button("✅ Xong", type="primary", use_container_width=True, key="close_squad_settings_btn"):
+                st.session_state['show_squad_settings'] = False
+                st.rerun()
+
+        if st.session_state.get('show_squad_settings'):
+            squad_settings_dialog()
+
+        _squad_settings = st.session_state.get('squad_settings', {})
+        build_mode = _squad_settings.get('build_mode', 'By Team/League')
+        filter_col = _squad_settings.get('filter_col')
+        filter_val = _squad_settings.get('filter_val')
+        sort_mode = _squad_settings.get('sort_mode', 'rating_desc')
+        stat_category = _squad_settings.get('stat_category')
+        stat_type = _squad_settings.get('stat_type')
+        stat_field = _squad_settings.get('stat_field')
+        lock_formation_enabled = _squad_settings.get('lock_formation_enabled', False)
+        locked_formation = _squad_settings.get('locked_formation')
+        st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
+
         # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
         
         # 1. Kiểm tra nhanh dữ liệu (nếu chọn Team)
@@ -5608,80 +5639,79 @@ def main():
                     custom_label = "Age TB (23)"
                     custom_value = f"{avg:.1f}"
 
-            with pitch_tab:
-                # --- HIỂN THỊ METRICS (một dòng gọn cho điện thoại) ---
-                if custom_label:
-                    st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · {custom_label}: **{custom_value}**")
+            # --- HIỂN THỊ METRICS (một dòng gọn cho điện thoại) ---
+            if custom_label:
+                st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · {custom_label}: **{custom_value}**")
+            else:
+                st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · **{total_players}/23** cầu thủ")
+            
+            # --- HIỂN THỊ SÂN VÀ BẢNG ---
+            col_view1, col_view2 = st.columns([1.3, 1]) 
+            
+            # Xác định metric để hiển thị tooltip trên sân
+            metric_to_show = None
+            
+            if build_mode == "By Stats":
+                if stat_category == "Stat + Direction":
+                    metric_to_show = stat_field
                 else:
-                    st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · **{total_players}/23** cầu thủ")
-                
-                # --- HIỂN THỊ SÂN VÀ BẢNG ---
-                col_view1, col_view2 = st.columns([1.3, 1]) 
-                
-                # Xác định metric để hiển thị tooltip trên sân
-                metric_to_show = None
-                
-                if build_mode == "By Stats":
-                    if stat_category == "Stat + Direction":
-                        metric_to_show = stat_field
+                    # Height
+                    if "Cao" in stat_type or "Thấp" in stat_type or "Tallest" in stat_type or "Shortest" in stat_type: 
+                        metric_to_show = 'Height'
+                    # Weight
+                    elif "Nặng" in stat_type or "Nhẹ" in stat_type or "Heaviest" in stat_type or "Lightest" in stat_type: 
+                        metric_to_show = 'Weight'
+                    # Age
+                    elif "Trẻ" in stat_type or "Già" in stat_type or "Youngest" in stat_type or "Oldest" in stat_type: 
+                        metric_to_show = 'Age'
+                    # Preferred Foot (Ambidextrous)
+                    elif "Ambidextrous" in stat_type or "Chân" in stat_type: 
+                        metric_to_show = 'Ambidextrous'
+                    # Nation (United Nations)
+                    elif "United Nations" in stat_type or "Nation" in stat_type:
+                        metric_to_show = 'Nation'
+                    # Card Type (POTW / Epic)
+                    elif "POTW" in stat_type or "Epic" in stat_type:
+                        metric_to_show = 'Type'
+            # ... (Phần code tính toán logic metric_to_show ở trên giữ nguyên) ...
+
+            display_squad = best_squad
+            second_half_by_slot = {}
+            if build_mode == "🎲 Randomize Squad":
+                second_half_by_slot, second_half_swaps = second_half_replacements(
+                    best_squad,
+                    ALL_FORMATIONS.get(found_name, []),
+                    seed=st.session_state.random_squad_seed + 1,
+                    swap_count=5,
+                )
+                st.session_state['random_squad_second_half_swaps'] = second_half_swaps
+                st.session_state['random_squad_second_half_by_slot'] = second_half_by_slot
+                caption_col, randomize_col = st.columns([5, 1], vertical_alignment="center")
+                with caption_col:
+                    if len(second_half_swaps) != 5:
+                        st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
                     else:
-                        # Height
-                        if "Cao" in stat_type or "Thấp" in stat_type or "Tallest" in stat_type or "Shortest" in stat_type: 
-                            metric_to_show = 'Height'
-                        # Weight
-                        elif "Nặng" in stat_type or "Nhẹ" in stat_type or "Heaviest" in stat_type or "Lightest" in stat_type: 
-                            metric_to_show = 'Weight'
-                        # Age
-                        elif "Trẻ" in stat_type or "Già" in stat_type or "Youngest" in stat_type or "Oldest" in stat_type: 
-                            metric_to_show = 'Age'
-                        # Preferred Foot (Ambidextrous)
-                        elif "Ambidextrous" in stat_type or "Chân" in stat_type: 
-                            metric_to_show = 'Ambidextrous'
-                        # Nation (United Nations)
-                        elif "United Nations" in stat_type or "Nation" in stat_type:
-                            metric_to_show = 'Nation'
-                        # Card Type (POTW / Epic)
-                        elif "POTW" in stat_type or "Epic" in stat_type:
-                            metric_to_show = 'Type'
-                # ... (Phần code tính toán logic metric_to_show ở trên giữ nguyên) ...
-
-                display_squad = best_squad
-                second_half_by_slot = {}
-                if build_mode == "🎲 Randomize Squad":
-                    second_half_by_slot, second_half_swaps = second_half_replacements(
-                        best_squad,
-                        ALL_FORMATIONS.get(found_name, []),
-                        seed=st.session_state.random_squad_seed + 1,
-                        swap_count=5,
+                        st.caption("👆 Chạm vào bất kỳ card nào trên sân để đổi cả 5 cầu thủ sang hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                with randomize_col:
+                    st.markdown(
+                        """<style>
+                        .st-key-randomize_corner_btn button {
+                            border-radius: 999px !important;
+                            padding: 0.15rem 0.6rem !important;
+                            min-height: 2rem !important;
+                            font-size: 1.05rem !important;
+                            float: right;
+                        }
+                        </style>""",
+                        unsafe_allow_html=True,
                     )
-                    st.session_state['random_squad_second_half_swaps'] = second_half_swaps
-                    st.session_state['random_squad_second_half_by_slot'] = second_half_by_slot
-                    caption_col, randomize_col = st.columns([5, 1], vertical_alignment="center")
-                    with caption_col:
-                        if len(second_half_swaps) != 5:
-                            st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
-                        else:
-                            st.caption("👆 Chạm vào bất kỳ card nào trên sân để đổi cả 5 cầu thủ sang hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
-                    with randomize_col:
-                        st.markdown(
-                            """<style>
-                            .st-key-randomize_corner_btn button {
-                                border-radius: 999px !important;
-                                padding: 0.15rem 0.6rem !important;
-                                min-height: 2rem !important;
-                                font-size: 1.05rem !important;
-                                float: right;
-                            }
-                            </style>""",
-                            unsafe_allow_html=True,
-                        )
-                        if st.button("🎲", key="randomize_corner_btn", help="Randomize lại đội hình"):
-                            st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                            st.rerun()
-                    st.session_state['last_built_squad'] = display_squad
+                    if st.button("🎲", key="randomize_corner_btn", help="Randomize lại đội hình"):
+                        st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                        st.rerun()
+                st.session_state['last_built_squad'] = display_squad
 
-                render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode, second_half_by_slot=second_half_by_slot)
-               
+            render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode, second_half_by_slot=second_half_by_slot)
+           
 
         # Manual squad tab removed.
     elif current_tab == 'add':
