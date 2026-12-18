@@ -965,9 +965,15 @@ POSITION_SKILLS_PRIORITY = {
 }
 
 def normalize_skill_name(skill: str) -> str:
-    """Chuẩn hóa tên skill để so sánh - loại bỏ mọi whitespace thừa"""
-    normalized = re.sub(r'\s+', ' ', str(skill).strip())
-    return normalized.lower()
+    """Chuẩn hóa tên skill để so sánh, gộp các biến thể viết khác nhau.
+
+    PESDB/sheet viết không nhất quán: 'Long-range Shooting' vs
+    'Long Range Shooting', 'Super-sub' vs 'Super Sub', 'One Touch Pass' vs
+    'One-touch Pass', 'Cut Behind Turn' vs 'Cut Behind & Turn' — bỏ dấu
+    gạch nối/& và gộp khoảng trắng để chúng khớp nhau.
+    """
+    normalized = re.sub(r'[-&]', ' ', str(skill).strip().lower())
+    return re.sub(r'\s+', ' ', normalized).strip()
 
 def normalize_player_type(value: str) -> str:
     """Chuẩn hóa Player Type về POTW / EPIC / NON-EPIC (case-insensitive)."""
