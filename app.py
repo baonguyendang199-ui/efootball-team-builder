@@ -7271,6 +7271,11 @@ def main():
                 "id": str(row.get('Player ID', '')).strip(),
                 "name": str(row.get('Player', '')).strip(),
                 "position": str(row.get('Position', '')).strip(),
+                "rating": int(row.get('Rating', 0) or 0),
+                "club": str(row.get('Club', '')).strip(),
+                "nation": str(row.get('Nation', '')).strip(),
+                "league": str(row.get('League', '')).strip(),
+                "type": str(row.get('Player Type', '')).strip(),
             }
             for _, row in df.iterrows()
             if str(row.get('Player ID', '')).strip()
