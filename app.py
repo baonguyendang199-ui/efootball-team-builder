@@ -6012,33 +6012,33 @@ def main():
                     'POTW': 'linear-gradient(135deg,#2a0a3a,#6d28a8 55%,#a855f7)',
                 }.get(_type, 'linear-gradient(135deg,#0a1f3a,#1d4e89 55%,#3b82f6)')
                 _img_url = make_pesdb_player_image_url(data['Player_ID']) if data.get('Player_ID') else ''
-                _img_html = (f'<img src="{_img_url}" style="width:82px;height:104px;object-fit:cover;'
+                _img_html = (f'<img src="{_img_url}" style="width:118px;height:auto;max-height:175px;object-fit:contain;'
                              f'border-radius:10px;background:rgba(255,255,255,.08)">') if _img_url else \
-                    '<div style="width:118px;height:148px;border-radius:10px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:32px">👤</div>'
+                    '<div style="width:118px;height:148px;border-radius:10px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:44px">👤</div>'
                 _chips = ''.join(
-                    f'<span style="background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:1px 8px;font-size:11px">{c}</span>'
+                    f'<span style="background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:2px 9px;font-size:12px">{c}</span>'
                     for c in [
                         f"📏 {data.get('Height') or '-'} cm", f"⚖️ {data.get('Weight') or '-'} kg",
                         f"🎂 {data.get('Age') or '-'}", f"🦶 {data.get('Foot') or '-'}",
                         f"📈 {data.get('Form') or '-'}",
                     ])
                 st.markdown(f"""
-                <div style="background:{_grad};border-radius:14px;padding:10px 12px;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35)">
-                  <div style="display:flex;gap:12px;align-items:flex-start">
+                <div style="background:{_grad};border-radius:16px;padding:16px;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35)">
+                  <div style="display:flex;gap:16px;align-items:flex-start">
                     <div style="text-align:center">
-                      <div style="font-size:32px;font-weight:900;line-height:1">{data.get('Rating') or '-'}</div>
-                      <div style="font-size:14px;font-weight:800;letter-spacing:1px">{data.get('Position') or '-'}</div>
+                      <div style="font-size:42px;font-weight:900;line-height:1">{data.get('Rating') or '-'}</div>
+                      <div style="font-size:17px;font-weight:800;letter-spacing:1px">{data.get('Position') or '-'}</div>
                       <div style="margin-top:6px;background:rgba(0,0,0,.4);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800">{_type}</div>
                     </div>
                     {_img_html}
                     <div style="flex:1;min-width:0">
-                      <div style="font-size:18px;font-weight:900;line-height:1.15">{data.get('Player') or 'Unknown Player'}</div>
+                      <div style="font-size:22px;font-weight:900;line-height:1.15">{data.get('Player') or 'Unknown Player'}</div>
                       <div style="opacity:.92;margin-top:4px">⚽ {data.get('Club') or '-'} · 🏴 {data.get('Nation') or '-'}</div>
                       <div style="opacity:.8;font-size:13px">🏆 {data.get('League') or '-'}</div>
                       <div style="margin-top:8px;font-size:13px"><b>Vị trí phụ:</b> {data.get('Secondary Positions') or '—'}</div>
                     </div>
                   </div>
-                  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">{_chips}</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">{_chips}</div>
                 </div>
                 """, unsafe_allow_html=True)
 
