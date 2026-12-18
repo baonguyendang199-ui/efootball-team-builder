@@ -3192,15 +3192,16 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if flip_player is not None:
             back_face_html = create_card_html(flip_player, face_only=True)
             return f"""
-        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.classList.toggle('flipped')" title="Chạm để xem cầu thủ hiệp 2">
+        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để đổi cả 5 cầu thủ sang hiệp 2">
             <div class="flip-inner">
                 <div class="flip-face flip-front"><div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div></div>
                 <div class="flip-face flip-back">{back_face_html}</div>
             </div>
         </div>
         """
+        tap_handler = '' if is_sub else ' onpointerdown="this.closest(\'.pitch\').classList.toggle(\'all-flipped\')"'
         return f"""
-        <div class="p-card {card_class}" style="{position_css}; --accent: {accent}; --shadow: {shadow};">
+        <div class="p-card {card_class}" style="{position_css}; --accent: {accent}; --shadow: {shadow};"{tap_handler}>
             {face_html}
         </div>
         """
@@ -3259,6 +3260,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .flip-card { perspective: 700px; transition: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
         .flip-card:hover { transform: translate(-50%, -50%) !important; z-index: 100 !important; }
         .flip-card.flipped { z-index: 100 !important; }
+        .pitch.all-flipped .flip-card { z-index: 100 !important; }
+        .pitch.all-flipped .flip-inner { transform: rotateY(180deg); }
+        .pitch.all-flipped .flip-front { opacity: 0; }
+        .pitch.all-flipped .flip-back { opacity: 1; }
         .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.38s ease-out; transform-style: preserve-3d; }
         .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
         .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: opacity 0s linear 0.19s; }
@@ -5661,7 +5666,7 @@ def main():
                         if len(second_half_swaps) != 5:
                             st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
                         else:
-                            st.caption("👆 Chạm 1 lần vào card có badge **H1** để xem cầu thủ hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                            st.caption("👆 Chạm vào bất kỳ card nào trên sân để đổi cả 5 cầu thủ sang hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
                     with randomize_col:
                         st.markdown(
                             """<style>
