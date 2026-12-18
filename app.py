@@ -6156,7 +6156,8 @@ def main():
                             f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>",
                             unsafe_allow_html=True)
                         with st.expander(f"Lý do — {r['Player']}"):
-                            for _reason in r['Reasons']:
+                            _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔')) or 'là nâng cấp' in _x]
+                            for _reason in (_key_reasons or r['Reasons'][:2]):
                                 st.markdown(f"- {_reason}")
                     if _take:
                         st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
