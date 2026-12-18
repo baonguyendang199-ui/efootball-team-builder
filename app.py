@@ -3100,20 +3100,20 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         second_half_status = p.get('Second_Half_Status')
         if flip_player is not None:
             substitution_badge = (
-                '<div style="position:absolute; top:22px; right:2px; background:rgba(22,163,74,0.92); '
-                'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
+                '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:rgba(22,163,74,0.92); '
+                'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
                 'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H2 \u21c4</div>'
             )
         elif second_half_status == 'IN':
             substitution_badge = (
-                '<div style="position:absolute; top:22px; right:2px; background:#16a34a; '
-                'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
+                '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#16a34a; '
+                'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
                 'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">↑ H2</div>'
             )
         elif second_half_status == 'OUT':
             substitution_badge = (
-                '<div style="position:absolute; top:22px; right:2px; background:#dc2626; '
-                'color:white; font-size:8px; font-weight:800; padding:2px 5px; '
+                '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#dc2626; '
+                'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
                 'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">↓ H2</div>'
             )
         
