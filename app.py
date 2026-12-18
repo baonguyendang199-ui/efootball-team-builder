@@ -4162,7 +4162,7 @@ def main():
         elif main_menu == "👥 Manage Players":
             sub_menu = st.radio(
                 "⚽ Player",
-                ["Player List", "Squad", "Add Player", "🎯 Nên lấy thẻ nào"],
+                ["Player List", "Squad", "Add Player"],
                 index=0
             )
             if sub_menu == "Player List":
@@ -4171,8 +4171,6 @@ def main():
                 st.session_state.current_tab = "squad"
             elif sub_menu == "Add Player":
                 st.session_state.current_tab = "add"
-            elif sub_menu == "🎯 Nên lấy thẻ nào":
-                st.session_state.current_tab = "compare"
             else:
                 st.session_state.current_tab = "players"
 
@@ -5111,147 +5109,6 @@ def main():
                             except Exception as e:
                                 st.error(f"Error: {e}")
 
-    elif current_tab == 'compare':
-        st.header("🎯 Nên lấy thẻ nào?")
-        st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng). App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
-        _links_text = st.text_area(
-            "Link PESDB (mỗi dòng một thẻ)",
-            height=140,
-            placeholder="https://pesdb.net/efootball/players/...\nhttps://pesdb.net/efootball/players/...",
-            key="compare_links",
-        )
-        if st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True):
-            _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
-            if not _links:
-                st.warning("Hãy dán ít nhất 1 link PESDB.")
-            else:
-                _results = []
-                for _ln in _links:
-                    _url = _build_pesdb_player_url(_ln)
-                    if not _url:
-                        _results.append({'Player': _ln, 'error': 'Link không hợp lệ'})
-                        continue
-                    with st.spinner(f"⏳ Đang lấy dữ liệu: {_ln[:60]}..."):
-                        _info = extract_full_player_info(_url)
-                    if not _info or not _info.get('Player'):
-                        _results.append({'Player': _ln, 'error': 'Không cào được dữ liệu từ link này'})
-                        continue
-                    _rating = int(_info.get('Rating', 0) or 0) + 4  # quy ước Max OVR + 4
-                    _pos = str(_info.get('Position', '')).upper()
-                    _club, _nation, _league = _info.get('Club', ''), _info.get('Nation', ''), _info.get('League', '')
-                    _type = normalize_player_type(_info.get('Player_Type', 'NON-EPIC'))
-                    _score = float(_rating)
-                    _reasons = []
-                    # 1) Nhu cầu vị trí trong kho
-                    _pos_df = df[df['Position'].astype(str).str.upper() == _pos]
-                    _depth = len(_pos_df)
-                    _best_pos = int(pd.to_numeric(_pos_df['Rating'], errors='coerce').max()) if _depth else 0
-                    if _depth == 0:
-                        _score += 6; _reasons.append(f"Vị trí {_pos} đang trống hẳn trong kho (+6)")
-                    elif _depth <= 2:
-                        _score += 4; _reasons.append(f"Vị trí {_pos} đang mỏng, chỉ có {_depth} thẻ (+4)")
-                    elif _depth > 8:
-                        _score -= 2; _reasons.append(f"Vị trí {_pos} đã thừa ({_depth} thẻ) (−2)")
-                    if _best_pos and _rating > _best_pos:
-                        _bonus = min(_rating - _best_pos, 5)
-                        _score += _bonus; _reasons.append(f"Mạnh hơn thẻ {_pos} tốt nhất hiện tại ({_best_pos}) (+{_bonus})")
-                    elif _best_pos and _rating < _best_pos - 3:
-                        _score -= 2; _reasons.append(f"Yếu hơn hẳn thẻ {_pos} tốt nhất hiện tại ({_best_pos}) (−2)")
-                    # 2) Ăn ý club / nation / league với kho (booster + build squad theo đội)
-                    for _label, _col, _val, _targets, _tbonus in [
-                        ('Club', 'Club', _club, target_clubs, 3),
-                        ('Nation', 'Nation', _nation, target_nations, 2),
-                        ('League', 'League', _league, target_leagues, 1),
-                    ]:
-                        _cnt = int((df[_col].astype(str) == str(_val)).sum()) if _val else 0
-                        if _cnt >= 11:
-                            _score += 4; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ, đủ build squad/booster (+4)")
-                        elif _cnt >= 8:
-                            _score += 3; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ, gần đủ đội (+3)")
-                        elif _cnt >= 4:
-                            _score += 2; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ (+2)")
-                        elif _cnt >= 1:
-                            _score += 1; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ (+1)")
-                        if _val in _targets:
-                            _score += _tbonus; _reasons.append(f"{_label} thuộc danh sách build mục tiêu (+{_tbonus})")
-                    if _club == 'FC Barcelona':
-                        _score += 2; _reasons.append("Barcelona — CLB được bảo vệ trong kho (+2)")
-                    # 3) Loại thẻ, form, đa năng
-                    if _type == 'EPIC':
-                        _score += 2; _reasons.append("Thẻ EPIC (+2)")
-                    elif _type == 'POTW':
-                        _score += 1; _reasons.append("Thẻ POTW (+1)")
-                    _form = str(_info.get('Form', ''))
-                    if 'Unwavering' in _form:
-                        _score += 2; _reasons.append("Form Unwavering, ổn định nhất (+2)")
-                    elif 'Inconsistent' in _form:
-                        _score -= 2; _reasons.append("Form Inconsistent, hay tụt mũi tên (−2)")
-                    _sec = [x.strip() for x in str(_info.get('Secondary Positions', '')).split(',') if x.strip()]
-                    if _sec:
-                        _bonus = min(len(_sec), 2)
-                        _score += _bonus; _reasons.append(f"Đa năng, đá thêm {', '.join(_sec)} (+{_bonus})")
-                    # 4) Trùng với kho
-                    _same = df[df['Player'].astype(str).str.lower() == str(_info['Player']).strip().lower()]
-                    if not _same.empty:
-                        _exact = _same[_same['Club'].astype(str) == str(_club)]
-                        if not _exact.empty:
-                            _old_best = int(pd.to_numeric(_exact['Rating'], errors='coerce').max())
-                            if _rating > _old_best:
-                                _score += min(_rating - _old_best, 5)
-                                _reasons.append(f"Đã có bản cũ {_old_best} cùng CLB — đây là bản nâng cấp +{_rating - _old_best}")
-                            else:
-                                _score -= 15
-                                _reasons.append(f"Đã có bản {_old_best} cùng CLB bằng/tốt hơn — lấy thêm là trùng (−15)")
-                        else:
-                            _score -= 3; _reasons.append("Đã có phiên bản khác CLB trong kho (−3)")
-                    if _score >= 112:
-                        _verdict = "🔥 Nên lấy mạnh"
-                    elif _score >= 107:
-                        _verdict = "✅ Nên lấy"
-                    elif _score >= 102:
-                        _verdict = "🤔 Cân nhắc"
-                    else:
-                        _verdict = "⏭️ Bỏ qua"
-                    _results.append({
-                        'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
-                        'Club': _club, 'Nation': _nation, 'League': _league,
-                        'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-                        'Verdict': _verdict, 'Reasons': _reasons,
-                    })
-                st.session_state.compare_results = _results
-
-        _results = st.session_state.get('compare_results') or []
-        _ok = [r for r in _results if not r.get('error')]
-        _err = [r for r in _results if r.get('error')]
-        for _r in _err:
-            st.error(f"❌ {_r['Player']}: {_r['error']}")
-        if _ok:
-            _ranked = sorted(_ok, key=lambda r: r['Score'], reverse=True)
-            st.subheader("📊 Bảng so sánh")
-            st.dataframe(pd.DataFrame([{
-                'Cầu thủ': r['Player'], 'Rating': r['Rating'], 'Vị trí': r['Position'],
-                'Club': r['Club'], 'Nation': r['Nation'], 'League': r['League'],
-                'Loại': r['Type'], 'Form': r['Form'], 'Điểm': r['Score'],
-            } for r in _ranked]), use_container_width=True, hide_index=True)
-
-            st.subheader("Bước 1 — Nên lấy những ai để build squad?")
-            _take = [r for r in _ranked if r['Verdict'] in ("🔥 Nên lấy mạnh", "✅ Nên lấy")]
-            if _take:
-                for r in _take:
-                    st.markdown(f"- {r['Verdict']}: **{r['Player']}** ({r['Rating']} {r['Position']}, {r['Club']}) — {r['Score']} điểm")
-            else:
-                st.markdown("Chưa thẻ nào đạt ngưỡng nên lấy so với kho hiện tại. Nếu buộc phải chọn, lấy người đứng đầu bảng xếp hạng bên dưới.")
-
-            st.subheader("Bước 2 — Thứ tự ưu tiên lấy (cao → thấp)")
-            for _i, r in enumerate(_ranked, 1):
-                with st.expander(f"{_i}. {r['Player']} — {r['Rating']} {r['Position']} · {r['Club']} · {r['Score']} điểm · {r['Verdict']}", expanded=(_i == 1)):
-                    st.caption(f"🏴 {r['Nation']} · 🏆 {r['League']} · {r['Type']} · Form: {r['Form'] or '-'}")
-                    for _reason in r['Reasons']:
-                        st.markdown(f"- {_reason}")
-                    if not r['Reasons']:
-                        st.markdown("- Không có điểm cộng/trừ đặc biệt so với kho hiện tại.")
-            st.caption("Điểm = Rating (Max OVR + 4) + nhu cầu vị trí + ăn ý club/nation/league với kho + loại thẻ/form/đa năng − trùng lặp. Chỉ là gợi ý, quyết định cuối vẫn là của bạn.")
-
     elif current_tab == 'skills':
         st.header("🎮 Skill gợi ý cho cầu thủ")
         
@@ -5977,12 +5834,12 @@ def main():
             # ========== CHỌN CHẾ ĐỘ ==========
             mode = st.radio(
                 "Choose mode",
-                ["➕ Add", "🔄 Upgrade existing player"],
+                ["➕ Add", "🔄 Upgrade existing player", "🎯 Nên lấy thẻ nào"],
                 horizontal=True,
                 key="add_mode_radio"
             )
             
-            st.session_state.add_mode = 'upgrade' if mode == "🔄 Upgrade existing player" else 'new'
+            st.session_state.add_mode = 'upgrade' if mode == "🔄 Upgrade existing player" else ('compare' if mode == "🎯 Nên lấy thẻ nào" else 'new')
             
             st.divider()
             
@@ -6065,6 +5922,146 @@ def main():
                     st.divider()
                     st.caption("🎯 **Guide:** Enter the PESDB player URL to fetch info automatically, or choose 'Enter manually' to fill it in yourself")
 
+            elif st.session_state.add_mode == 'compare':
+                st.header("🎯 Nên lấy thẻ nào?")
+                st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng). App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
+                _links_text = st.text_area(
+                    "Link PESDB (mỗi dòng một thẻ)",
+                    height=140,
+                    placeholder="https://pesdb.net/efootball/players/...\nhttps://pesdb.net/efootball/players/...",
+                    key="compare_links",
+                )
+                if st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True):
+                    _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
+                    if not _links:
+                        st.warning("Hãy dán ít nhất 1 link PESDB.")
+                    else:
+                        _results = []
+                        for _ln in _links:
+                            _url = _build_pesdb_player_url(_ln)
+                            if not _url:
+                                _results.append({'Player': _ln, 'error': 'Link không hợp lệ'})
+                                continue
+                            with st.spinner(f"⏳ Đang lấy dữ liệu: {_ln[:60]}..."):
+                                _info = extract_full_player_info(_url)
+                            if not _info or not _info.get('Player'):
+                                _results.append({'Player': _ln, 'error': 'Không cào được dữ liệu từ link này'})
+                                continue
+                            _rating = int(_info.get('Rating', 0) or 0) + 4  # quy ước Max OVR + 4
+                            _pos = str(_info.get('Position', '')).upper()
+                            _club, _nation, _league = _info.get('Club', ''), _info.get('Nation', ''), _info.get('League', '')
+                            _type = normalize_player_type(_info.get('Player_Type', 'NON-EPIC'))
+                            _score = float(_rating)
+                            _reasons = []
+                            # 1) Nhu cầu vị trí trong kho
+                            _pos_df = df[df['Position'].astype(str).str.upper() == _pos]
+                            _depth = len(_pos_df)
+                            _best_pos = int(pd.to_numeric(_pos_df['Rating'], errors='coerce').max()) if _depth else 0
+                            if _depth == 0:
+                                _score += 6; _reasons.append(f"Vị trí {_pos} đang trống hẳn trong kho (+6)")
+                            elif _depth <= 2:
+                                _score += 4; _reasons.append(f"Vị trí {_pos} đang mỏng, chỉ có {_depth} thẻ (+4)")
+                            elif _depth > 8:
+                                _score -= 2; _reasons.append(f"Vị trí {_pos} đã thừa ({_depth} thẻ) (−2)")
+                            if _best_pos and _rating > _best_pos:
+                                _bonus = min(_rating - _best_pos, 5)
+                                _score += _bonus; _reasons.append(f"Mạnh hơn thẻ {_pos} tốt nhất hiện tại ({_best_pos}) (+{_bonus})")
+                            elif _best_pos and _rating < _best_pos - 3:
+                                _score -= 2; _reasons.append(f"Yếu hơn hẳn thẻ {_pos} tốt nhất hiện tại ({_best_pos}) (−2)")
+                            # 2) Ăn ý club / nation / league với kho (booster + build squad theo đội)
+                            for _label, _col, _val, _targets, _tbonus in [
+                                ('Club', 'Club', _club, target_clubs, 3),
+                                ('Nation', 'Nation', _nation, target_nations, 2),
+                                ('League', 'League', _league, target_leagues, 1),
+                            ]:
+                                _cnt = int((df[_col].astype(str) == str(_val)).sum()) if _val else 0
+                                if _cnt >= 11:
+                                    _score += 4; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ, đủ build squad/booster (+4)")
+                                elif _cnt >= 8:
+                                    _score += 3; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ, gần đủ đội (+3)")
+                                elif _cnt >= 4:
+                                    _score += 2; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ (+2)")
+                                elif _cnt >= 1:
+                                    _score += 1; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ (+1)")
+                                if _val in _targets:
+                                    _score += _tbonus; _reasons.append(f"{_label} thuộc danh sách build mục tiêu (+{_tbonus})")
+                            if _club == 'FC Barcelona':
+                                _score += 2; _reasons.append("Barcelona — CLB được bảo vệ trong kho (+2)")
+                            # 3) Loại thẻ, form, đa năng
+                            if _type == 'EPIC':
+                                _score += 2; _reasons.append("Thẻ EPIC (+2)")
+                            elif _type == 'POTW':
+                                _score += 1; _reasons.append("Thẻ POTW (+1)")
+                            _form = str(_info.get('Form', ''))
+                            if 'Unwavering' in _form:
+                                _score += 2; _reasons.append("Form Unwavering, ổn định nhất (+2)")
+                            elif 'Inconsistent' in _form:
+                                _score -= 2; _reasons.append("Form Inconsistent, hay tụt mũi tên (−2)")
+                            _sec = [x.strip() for x in str(_info.get('Secondary Positions', '')).split(',') if x.strip()]
+                            if _sec:
+                                _bonus = min(len(_sec), 2)
+                                _score += _bonus; _reasons.append(f"Đa năng, đá thêm {', '.join(_sec)} (+{_bonus})")
+                            # 4) Trùng với kho
+                            _same = df[df['Player'].astype(str).str.lower() == str(_info['Player']).strip().lower()]
+                            if not _same.empty:
+                                _exact = _same[_same['Club'].astype(str) == str(_club)]
+                                if not _exact.empty:
+                                    _old_best = int(pd.to_numeric(_exact['Rating'], errors='coerce').max())
+                                    if _rating > _old_best:
+                                        _score += min(_rating - _old_best, 5)
+                                        _reasons.append(f"Đã có bản cũ {_old_best} cùng CLB — đây là bản nâng cấp +{_rating - _old_best}")
+                                    else:
+                                        _score -= 15
+                                        _reasons.append(f"Đã có bản {_old_best} cùng CLB bằng/tốt hơn — lấy thêm là trùng (−15)")
+                                else:
+                                    _score -= 3; _reasons.append("Đã có phiên bản khác CLB trong kho (−3)")
+                            if _score >= 112:
+                                _verdict = "🔥 Nên lấy mạnh"
+                            elif _score >= 107:
+                                _verdict = "✅ Nên lấy"
+                            elif _score >= 102:
+                                _verdict = "🤔 Cân nhắc"
+                            else:
+                                _verdict = "⏭️ Bỏ qua"
+                            _results.append({
+                                'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
+                                'Club': _club, 'Nation': _nation, 'League': _league,
+                                'Type': _type, 'Form': _form, 'Score': round(_score, 1),
+                                'Verdict': _verdict, 'Reasons': _reasons,
+                            })
+                        st.session_state.compare_results = _results
+
+                _results = st.session_state.get('compare_results') or []
+                _ok = [r for r in _results if not r.get('error')]
+                _err = [r for r in _results if r.get('error')]
+                for _r in _err:
+                    st.error(f"❌ {_r['Player']}: {_r['error']}")
+                if _ok:
+                    _ranked = sorted(_ok, key=lambda r: r['Score'], reverse=True)
+                    st.subheader("📊 Bảng so sánh")
+                    st.dataframe(pd.DataFrame([{
+                        'Cầu thủ': r['Player'], 'Rating': r['Rating'], 'Vị trí': r['Position'],
+                        'Club': r['Club'], 'Nation': r['Nation'], 'League': r['League'],
+                        'Loại': r['Type'], 'Form': r['Form'], 'Điểm': r['Score'],
+                    } for r in _ranked]), use_container_width=True, hide_index=True)
+
+                    st.subheader("Bước 1 — Nên lấy những ai để build squad?")
+                    _take = [r for r in _ranked if r['Verdict'] in ("🔥 Nên lấy mạnh", "✅ Nên lấy")]
+                    if _take:
+                        for r in _take:
+                            st.markdown(f"- {r['Verdict']}: **{r['Player']}** ({r['Rating']} {r['Position']}, {r['Club']}) — {r['Score']} điểm")
+                    else:
+                        st.markdown("Chưa thẻ nào đạt ngưỡng nên lấy so với kho hiện tại. Nếu buộc phải chọn, lấy người đứng đầu bảng xếp hạng bên dưới.")
+
+                    st.subheader("Bước 2 — Thứ tự ưu tiên lấy (cao → thấp)")
+                    for _i, r in enumerate(_ranked, 1):
+                        with st.expander(f"{_i}. {r['Player']} — {r['Rating']} {r['Position']} · {r['Club']} · {r['Score']} điểm · {r['Verdict']}", expanded=(_i == 1)):
+                            st.caption(f"🏴 {r['Nation']} · 🏆 {r['League']} · {r['Type']} · Form: {r['Form'] or '-'}")
+                            for _reason in r['Reasons']:
+                                st.markdown(f"- {_reason}")
+                            if not r['Reasons']:
+                                st.markdown("- Không có điểm cộng/trừ đặc biệt so với kho hiện tại.")
+                    st.caption("Điểm = Rating (Max OVR + 4) + nhu cầu vị trí + ăn ý club/nation/league với kho + loại thẻ/form/đa năng − trùng lặp. Chỉ là gợi ý, quyết định cuối vẫn là của bạn.")
             else:
                 if not st.session_state.add_show_form:
                     st.markdown("### 🔗 Step 1: Enter PESDB URL")
@@ -6118,7 +6115,7 @@ def main():
                     st.caption("🎯 **Guide:** Enter the PESDB URL to fetch info automatically, or choose 'Enter manually' to fill it in yourself")
             
             # ========== BƯỚC 2: PREVIEW & CHỈNH SỬA (CHUNG CHO CẢ 2 MODE) ==========
-            if st.session_state.add_show_form and st.session_state.add_preview_data:
+            if st.session_state.add_mode != 'compare' and st.session_state.add_show_form and st.session_state.add_preview_data:
                 data = st.session_state.add_preview_data
                 
                 st.markdown("### 📋 Step 2: Review & edit")
