@@ -3094,7 +3094,15 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         subs = sorted(raw_subs, key=lambda x: get_sort_value(x, highlight_type), reverse=is_reverse)
     else: subs = sorted(raw_subs, key=lambda x: x.get('Rating', 0), reverse=True)
 
-    _cf_pair = sum(1 for p in starters[:11] if str(p.get('Position', '')).strip().upper() == 'CF') == 2
+    _pos_counts = {}
+    for _p in starters[:11]:
+        _pos_counts[str(_p.get('Position', '')).strip().upper()] = _pos_counts.get(str(_p.get('Position', '')).strip().upper(), 0) + 1
+    _paired_positions = set()
+    if _pos_counts.get('CF', 0) == 2:
+        _paired_positions.add('CF')
+    for _lp, _rp in (('LWF', 'RWF'), ('LMF', 'RMF'), ('LB', 'RB')):
+        if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1:
+            _paired_positions.update((_lp, _rp))
     # --- 4. HTML GENERATOR ---
     def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False):
         full_name = p['Player'].strip()
@@ -3201,7 +3209,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if p['Player'] == "---": return f'<div class="empty-slot {card_class}" style="{position_css}"></div>'
 
         weak_badge = ""
-        if _cf_pair and str(pos).strip().upper() == 'CF':
+        if str(pos).strip().upper() in _paired_positions:
             _foot_txt = str(data.get('Foot', '')).strip()
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
             _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
@@ -3259,50 +3267,62 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             fallback_positions.append('CMF')
         coords = _generated_formation_coords(fallback_positions)
 
-    # Cặp CF theo chân thuận: chân trái đứng phải, chân phải đứng trái;
-    # cùng chân thuận thì người có chân thuận trội hơn (chân không thuận yếu hơn)
-    # đứng đúng phía của chân thuận đó.
-    _cf_slots = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == 'CF']
-    if len(_cf_slots) == 2:
-        _left_slot, _right_slot = sorted(_cf_slots, key=lambda i: coords[i][1])
-        def _foot_of(player):
-            return str((player.get('Data', {}) or {}).get('Foot', '')).strip().lower()
-        def _weak_score(player):
-            data = player.get('Data', {}) or {}
-            def _num(value):
-                text = str(value).strip().lower()
-                for key, num in (('very high', 4), ('regularly', 4), ('high', 3), ('occasionally', 3), ('medium', 2), ('rarely', 2), ('low', 1), ('almost never', 1)):
-                    if key in text:
-                        return num
-                digits = ''.join(ch for ch in text if ch.isdigit())
-                return int(digits) if digits else 2
-            return _num(data.get('Weak Foot Accuracy', ''))
-        _a, _b = starters[_left_slot], starters[_right_slot]
+    # Xếp cặp theo chân thuận:
+    # - CF pair + LWF/RWF: đảo cánh (chân trái đứng phải, chân phải đứng trái)
+    # - LMF/RMF + LB/RB: chân thuận đúng cánh (trái đứng trái, phải đứng phải)
+    # Cùng chân thuận: người có chân thuận trội hơn (Weak Foot Accuracy thấp hơn)
+    # đứng đúng phía của chân thuận theo luật của cặp đó; bằng nhau giữ nguyên.
+    def _foot_of(player):
+        return str((player.get('Data', {}) or {}).get('Foot', '')).strip().lower()
+    def _weak_score(player):
+        data = player.get('Data', {}) or {}
+        text = str(data.get('Weak Foot Accuracy', '')).strip().lower()
+        for key, num in (('very high', 4), ('high', 3), ('medium', 2), ('low', 1)):
+            if key in text:
+                return num
+        digits = ''.join(ch for ch in text if ch.isdigit())
+        return int(digits) if digits else 2
+    def _arrange_pair(left_slot, right_slot, inverted):
+        _a, _b = starters[left_slot], starters[right_slot]
         _fa, _fb = _foot_of(_a), _foot_of(_b)
+        # Desired side for a left-footed player: right if inverted else left.
+        def _wants_left(foot):
+            return ('left' in foot) != inverted
         _swap = False
-        if 'left' in _fa and 'right' in _fb:
-            _swap = True  # left-footed must go right, right-footed left
+        if _fa and _fb and _fa != _fb and ('left' in _fa or 'right' in _fa) and ('left' in _fb or 'right' in _fb):
+            _swap = not _wants_left(_fa)  # A currently left; swap if A wants right
         elif _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
-            # Same dominant foot: the more one-footed (better dominant foot)
-            # takes that foot's correct side.
             if _weak_score(_a) != _weak_score(_b):
                 _better_is_a = _weak_score(_a) < _weak_score(_b)
-                if 'left' in _fa:
-                    _swap = _better_is_a  # better left foot belongs on the right
-                else:
-                    _swap = not _better_is_a  # better right foot belongs on the left
+                # Better dominant foot takes its correct side.
+                _better_wants_left = _wants_left(_fa)
+                _swap = (_better_is_a != _better_wants_left)
         if _swap:
-            starters[_left_slot], starters[_right_slot] = starters[_right_slot], starters[_left_slot]
-            _flip_a = second_half_by_slot.get(_left_slot)
-            _flip_b = second_half_by_slot.get(_right_slot)
+            _pos_a, _pos_b = starters[left_slot].get('Position'), starters[right_slot].get('Position')
+            starters[left_slot], starters[right_slot] = starters[right_slot], starters[left_slot]
+            starters[left_slot]['Position'] = _pos_a
+            starters[right_slot]['Position'] = _pos_b
+            _flip_a = second_half_by_slot.get(left_slot)
+            _flip_b = second_half_by_slot.get(right_slot)
             if _flip_b is not None:
-                second_half_by_slot[_left_slot] = _flip_b
+                _flip_b['Position'] = _pos_a
+                second_half_by_slot[left_slot] = _flip_b
             else:
-                second_half_by_slot.pop(_left_slot, None)
+                second_half_by_slot.pop(left_slot, None)
             if _flip_a is not None:
-                second_half_by_slot[_right_slot] = _flip_a
+                _flip_a['Position'] = _pos_b
+                second_half_by_slot[right_slot] = _flip_a
             else:
-                second_half_by_slot.pop(_right_slot, None)
+                second_half_by_slot.pop(right_slot, None)
+    _cf_slots = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == 'CF']
+    if len(_cf_slots) == 2:
+        _l, _r = sorted(_cf_slots, key=lambda i: coords[i][1])
+        _arrange_pair(_l, _r, inverted=True)
+    for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
+        _li = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _lp]
+        _ri = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _rp]
+        if len(_li) == 1 and len(_ri) == 1:
+            _arrange_pair(_li[0], _ri[0], inverted=_inv)
 
     # Render với tọa độ cứng (đảm bảo đẹp)
     for i, p in enumerate(starters):
