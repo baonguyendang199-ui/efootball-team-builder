@@ -1130,9 +1130,28 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _df_eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
     _scraped_rating = int(_info.get('Rating', 0) or 0)
     _auto_max_rating = int(_info.get('Auto Max Rating', 0) or 0)
+    _precise = _info.get('Auto Max Precise')
+    if _precise:
+        # Rating xét/lưu là số nguyên floor(precise) — cổng trùng thẻ
+        # so với rating nguyên trong kho, không so precise thập phân
+        # (vd precise 98.83 lưu 98, kho đã có bản 98 là trùng).
+        _auto_max_rating = int(math.floor(float(_precise)))
     _rating = _auto_max_rating if _auto_max_rating else _scraped_rating + 4
     _pos = str(_info.get('Position', '')).upper()
     _club, _nation, _league = _info.get('Club', ''), _info.get('Nation', ''), _info.get('League', '')
+    if rating_override is None and (not str(_league).strip()
+                                   or str(_league).strip().lower().startswith('other')):
+        # PESDB hay trả league chung chung kiểu "Other (Europe)" cho
+        # thẻ POTW (vd Fábio Silva Dortmund) trong khi kho ghi
+        # Bundesliga — chuẩn hoá theo map club->league suy ra từ sheet
+        # để cổng trùng đúng Club/Nation/League hoạt động. Chỉ áp
+        # dụng cho dữ liệu cào về; user tự chỉnh league (rating_override)
+        # thì tôn trọng giá trị đã chỉnh.
+        _sheet_map, _ = derive_club_league_map(df)
+        for _mc, _ml in _sheet_map.items():
+            if _norm_club_key(_mc) == _norm_club_key(_club):
+                _league = _ml
+                break
     _type = normalize_player_type(_info.get('Player_Type', 'NON-EPIC'))
     _base4 = _rating
     if _auto_max_rating:
@@ -1499,10 +1518,12 @@ def build_verdict_payload(df, mode, orig):
         _num(_r.get('Effective_League_Rating', _r.get('Rating', 0))),
         _num(_r.get('Epic_Priority', 1)), _num(_r.get('Top23_Count', 0)),
     ] for _, _r in _eff.iterrows()]
+    _sheet_map, _ = derive_club_league_map(df)
     return {
         'rows': _rows, 'mode': mode, 'orig': orig,
         'targets': {'club': list(target_clubs), 'nation': list(target_nations),
                     'league': list(target_leagues)},
+        'sheetClubLeague': _sheet_map,
     }
 
 def get_player_rank(df, row, group_by, max_size=23):

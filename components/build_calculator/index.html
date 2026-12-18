@@ -204,8 +204,16 @@ function updateHeroTeam(){const hc=document.getElementById("heroClub");
  if(hl&&hl.firstChild)hl.firstChild.textContent=`🏆 ${S.edit.league||""} · `}
 function computeVerdict(cand,vd){
  const rows=vd.rows||[],T=vd.targets||{club:[],nation:[],league:[]};
- const rating=Math.trunc(+cand.rating||0),pos=String(cand.position||"").toUpperCase();
- const club=cand.club||"",nation=cand.nation||"",league=cand.league||"";
+ const rating=Math.floor(+cand.rating||0),pos=String(cand.position||"").toUpperCase();
+ const club=cand.club||"",nation=cand.nation||"";
+ let league=cand.league||"";
+ // PESDB trả league chung chung "Other (Europe)" cho một số POTW
+ // (vd Fábio Silva Dortmund) trong khi kho ghi Bundesliga — chuẩn hoá
+ // theo map club->league của sheet để cổng trùng triple hoạt động,
+ // khớp Python evaluate_candidate_pick.
+ if(!String(league).trim()||String(league).trim().toLowerCase().startsWith("other")){
+  const sm=vd.sheetClubLeague||(typeof S!=="undefined"&&S?S.sheetClubLeague:null)||{};
+  for(const[c,l]of Object.entries(sm))if(normClubKey(c)===normClubKey(club)){league=l;break}}
  const type=String(cand.cardType||"NON-EPIC").toUpperCase();
  const nameLow=String(cand.name||"").trim().toLowerCase();
  let score=rating;const reasons=[];
@@ -430,6 +438,12 @@ function initState(){const p=A.payload,scraped=p.specials||[];
  for(const[c,l]of Object.entries(S.edit.clubLeagueLearned||{}))
   if(!isSheetClub(c)){S.learnedClubLeague[c]=l;S.clubLeague[c]=l}
  S.edit.clubLeagueLearned={...S.learnedClubLeague};
+ // League cào về chung chung ("Other (Europe)") + club đã biết trong
+ // sheet -> điền league thật của club đó ngay từ đầu (form, hero,
+ // verdict và lúc lưu đều đúng triple).
+ if(!String(S.edit.league||"").trim()
+    ||String(S.edit.league).trim().toLowerCase().startsWith("other")){
+  const auto=leagueForClub(S.edit.club);if(auto)S.edit.league=auto}
  if(S.edit.position)S.pos=S.edit.position}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
