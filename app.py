@@ -1119,14 +1119,6 @@ def get_player_rank(df, row, group_by, max_size=23):
     except KeyError:
         return None
 
-@st.cache_data(ttl=0)
-def get_all_known_skills():
-    """Get all unique skills from POSITION_SKILLS_PRIORITY"""
-    all_skills = set()
-    for skills_list in POSITION_SKILLS_PRIORITY.values():
-        all_skills.update(skills_list)
-    return sorted(list(all_skills))
-
 def _parse_bool(val) -> bool:
     """Parse boolean from Google Sheets cell (handles TRUE/True/1/YES/''/False etc.)."""
     return str(val).strip().upper() in ("TRUE", "YES", "1", "Y")
@@ -1422,162 +1414,6 @@ def calculate_top23_count(df: pd.DataFrame) -> pd.DataFrame:
     df.loc[is_target_nation & is_top23_nation, 'Top23_Count'] += 1
 
     return df
-
-# --- SKILL INVENTORY MANAGEMENT (Google Sheets) ---
-@st.cache_data(ttl=10)
-def get_inventory_from_gsheet():
-    """Read skill inventory from Google Sheets"""
-    try:
-        client = get_gsheet_connection()
-        spreadsheet = client.open_by_key(st.secrets["spreadsheet_id"])
-        
-        # Tìm hoặc tạo sheet "Skill_Inventory"
-        try:
-            sheet = spreadsheet.worksheet("Skill_Inventory")
-        except:
-            # Nếu chưa có sheet, tạo mới
-            sheet = spreadsheet.add_worksheet(title="Skill_Inventory", rows=100, cols=2)
-            sheet.update([["Skill Name", "Quantity"]])
-            return {}
-        
-        data = sheet.get_all_records()
-        
-        if not data:
-            return {}
-        
-        # Convert to dict
-        inventory = {}
-        for row in data:
-            skill_name = str(row.get('Skill Name', '')).strip()
-            quantity = row.get('Quantity', 0)
-            
-            if skill_name:
-                try:
-                    inventory[skill_name] = int(quantity)
-                except:
-                    inventory[skill_name] = 0
-        
-        return inventory
-        
-    except Exception as e:
-        st.error(f"❌ Error reading inventory from Google Sheets: {e}")
-        return {}
-
-def save_skill_inventory_to_gsheet(inventory):
-    """Save skill inventory to Google Sheets"""
-    try:
-        client = get_gsheet_connection()
-        spreadsheet = client.open_by_key(st.secrets["spreadsheet_id"])
-        
-        # Tìm hoặc tạo sheet
-        try:
-            sheet = spreadsheet.worksheet("Skill_Inventory")
-        except:
-            sheet = spreadsheet.add_worksheet(title="Skill_Inventory", rows=100, cols=2)
-        
-        # Prepare data
-        rows = [["Skill Name", "Quantity"]]
-        for skill_name, quantity in sorted(inventory.items()):
-            if quantity > 0:  # Chỉ lưu skills có số lượng > 0
-                rows.append([skill_name, int(quantity)])
-        
-        # Clear and update
-        sheet.clear()
-        sheet.update(rows)
-        
-        # Clear cache để load lại data mới
-        st.cache_data.clear()
-        
-        return True
-        
-    except Exception as e:
-        st.error(f"❌ Error saving inventory: {e}")
-        return False
-
-# --- GK INVENTORY SYSTEM ---
-GK_SKILLS_PRIORITY_LIST = [
-    "GK Low Punt", "GK High Punt", "GK Long Throw", "GK Penalty Saver", 
-    "Fighting Spirit", "Low Lofted Pass", "One-touch Pass", "Through Passing", 
-    "Weighted Pass", "Outside Curler", "Sole Control", "Heel Trick", "Captaincy"
-]
-
-@st.cache_data(ttl=10)
-def get_gk_inventory_from_gsheet():
-    """Read GK skill inventory separately"""
-    try:
-        client = get_gsheet_connection()
-        spreadsheet = client.open_by_key(st.secrets["spreadsheet_id"])
-        
-        try:
-            sheet = spreadsheet.worksheet("GK_Inventory")
-        except:
-            # Nếu chưa có, tạo mới và KHỞI TẠO list skill mặc định = 0
-            sheet = spreadsheet.add_worksheet(title="GK_Inventory", rows=50, cols=2)
-            # Init data
-            rows = [["Skill Name", "Quantity"]]
-            for skill in GK_SKILLS_PRIORITY_LIST:
-                rows.append([skill, 0])
-            sheet.update(rows)
-            return {k: 0 for k in GK_SKILLS_PRIORITY_LIST}
-        
-        data = sheet.get_all_records()
-        inventory = {k: 0 for k in GK_SKILLS_PRIORITY_LIST} # Default 0
-        
-        for row in data:
-            skill = str(row.get('Skill Name', '')).strip()
-            qty = row.get('Quantity', 0)
-            if skill: inventory[skill] = int(qty)
-            
-        return inventory
-    except Exception as e:
-        st.error(f"❌ GK Inventory error: {e}")
-        return {}
-
-def save_gk_inventory_to_gsheet(inventory):
-    """Save GK inventory"""
-    try:
-        client = get_gsheet_connection()
-        spreadsheet = client.open_by_key(st.secrets["spreadsheet_id"])
-        try:
-            sheet = spreadsheet.worksheet("GK_Inventory")
-        except:
-            sheet = spreadsheet.add_worksheet(title="GK_Inventory", rows=50, cols=2)
-        
-        rows = [["Skill Name", "Quantity"]]
-        for skill, qty in inventory.items():
-            rows.append([skill, int(qty)])
-        
-        sheet.clear()
-        sheet.update(rows)
-        st.cache_data.clear()
-        return True
-    except Exception as e:
-        st.error(f"❌ Error saving GK inventory: {e}")
-        return False
-
-def update_inventory_count(skill_name, delta, is_gk=False):
-    """Hàm update thông minh: Tự chọn kho dựa vào is_gk"""
-    try:
-        if is_gk:
-            inventory = get_gk_inventory_from_gsheet()
-        else:
-            inventory = get_inventory_from_gsheet()
-            
-        current = inventory.get(skill_name, 0)
-        new_count = max(0, current + delta)
-        inventory[skill_name] = new_count
-        
-        if is_gk:
-            return save_gk_inventory_to_gsheet(inventory)
-        else:
-            return save_skill_inventory_to_gsheet(inventory)
-    except Exception as e:
-        st.error(f"⚠️ Update error: {e}")
-        return False
-
-def get_inventory():
-    """Get inventory (with cache)"""
-    return get_inventory_from_gsheet()
 
 # --- CONFIG ---
 MAX_SQUAD_SIZE = 23
@@ -2384,7 +2220,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     if pool_df.empty: return []
 
     # Start from each card's base rating. Booster ratings depend on the 23 players
-    # that are actually selected, so inventory-wide effective ratings are not a
+    # that are actually selected, so collection-wide effective ratings are not a
     # valid objective for the first squad build.
     pool_df['_build_rating'] = pool_df['Rating']
 
@@ -3972,17 +3808,7 @@ def main():
                 st.session_state.current_tab = "players"
 
         elif main_menu == "🎮 Manage Skills":
-            sub_menu = st.radio(
-                "🛠️ Skills",
-                ["Manage", "Skill Inventory"],
-                index=0
-            )
-            if sub_menu == "Manage":
-                st.session_state.current_tab = "skills"
-            elif sub_menu == "Skill Inventory":
-                st.session_state.current_tab = "inventory"
-            else:
-                st.session_state.current_tab = "skills"
+            st.session_state.current_tab = "skills"
 
 
         # Tools removed
@@ -3993,10 +3819,6 @@ def main():
         # === DEBUG MODE ===
         st.divider()
         if st.checkbox("🐛 Debug Mode"):
-            st.caption("**Inventory State:**")
-            inv = get_inventory()
-            st.json(inv if inv else {"status": "empty"})
-
             st.caption("**Session State:**")
             st.write({
                 'current_tab': st.session_state.current_tab,
@@ -4850,40 +4672,25 @@ def main():
                                 st.error(f"Error: {e}")
 
     elif current_tab == 'skills':
-        st.header("🎮 Manage Skills & Training")
+        st.header("🎮 Skill gợi ý cho cầu thủ")
         
         # --- CONFIG ---
         MAX_SKILLS = 10  # Efootball giới hạn 10 skills (5 gốc + 5 thêm)
         MAX_ADDED_SLOTS = 5
         ITEMS_PER_PAGE = 24
 
-        # --- HELPER: Dialog Training (Trái tim của bản nâng cấp) ---
-        @st.dialog("🏋️ Training Center")
-        def show_training_modal(idx, row, current_inventory): # current_inventory được truyền từ bên ngoài vào
-            """Popup xử lý training thông minh"""
+        # --- HELPER: Dialog xem skill cần thêm ---
+        @st.dialog("🎯 Skill cần thêm")
+        def show_skill_targets_modal(idx, row):
+            """Hiển thị các skill còn cần thêm cho một cầu thủ, không dùng kho."""
             p_name = row['Player']
             p_pos = str(row['Position']).strip()
-            
-            # --- CHECK GK MODE ---
-            is_gk = p_pos == 'GK'
-            
-            # Nếu là GK, ta PHẢI dùng kho GK, bất kể current_inventory truyền vào là gì
-            # (Để an toàn, ta load lại kho GK ở đây nếu cần, hoặc giả định bên ngoài truyền đúng)
-            # Tuy nhiên, để code bên ngoài gọn, ta sẽ load đè nếu là GK
-            if is_gk:
-                training_inventory = get_gk_inventory_from_gsheet()
-                st.info("🧤 Using GK Skill Inventory")
-            else:
-                training_inventory = current_inventory # Dùng kho thường
-            
-            # ... (Phần hiển thị Header, Skill hiện có giữ nguyên) ...
-            # Copy lại đoạn hiển thị Header từ code cũ vào đây
-            # ...
-            base_skills = [s.strip() for s in str(row.get('Skills', '')).split(',') if s.strip()]
-            added_skills = [s.strip() for s in str(row.get('Added Skills', '')).split(',') if s.strip()]
+            is_potw = "POTW" in str(row.get('Player Type', '')).upper()
+            base_skills = [x.strip() for x in str(row.get('Skills', '')).split(',') if x.strip()]
+            added_skills = [x.strip() for x in str(row.get('Added Skills', '')).split(',') if x.strip()]
             used_slots = len(added_skills)
             remaining_slots = MAX_ADDED_SLOTS - used_slots
-            
+
             c1, c2 = st.columns([1, 3])
             with c1:
                 pid = str(row.get('Player ID', '')).strip()
@@ -4892,77 +4699,53 @@ def main():
             with c2:
                 st.subheader(p_name)
                 st.caption(f"{p_pos} | {row['Rating']} | {row['Club']}")
-                st.progress(used_slots / MAX_ADDED_SLOTS, text=f"Slot: {used_slots}/{MAX_ADDED_SLOTS}")
+                st.progress(min(used_slots, MAX_ADDED_SLOTS) / MAX_ADDED_SLOTS, text=f"Added Skills: {used_slots}/{MAX_ADDED_SLOTS}")
+
+            st.markdown("**Skill gốc:**")
+            st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
+            st.markdown("**Skill đã thêm:**")
+            st.write(", ".join(added_skills) if added_skills else "Chưa thêm skill nào")
             st.divider()
-            st.markdown("**Current Skills:**")
-            skill_badges = ""
-            for s in base_skills: skill_badges += f"<span style='background:rgba(255,255,255,0.1);padding:2px 8px;border-radius:10px;font-size:0.8em;margin:2px;display:inline-block'>⭐ {s}</span>"
-            for s in added_skills: skill_badges += f"<span style='background:rgba(74, 222, 128, 0.2);color:#4ade80;padding:2px 8px;border-radius:10px;font-size:0.8em;margin:2px;display:inline-block'>✅ {s}</span>"
-            st.markdown(skill_badges, unsafe_allow_html=True)
-            
+
             if remaining_slots <= 0:
-                st.warning("🔒 Slot full!")
+                st.success("✅ Cầu thủ này đã đủ 5 Added Skills.")
                 return
-            st.divider()
-            
-            # --- LOGIC STRICT TARGETS ---
+
             bench_mode = is_bench_player(row.get('Is Bench', False))
             if bench_mode:
-                target_skills = get_bench_target_skills(p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), remaining_slots)
-            else:
-                all_missing = get_recommended_skills(
-                    p_pos,
-                    str(row.get('Skills', '')),
-                    str(row.get('Added Skills', '')),
-                    15,
-                    is_bench=False,
+                target_skills = get_bench_target_skills(
+                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), remaining_slots
                 )
-                target_skills = all_missing[:remaining_slots]
+            else:
+                target_skills = get_recommended_skills(
+                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), 15, is_bench=False
+                )[:remaining_slots]
 
             if not target_skills:
-                st.info("No skill specified.")
+                st.success("✅ Không còn skill ưu tiên nào cần thêm.")
                 return
 
-            options_map = {}
-            valid_options = []
-            
-            for skill in target_skills:
-                # Dùng training_inventory đã chọn đúng loại
-                stock = training_inventory.get(skill, 0)
-                if stock > 0:
-                    label = f"🟢 {skill} (Kho: {stock})"
-                else:
-                    label = f"🔴 {skill} (Out of stock)"
-                valid_options.append(skill)
-                options_map[skill] = label
-            
-            st.markdown(f"#### 🎯 Targets ({'GK' if is_gk else 'Field'})")
+            st.markdown(f"#### 🎯 {len(target_skills)} skill cần thêm")
+            for number, skill in enumerate(target_skills, start=1):
+                st.markdown(f"**{number}. {skill}**")
+
+            if is_potw:
+                st.info("🔒 Thẻ POTW không thêm skill được; danh sách trên chỉ để tham khảo.")
+                return
+
             selected = st.multiselect(
-                "Choose skill:", options=valid_options, format_func=lambda x: options_map.get(x, x),
-                default=[s for s in valid_options if training_inventory.get(s, 0) > 0],
-                max_selections=remaining_slots
+                "Đánh dấu skill đã thêm trong game:",
+                options=target_skills,
+                default=[],
+                max_selections=remaining_slots,
             )
-            
-            # Validate
-            out_of_stock = [s for s in selected if training_inventory.get(s, 0) <= 0]
-            
-            col_save1, col_save2 = st.columns(2)
-            with col_save2:
-                btn_disabled = len(selected) == 0 or len(out_of_stock) > 0
-                if out_of_stock: st.error(f"⚠️ Out of stock: {', '.join(out_of_stock)}")
-                
-                if st.button("💾 Confirm add", type="primary", use_container_width=True, disabled=btn_disabled):
-                    new_added = added_skills + selected
-                    df.at[idx, 'Added Skills'] = ", ".join(new_added)
-                    if save_data_to_gsheet(df):
-                        # GỌI HÀM UPDATE VỚI FLAG is_gk
-                        for s in selected:
-                            update_inventory_count(s, -1, is_gk=is_gk)
-                        
-                        st.toast("Success!", icon="🎉")
-                        st.cache_data.clear()
-                        time.sleep(1)
-                        st.rerun()
+            if st.button("💾 Lưu skill đã thêm", type="primary", use_container_width=True, disabled=len(selected) == 0):
+                df.at[idx, 'Added Skills'] = ", ".join(added_skills + selected)
+                if save_data_to_gsheet(df):
+                    st.toast("Đã lưu!", icon="🎉")
+                    st.cache_data.clear()
+                    time.sleep(0.5)
+                    st.rerun()
 
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
         with st.container(border=True):
@@ -4977,7 +4760,7 @@ def main():
                 ft_pos = st.multiselect("Position", sorted(df['Position'].unique().tolist()), placeholder="Position", label_visibility="collapsed")
             with f3:
                 # CẬP NHẬT OPTIONS ĐÚNG YÊU CẦU
-                status_opts = ["Trainable", "Missing skills to add", "Full skills", "All"]
+                status_opts = ["Chưa đủ skill", "Đủ skill", "All"]
                 ft_status = st.selectbox(
                     "Status", 
                     status_opts, 
@@ -4993,12 +4776,7 @@ def main():
                     min_r, max_r = int(df['Rating'].min()), int(df['Rating'].max())
                     rt_range = st.slider("Rating", min_r, max_r, (min_r, max_r))
 
-        # --- 2. XỬ LÝ DỮ LIỆU & PHÂN LOẠI GK/FIELD ---
-        
-        # [QUAN TRỌNG] Load CẢ 2 kho để check chéo
-        inventory_field = get_inventory()
-        inventory_gk = get_gk_inventory_from_gsheet()
-        
+        # --- 2. XỬ LÝ DỮ LIỆU ---
         filtered_df = df.copy()
         
         # A. SEARCH & BASIC FILTER
@@ -5020,54 +4798,25 @@ def main():
             
         filtered_df = filtered_df[(filtered_df['Rating'] >= rt_range[0]) & (filtered_df['Rating'] <= rt_range[1])]
 
-        # --- B. LOGIC PHÂN LOẠI TRẠNG THÁI (GK AWARENESS) ---
+        # --- B. PHÂN LOẠI THEO SỐ SKILL CÒN THIẾU ---
         def classify_status_smart(row):
-            # 1. Check Full / Locked
             is_potw = "POTW" in str(row['Player Type']).upper()
             added = [x for x in str(row.get('Added Skills', '')).split(',') if x.strip()]
-            bench_mode = is_bench_player(row.get('Is Bench', False))
-
-            if is_potw:
-                return "Full skills"
-
-            # 2. Xác định vị trí & Kho tương ứng
-            p_pos = str(row['Position']).strip()
-            is_gk = p_pos == 'GK'
-
-            # [QUAN TRỌNG] Choose kho để check stock
-            current_inv = inventory_gk if is_gk else inventory_field
-
-            # 3. Tính toán Strict Targets (Ưu tiên tuyệt đối)
             remaining_slots = MAX_ADDED_SLOTS - len(added)
+            if is_potw or remaining_slots <= 0:
+                return "Đủ skill"
+
+            p_pos = str(row['Position']).strip()
+            bench_mode = is_bench_player(row.get('Is Bench', False))
             if bench_mode:
-                strict_targets = get_bench_target_skills(p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), remaining_slots)
-            else:
-                all_missing = get_recommended_skills(
-                    p_pos,
-                    str(row.get('Skills', '')),
-                    str(row.get('Added Skills', '')),
-                    15,
-                    is_bench=False,
+                strict_targets = get_bench_target_skills(
+                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), remaining_slots
                 )
-                strict_targets = all_missing[:remaining_slots]
-
-            if not strict_targets and not bench_mode:
-                return "Full skills" # Không còn skill gợi ý nào
-            if bench_mode and not strict_targets:
-                # Bench player vẫn có thể cần Super Sub dù đã đủ 5 skill cũ
-                if normalize_skill_name('Super Sub') in [normalize_skill_name(s) for s in added]:
-                    return "Full skills"
-                return "Missing skills to add"
-
-            # 4. Check Stock trong kho tương ứng
-            # Chỉ cần 1 skill trong nhóm Strict Targets có hàng -> Trainable
-            has_stock = any(current_inv.get(s, 0) > 0 for s in strict_targets)
-
-            if has_stock:
-                return "Trainable"
             else:
-                missing_name = 'Super Sub' if bench_mode and normalize_skill_name('Super Sub') not in [normalize_skill_name(s) for s in added] else (strict_targets[0] if strict_targets else 'Super Sub')
-                return f"Missing skills to add ({missing_name})"
+                strict_targets = get_recommended_skills(
+                    p_pos, str(row.get('Skills', '')), str(row.get('Added Skills', '')), 15, is_bench=False
+                )[:remaining_slots]
+            return "Chưa đủ skill" if strict_targets else "Đủ skill"
 
         # Áp dụng logic
         filtered_df['Train_Status'] = filtered_df.apply(classify_status_smart, axis=1)
@@ -5142,50 +4891,17 @@ def main():
                             all_missing_ordered = get_recommended_skills(p_pos, p_skills, p_added, 15, is_bench=False)
                             strict_targets = all_missing_ordered[:remaining_slots]
 
-                        # LOGIC CHỌN KHO ĐỂ CHECK
-                        is_gk_player = p_pos == 'GK'
-                        if is_gk_player:
-                            check_inventory = get_gk_inventory_from_gsheet()
-                        else:
-                            check_inventory = inventory_field
-                            
-                        # Check Stock
-                        trainable_skills = [s for s in strict_targets if check_inventory.get(s, 0) > 0]
-                        
                         # C. QUYẾT ĐỊNH TRẠNG THÁI NÚT
-                        btn_disabled = True
-                        btn_type = "secondary"
-                        btn_label = "Checking..."
-
+                        btn_disabled = False
+                        btn_type = "primary" if strict_targets and not is_potw else "secondary"
                         if is_potw:
-                            btn_label = "🔒 POTW"
-                        elif bench_mode and normalize_skill_name('Super Sub') in [normalize_skill_name(s) for s in added_list]:
-                            if len(added_list) >= MAX_ADDED_SLOTS:
-                                btn_label = "✅ Bench Ready"
-                            elif not strict_targets:
-                                btn_label = "🤷‍♂️ Đủ Skill Top"
-                            elif len(trainable_skills) > 0:
-                                btn_label = f"🏋️ Train ({len(trainable_skills)})"
-                                btn_disabled = False
-                                btn_type = "primary"
-                            else:
-                                missing_top1 = strict_targets[0] if strict_targets else ""
-                                btn_label = f"⚠️ Missing: {missing_top1}"
-                                btn_disabled = True
-                        elif is_potw:
-                            btn_label = "🔒 POTW"
-                        elif n_added >= MAX_ADDED_SLOTS and not bench_mode:
-                            btn_label = "✅ Full Slots"
-                        elif not strict_targets:
-                            btn_label = "🤷‍♂️ Đủ Skill Top"
-                        elif len(trainable_skills) > 0:
-                            btn_label = f"🏋️ Train ({len(trainable_skills)})"
-                            btn_disabled = False
-                            btn_type = "primary"
+                            btn_label = "👀 Xem skill gợi ý"
+                        elif strict_targets:
+                            btn_label = f"🎯 Xem {len(strict_targets)} skill cần thêm"
+                        elif n_added >= MAX_ADDED_SLOTS:
+                            btn_label = "✅ Đủ 5 skill"
                         else:
-                            missing_top1 = strict_targets[0] if strict_targets else ""
-                            btn_label = f"⚠️ Missing: {missing_top1}"
-                            btn_disabled = True
+                            btn_label = "✅ Đủ skill gợi ý"
 
                         # D. RENDER CARD
                         slots_html = ""
@@ -5246,8 +4962,7 @@ def main():
                                     st.rerun()
 
                             if st.button(btn_label, key=f"tr_{idx}", disabled=btn_disabled, type=btn_type, use_container_width=True):
-                                # Pass the correct inventory depending on player position to avoid extra API calls
-                                show_training_modal(idx, row, inventory_gk if is_gk_player else inventory_field)
+                                show_skill_targets_modal(idx, row)
 
     elif current_tab == 'squad':
         st.header("⚽ Squad Management")
@@ -6091,201 +5806,6 @@ def main():
                                 except Exception as e:
                                     st.error(f"❌ Error saving: {e}")
             
-    elif current_tab == 'inventory':
-        st.header("📦 Skill Inventory Management")
-
-        # --- 1. CSS CUSTOM ---
-        st.markdown("""
-        <style>
-        .skill-card {
-            background-color: #1e293b; border-radius: 12px; padding: 15px;
-            border: 1px solid rgba(255,255,255,0.05); box-shadow: 0 4px 6px rgba(0,0,0,0.2);
-            text-align: center; height: 100%;
-        }
-        .skill-icon { font-size: 24px; margin-bottom: 5px; }
-        .skill-name { 
-            font-weight: 700; color: #f8fafc; font-size: 0.85rem; 
-            margin-bottom: 10px; min-height: 40px; display: flex; 
-            align-items: center; justify-content: center;
-        }
-        .stNumberInput label { display: none; }
-        .quantity-badge { font-size: 0.8rem; margin-bottom: 5px; text-transform: uppercase; }
-        .has-stock { color: #4ade80; font-weight: bold; }
-        .no-stock { color: #ef4444; }
-        </style>
-        """, unsafe_allow_html=True)
-
-        # --- 2. CHỌN KHO (FIELD vs GK) ---
-        inv_type = st.radio("📂 Choose Kho:", ["🏃 Player (Field)", "🧤 Goalkeeper (GK)"], horizontal=True)
-        is_gk_mode = "Goalkeeper (GK)" in inv_type
-
-        # --- 3. LOAD DATA TƯƠNG ỨNG ---
-        if is_gk_mode:
-            inventory = get_gk_inventory_from_gsheet()
-            # GK chỉ dùng đúng list priority đã định nghĩa, không có category phức tạp
-            target_skills = GK_SKILLS_PRIORITY_LIST
-            # Gom tất cả vào 1 nhóm duy nhất cho gọn
-            grouped_skills = {"🧤 Goalkeeper Skills": target_skills}
-            st.info("💡 This is a separate GK inventory. Skills here are not shared with regular players.")
-        else:
-            inventory = get_inventory()
-            all_skills = get_all_known_skills()
-            # Logic phân loại cũ cho Field Players
-            STRICT_CATEGORIES = {
-                "🎮 Dribbling": ["Sole Control", "Scissors Feint", "Double Touch", "Flip Flap", "Marseille Turn", "Sombrero", "Chop Turn", "Cut Behind & Turn", "Scotch Move", "Rabona"],
-                "⚽ Passing": ["Weighted Pass", "Pinpoint Crossing", "One-touch Pass", "Through Passing", "No Look Pass", "Low Lofted Pass", "Long Throw"],
-                "🎯 Shooting": ["First-time Shot", "Long Range Shooting", "Long-Range Curler", "Outside Curler", "Chip Shot Control", "Knuckle Shot", "Dipping Shot", "Rising Shot", "Acrobatic Finishing"],
-                "🛡️ Defense": ["Man Marking", "Track Back", "Acrobatic Clearance", "Interception", "Blocker", "Heading", "Aerial Superiority", "Sliding Tackle"],
-                "✨ Other": ["Captaincy", "Super Sub", "Fighting Spirit", "Gamesmanship", "Penalty Specialist", "Heel Trick"]
-            }
-            # Gom skill GK ra khỏi list Field (nếu muốn ẩn GK skills ở kho thường)
-            # Tuy nhiên code cũ bạn đang gộp chung, giờ ta chỉ hiển thị những gì không phải GK specific hoặc cứ để full
-            # Để đơn giản và đúng logic cũ: Field Inventory chứa tất cả skill (trừ những cái thuần GK nếu muốn lọc)
-            
-            grouped_skills = {k: [] for k in STRICT_CATEGORIES.keys()}
-            grouped_skills["❓ Unsorted"] = []
-            
-            # Helper map
-            skill_to_cat = {}
-            for cat, skills in STRICT_CATEGORIES.items():
-                for s in skills: skill_to_cat[s.lower().replace("-", " ").replace(" ", "")] = cat
-            
-            for skill in all_skills:
-                # Bỏ qua skill thuần GK ở kho Field (để đỡ rối)
-                if skill.startswith("GK "): continue 
-                
-                s_norm = skill.lower().replace("-", " ").replace(" ", "")
-                found = False
-                if s_norm in skill_to_cat:
-                    grouped_skills[skill_to_cat[s_norm]].append(skill)
-                    found = True
-                else:
-                    for cat, targets in STRICT_CATEGORIES.items():
-                        for t in targets:
-                            if t.lower().replace("-", " ").replace(" ", "") in s_norm:
-                                grouped_skills[cat].append(skill)
-                                found = True
-                                break
-                        if found: break
-                if not found: grouped_skills["❓ Unsorted"].append(skill)
-            
-            grouped_skills = {k: v for k, v in grouped_skills.items() if v}
-
-        # --- 4. SUMMARY ---
-        total_items = sum(inventory.values())
-        with st.container(border=True):
-            c1, c2, c3 = st.columns([2, 1, 1])
-            with c1:
-                st.markdown(f"### 🎒 Inventory ({'GK' if is_gk_mode else 'Field'}): <span style='color:#4ade80'>{total_items}</span> cards", unsafe_allow_html=True)
-            with c2:
-                if st.button("🔄 Refresh", use_container_width=True):
-                    st.cache_data.clear()
-                    st.rerun()
-            with c3:
-                if 'confirm_delete_inventory' not in st.session_state:
-                    st.session_state['confirm_delete_inventory'] = False
-
-                if st.button("🗑️ Delete this inventory", type="primary"):
-                    st.session_state['confirm_delete_inventory'] = True
-
-                if st.session_state.get('confirm_delete_inventory'):
-                    st.warning("⚠️ This will delete all inventory data. This action is irreversible.")
-                    col_yes, col_no = st.columns([1,1])
-                    with col_yes:
-                        if st.button("⚠️ Yes, delete everything", key="confirm_delete_yes", type="primary"):
-                            if is_gk_mode:
-                                save_gk_inventory_to_gsheet({k:0 for k in GK_SKILLS_PRIORITY_LIST})
-                            else:
-                                save_skill_inventory_to_gsheet({})
-                            st.session_state['confirm_delete_inventory'] = False
-                            st.rerun()
-                    with col_no:
-                        if st.button("Cancel", key="confirm_delete_cancel"):
-                            st.session_state['confirm_delete_inventory'] = False
-                            st.rerun()
-
-        st.write("") 
-
-        # --- 5. FORM EDIT ---
-        with st.form("inventory_form"):
-            tabs = st.tabs(list(grouped_skills.keys()))
-            new_values = {}
-
-            for tab_idx, (cat_name, skills_in_cat) in enumerate(grouped_skills.items()):
-                with tabs[tab_idx]:
-                    cols = st.columns(4)
-                    # Preserve explicit priority order for GK inventory; alphabetical for Field
-                    if is_gk_mode:
-                        skills_iter = skills_in_cat
-                    else:
-                        skills_iter = sorted(skills_in_cat)
-                    for i, skill in enumerate(skills_iter):
-                        current_qty = inventory.get(skill, 0)
-                        
-                        icon = "🧤" if is_gk_mode else "✨"
-                        if "Dribbling" in cat_name: icon = "🎮"
-                        elif "Passing" in cat_name: icon = "⚽"
-                        elif "Shooting" in cat_name: icon = "🎯"
-                        elif "Defense" in cat_name: icon = "🛡️"
-                        
-                        stock_class = "has-stock" if current_qty > 0 else "no-stock"
-                        stock_text = "In stock" if current_qty > 0 else "Out of stock"
-                        
-                        with cols[i % 4]:
-                            st.markdown(f"""
-                            <div class="skill-card">
-                                <div class="skill-icon">{icon}</div>
-                                <div class="skill-name">{skill}</div>
-                                <div class="quantity-badge {stock_class}">{stock_text}</div>
-                            </div>
-                            """, unsafe_allow_html=True)
-                            
-                            widget_key = f"inv_{'gk' if is_gk_mode else 'field'}_{skill}"
-                            val = st.number_input(
-                                f"{skill}", min_value=0, max_value=999, 
-                                value=int(current_qty), step=1, key=widget_key, 
-                                label_visibility="collapsed"
-                            )
-                            new_values[skill] = val
-                            st.write("") 
-
-            st.divider()
-            col_submit, col_info = st.columns([1, 3])
-            with col_submit:
-                submitted = st.form_submit_button("💾 UPDATE INVENTORY", type="primary", use_container_width=True)
-            with col_info:
-                st.caption("💡 You are editing the **" + ("GK" if is_gk_mode else "PLAYER") + " inventory. Please review carefully before saving.")
-
-        # --- 6. SAVE LOGIC ---
-        if submitted:
-            has_changes = False
-            final_inventory = {}
-            for skill, new_qty in new_values.items():
-                old_qty = inventory.get(skill, 0)
-                if new_qty != old_qty: has_changes = True
-                if new_qty > 0: final_inventory[skill] = int(new_qty)
-            
-            # Với GK, giữ nguyên các key bằng 0 để đảm bảo list priority luôn đủ
-            if is_gk_mode:
-                for k in GK_SKILLS_PRIORITY_LIST:
-                    if k not in final_inventory: final_inventory[k] = 0
-
-            if has_changes:
-                with st.spinner("Saving..."):
-                    success = False
-                    if is_gk_mode: success = save_gk_inventory_to_gsheet(final_inventory)
-                    else: success = save_skill_inventory_to_gsheet(final_inventory)
-                    
-                    if success:
-                        st.toast("✅ Saved successfully!", icon="💾")
-                        st.cache_data.clear()
-                        time.sleep(1)
-                        st.rerun()
-                    else:
-                        st.error("❌ Error saving.")
-            else:
-                st.toast("⚠️ No changes detected.", icon="ℹ️")
-
 
 if __name__ == "__main__":
     main()
