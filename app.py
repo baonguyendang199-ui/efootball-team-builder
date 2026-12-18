@@ -5924,15 +5924,37 @@ def main():
 
             elif st.session_state.add_mode == 'compare':
                 st.header("🎯 Nên lấy thẻ nào?")
-                st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng). App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
+                st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng), hoặc dán một link pack để app tự lấy mọi cầu thủ trong pack. App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
                 _links_text = st.text_area(
                     "Link PESDB (mỗi dòng một thẻ)",
                     height=140,
-                    placeholder="https://pesdb.net/efootball/players/...\nhttps://pesdb.net/efootball/players/...",
+                    placeholder="Link cầu thủ hoặc link pack, ví dụ:\nhttps://pesdb.net/efootball/packs/european-club-championship-2026-12-17",
                     key="compare_links",
                 )
                 if st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True):
-                    _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
+                        _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
+                    # Link pack -> tự tách link mọi cầu thủ trong pack
+                    _expanded = []
+                    for _ln in _links:
+                        if '/packs/' in _ln:
+                            try:
+                                with st.spinner("⏳ Đang mở pack, lấy link các cầu thủ..."):
+                                    _pack_html = fetch_pesdb_raw_html(_ln)
+                                _found = []
+                                for _href in re.findall(r'href=["\']([^"\']*/efootball/players/[^"\']+)["\']', _pack_html):
+                                    _full = _href if _href.startswith('http') else 'https://pesdb.net' + _href
+                                    if _full not in _found:
+                                        _found.append(_full)
+                                if _found:
+                                    st.info(f"📦 Pack có {len(_found)} cầu thủ — app sẽ so sánh tất cả.")
+                                    _expanded.extend(_found)
+                                else:
+                                    st.warning(f"Không tìm thấy cầu thủ nào trong pack: {_ln}")
+                            except Exception as _exc:
+                                st.error(f"Không mở được pack {_ln}: {_exc}")
+                        else:
+                            _expanded.append(_ln)
+                    _links = _expanded
                     if not _links:
                         st.warning("Hãy dán ít nhất 1 link PESDB.")
                     else:
