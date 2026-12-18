@@ -22,6 +22,7 @@ import gspread
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 import math
+import random
 
 st.set_page_config(
     page_title="Efootball Team Builder",
@@ -2134,7 +2135,41 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
 # CẬP NHẬT LOGIC: AUTO BUILD
 # ==========================================
 
-def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None):
+def get_feasible_formations(df, filter_col=None, filter_val=None):
+    """Return formations whose 11 starter slots can be filled from the pool."""
+    pool_df = df.copy()
+    if filter_col and filter_val and filter_val != "(All)":
+        pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
+    if pool_df.empty:
+        return []
+    pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
+    if len(pool_df) < 23:
+        return []
+
+    eligible_positions = []
+    for _, row in pool_df.iterrows():
+        positions = {str(row.get('Position', '')).strip().upper()}
+        positions.update(
+            pos.strip().upper()
+            for pos in str(row.get('Secondary Positions', '') or '').split(',')
+            if pos.strip()
+        )
+        eligible_positions.append(positions)
+
+    feasible = []
+    for formation_name, required_positions in FORMATIONS.items():
+        cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
+        for player_idx, positions in enumerate(eligible_positions):
+            for slot_idx, required_position in enumerate(required_positions):
+                if required_position in positions:
+                    cost_matrix[player_idx, slot_idx] = 0
+        row_indices, slot_indices = linear_sum_assignment(cost_matrix)
+        if all(cost_matrix[row_idx, slot_idx] < 1e9 / 2 for row_idx, slot_idx in zip(row_indices, slot_indices)):
+            feasible.append(formation_name)
+    return feasible
+
+
+def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None):
     """
     Tự động xây dựng đội hình tối ưu.
     CẬP NHẬT:
@@ -2174,10 +2209,18 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     # valid objective for the first squad build.
     pool_df['_build_rating'] = pool_df['Rating']
 
-    # Sort sơ bộ
-    pool_df = pool_df.sort_values(['_build_rating', 'Epic_Priority'], ascending=[False, True])
-    pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
-    pool_df = pool_df.reset_index(drop=True)
+    if sort_mode == 'random':
+        # Randomize both which card is kept for duplicate names and player priority.
+        pool_df = pool_df.sample(frac=1, random_state=random_seed)
+        pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
+        pool_df = pool_df.reset_index(drop=True)
+        rng = random.Random(random_seed)
+        pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
+    else:
+        # Sort sơ bộ
+        pool_df = pool_df.sort_values(['_build_rating', 'Epic_Priority'], ascending=[False, True])
+        pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
+        pool_df = pool_df.reset_index(drop=True)
 
     # --- LOGIC UNITED NATIONS ---
     if sort_mode == 'united_nations':
@@ -2223,7 +2266,9 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         eff_rating = row['_build_rating']
         rating_bonus = eff_rating / 100000.0
 
-        if sort_mode == 'rating_desc':
+        if sort_mode == 'random':
+            return row.get('_random_score', 0.0)
+        elif sort_mode == 'rating_desc':
             return eff_rating
         elif sort_mode == 'rating_asc':
             return max(1.0, 1000.0 - eff_rating) + rating_bonus
@@ -4818,7 +4863,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption("🤖 Choose your squad build mode and criteria. Random mode will pick 23 players from the selected rarity group.")
+            st.caption("🤖 Choose a build mode. Randomize Squad picks a random formation and 23 random players.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -4830,15 +4875,17 @@ def main():
                 filter_col = None
                 filter_val = None
                 sort_mode = 'rating_desc'
+                stat_category = None
+                stat_type = None
                 
                 with c1:
                     st.markdown("##### 1. Mode")
-                    build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats"], horizontal=True, label_visibility="collapsed")
+                    build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
                 
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
                     
-                    if build_mode == "By Team/League":
+                    if build_mode in ["By Team/League", "🎲 Randomize Squad"]:
                         # Giao diện chọn Team
                         col_a, col_b = st.columns(2)
                         with col_a:
@@ -4870,6 +4917,22 @@ def main():
                                 filter_col = team_type
                             else:
                                 st.selectbox("Value:", ["-"], disabled=True)
+                    if build_mode == "🎲 Randomize Squad":
+                        sort_mode = 'random'
+                        if 'random_squad_seed' not in st.session_state:
+                            st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                        feasible_formations = get_feasible_formations(df, filter_col, filter_val)
+                        formation_choices = feasible_formations or list(FORMATIONS.keys())
+                        if st.session_state.get('random_squad_formation') not in formation_choices:
+                            st.session_state.random_squad_formation = random.choice(formation_choices)
+                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**")
+                        if not feasible_formations:
+                            st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để tạo đủ 23 người cho bất kỳ sơ đồ nào.")
+                        if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
+                            current_formation = st.session_state.random_squad_formation
+                            other_formations = [name for name in formation_choices if name != current_formation]
+                            st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
+                            st.session_state.random_squad_seed = random.randrange(1_000_000_000)
                     elif build_mode == "By Stats":
                         # Giao diện chọn loại Squad
                         stat_category = st.radio(
@@ -4906,7 +4969,7 @@ def main():
             # --- TÍNH TOÁN VÀ HIỂN THỊ NGAY LẬP TỨC ---
             
             # 1. Kiểm tra nhanh dữ liệu (nếu chọn Team)
-            if build_mode == "By Team/League" and filter_col and filter_val and filter_val != "(All)":
+            if build_mode in ["By Team/League", "🎲 Randomize Squad"] and filter_col and filter_val and filter_val != "(All)":
                 check_df = df[df[filter_col].astype(str) == filter_val]
                 if check_df.empty:
                     st.warning(f"⚠️ No data for {filter_val}")
@@ -4929,9 +4992,17 @@ def main():
                 pass 
 
             if should_run:
-                # Dùng spinner để báo đang xử lý
-                with st.spinner("🤖 Scanning 80+ formations to find the optimal squad..."):
-                    found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
+                if build_mode == "🎲 Randomize Squad":
+                    found_name = st.session_state.random_squad_formation
+                    with st.spinner("🎲 Randomizing squad..."):
+                        best_squad = auto_build_squad(
+                            df, found_name, sort_mode='random',
+                            filter_col=filter_col, filter_val=filter_val,
+                            random_seed=st.session_state.random_squad_seed,
+                        )
+                else:
+                    with st.spinner(f"🤖 Scanning {len(FORMATIONS)} formations to find the optimal squad..."):
+                        found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
                 
             if not best_squad:
                 st.warning("⚠️ No suitable players found for squad formation!")
@@ -4941,7 +5012,7 @@ def main():
                 st.session_state['last_built_formation'] = found_name
 
                 if found_name:
-                    st.success(f"✅ Best optimal lineup (Starters): **{found_name}**")
+                    st.success(f"✅ {'Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)'}: **{found_name}**")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
                     missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
