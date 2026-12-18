@@ -1442,7 +1442,10 @@ def derive_club_league_map(df, learned=None):
     """Suy ra map club -> league từ sheet: league xuất hiện nhiều nhất
     cho mỗi club (hoà thì lấy bản ghi gần cuối sheet hơn). Trả về
     (map, conflicts) — conflicts: club có >1 league trong dữ liệu.
-    learned (user sửa tay trong phiên) ghi đè map suy ra."""
+    learned (user sửa tay trong phiên) chỉ bổ sung club CHƯA có trong
+    sheet; club đã biết thì league của sheet luôn thắng — sửa tay lệch
+    league (vd Barcelona + English League) chỉ áp dụng cho thẻ đang
+    chỉnh, không được học thành mapping."""
     _counts = {}
     if df is not None and 'Club' in df.columns and 'League' in df.columns:
         for _i, (_club, _league) in enumerate(
@@ -1462,9 +1465,10 @@ def derive_club_league_map(df, learned=None):
         _map[_slot['club']] = _best
         if len(_slot['leagues']) > 1:
             _conflicts[_slot['club']] = {k: v[0] for k, v in _slot['leagues'].items()}
+    _sheet_keys = {_norm_club_key(k) for k in _map}
     for _club, _league in (learned or {}).items():
         _club, _league = str(_club).strip(), str(_league).strip()
-        if _club and _league:
+        if _club and _league and _norm_club_key(_club) not in _sheet_keys:
             _map[_club] = _league
     return _map, _conflicts
 
@@ -7427,6 +7431,7 @@ def main():
                     _club_league_learned = st.session_state.get('club_league_learned') or {}
                     _club_league_map, _club_league_conflicts = derive_club_league_map(
                         df, _club_league_learned)
+                    _club_league_sheet_map, _ = derive_club_league_map(df)
                     _opt_clubs = sorted({*[x for x in df['Club'].astype(str).unique() if str(x).strip()],
                                          *_club_league_map.keys()})
                     _opt_leagues = sorted({*[x for x in df['League'].astype(str).unique() if str(x).strip()],
@@ -7465,6 +7470,7 @@ def main():
                              'league': data.get('League', ''),
                              'cardType': _type}),
                         clubLeagueMap=_club_league_map,
+                        clubLeagueSheetMap=_club_league_sheet_map,
                         saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
                         stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
                         key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
@@ -7476,10 +7482,18 @@ def main():
                         # thủ xong thì map suy ra từ sheet tự bao phủ.
                         _learned_new = _comp_value['edit'].get('clubLeagueLearned')
                         if isinstance(_learned_new, dict) and _learned_new:
-                            _merged_learned = dict(st.session_state.get('club_league_learned') or {})
+                            # Chỉ học club chưa có trong sheet; sửa tay
+                            # league của club đã biết (vd Barcelona +
+                            # English League) không thành mapping.
+                            _sheet_keys = {_norm_club_key(k)
+                                           for k in _club_league_sheet_map}
+                            _merged_learned = {
+                                k: v for k, v in
+                                (st.session_state.get('club_league_learned') or {}).items()
+                                if _norm_club_key(k) not in _sheet_keys}
                             for _lc, _ll in list(_learned_new.items())[:50]:
                                 _lc, _ll = str(_lc).strip(), str(_ll).strip()
-                                if _lc and _ll:
+                                if _lc and _ll and _norm_club_key(_lc) not in _sheet_keys:
                                     _merged_learned[_lc] = _ll
                             st.session_state['club_league_learned'] = _merged_learned
                         st.session_state[_edit_key] = _comp_value['edit']
@@ -7580,6 +7594,7 @@ def main():
                             # từ sửa tay trong phiên), như panel chính.
                             _fb_map, _ = derive_club_league_map(
                                 df, st.session_state.get('club_league_learned') or {})
+                            _fb_sheet_map, _ = derive_club_league_map(df)
                             _fb_id = (f"{data.get('Player_ID') or data.get('Player')}"
                                       f"_{data.get('Club', '')}_{data.get('League', '')}")
                             if st.session_state.get('_fb_identity') != _fb_id:
@@ -7600,7 +7615,11 @@ def main():
                                     or (st.session_state.get('club_new') or '').strip()
                                 _league_val = st.session_state.get('fb_league', '') \
                                     or (st.session_state.get('league_new') or '').strip()
-                                if _club_val and _league_val:
+                                # Chỉ học club chưa có trong sheet; club
+                                # đã biết sửa league tay chỉ áp dụng cho
+                                # thẻ này, lần sau vẫn tự điền league sheet.
+                                if (_club_val and _league_val and _norm_club_key(_club_val)
+                                        not in {_norm_club_key(k) for k in _fb_sheet_map}):
                                     _learned = dict(st.session_state.get('club_league_learned') or {})
                                     _learned[_club_val] = _league_val
                                     st.session_state['club_league_learned'] = _learned

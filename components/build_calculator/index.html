@@ -182,15 +182,20 @@ const POS=["GK","CB","LB","RB","DMF","CMF","LMF","RMF","AMF","LWF","RWF","SS","C
 // authoritative for compare mode and saving.
 function normNameJS(n){return String(n).normalize("NFD").replace(/[\u0300-\u036f]/g,"")
  .toLowerCase().replace(/[^a-z0-9 ]/g,"").trim()}
-// Club -> League auto-fill: map suy ra từ sheet (Python truyền xuống),
-// ghi đè bằng mapping user sửa tay (học trong phiên, gửi về Python lưu
+// Club -> League auto-fill: map suy ra từ sheet (Python truyền xuống).
+// Chỉ học mapping cho club CHƯA có trong sheet (gửi về Python lưu
 // session; lưu cầu thủ xong map từ sheet tự bao phủ các phiên sau).
+// Club đã biết mà user sửa league tay (vd Barcelona + English League):
+// giá trị giữ cho thẻ đang chỉnh + verdict dùng nó, nhưng KHÔNG học —
+// chọn lại club đó vẫn tự điền league của sheet.
 const normClubKey=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
  .toLowerCase().trim().replace(/\s+/g," ");
 function leagueForClub(club){const k=normClubKey(club);if(!k||!S||!S.clubLeague)return null;
  for(const[c,l]of Object.entries(S.clubLeague))if(normClubKey(c)===k)return l;return null}
+function isSheetClub(club){const k=normClubKey(club);if(!k||!S||!S.sheetClubLeague)return false;
+ return Object.keys(S.sheetClubLeague).some(c=>normClubKey(c)===k)}
 function learnClubLeague(club,league){club=String(club??"").trim();league=String(league??"").trim();
- if(!club||!league||!S)return;
+ if(!club||!league||!S||isSheetClub(club))return;
  S.clubLeague[club]=league;S.learnedClubLeague[club]=league;
  S.edit.clubLeagueLearned={...S.learnedClubLeague}}
 function updateHeroTeam(){const hc=document.getElementById("heroClub");
@@ -419,9 +424,12 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
  S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;
+ S.sheetClubLeague={...(A.clubLeagueSheetMap||A.clubLeagueMap||{})};
  S.clubLeague={...(A.clubLeagueMap||{})};
- S.learnedClubLeague={...(S.edit.clubLeagueLearned||{})};
- Object.assign(S.clubLeague,S.learnedClubLeague);
+ S.learnedClubLeague={};
+ for(const[c,l]of Object.entries(S.edit.clubLeagueLearned||{}))
+  if(!isSheetClub(c)){S.learnedClubLeague[c]=l;S.clubLeague[c]=l}
+ S.edit.clubLeagueLearned={...S.learnedClubLeague};
  if(S.edit.position)S.pos=S.edit.position}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
@@ -662,7 +670,8 @@ function bind(){
      const v=m[String(i.value).trim().toLowerCase()];if(v!==undefined)S.wfa=v}
    updateVerdict();scheduleSend()};
   // Sửa league tay (change = rời ô/chọn xong, không học từng ký tự gõ dở):
-  // ghi nhớ club hiện tại -> league này cho các lần chọn sau.
+  // chỉ ghi nhớ nếu club chưa có trong sheet; club đã biết thì giá trị
+  // tay chỉ áp dụng cho thẻ này, không thành mapping.
   if(i.dataset.edit==="league")i.onchange=()=>{
     S.edit.league=i.value;learnClubLeague(S.edit.club,i.value);
     updateHeroTeam();updateVerdict();scheduleSend()};
