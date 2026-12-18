@@ -2713,6 +2713,8 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         # depth. Recalculate the score before every selection so the Hungarian
         # assignment and bench draft can react to 1-7 / 8-10 / 11-23 tiers.
         pool_df['Build_Score'] = pool_df.apply(calculate_score, axis=1)
+        if sort_mode == 'rating_desc' and 'Club' in pool_df.columns:
+            pool_df['Build_Score'] = pool_df['Build_Score'] + (pool_df['Club'].astype(str) == 'FC Barcelona').astype(float) * 0.001
         final_squad, pool_df = _select_squad(pool_df)
         if not final_squad:
             break
@@ -2863,6 +2865,8 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
         scores = accuracy * 10000 + usage * 100 + rating
     else:
         scores = rating
+    if sort_mode == 'rating_desc' and 'Club' in pool_df.columns:
+        scores = scores + (pool_df['Club'].astype(str) == 'FC Barcelona').to_numpy(dtype=float) * 0.001
 
     position_names = ['GK', 'CB', 'LB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']
     position_index = {position: index for index, position in enumerate(position_names)}
@@ -2938,6 +2942,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     best_score = -float('inf')
     best_boosted_total = -float('inf')
     best_main_pos_count = -1
+    best_barca_count = -1
     best_squad = []
     best_formation_name = ""
 
@@ -2991,20 +2996,34 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             if assigned_pos == real_pos:
                 current_main_pos_count += 1
 
+        current_barca_count = sum(
+            1 for p in squad
+            if p.get('Player') != '---' and str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
+        )
+        current_barca_starters = sum(
+            1 for p in valid_starters
+            if str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
+        )
         # --- LOGIC SO SÁNH ---
         if current_total_score > best_score + 0.01:
             best_score = current_total_score
             best_boosted_total = boosted_total
             best_main_pos_count = current_main_pos_count
+            best_barca_count = current_barca_starters * 100 + current_barca_count
             best_squad = squad
             best_formation_name = form_name
         elif abs(current_total_score - best_score) <= 0.01:
             if boosted_total > best_boosted_total or (
-                boosted_total == best_boosted_total and current_main_pos_count > best_main_pos_count
+                boosted_total == best_boosted_total and (
+                    current_barca_starters * 100 + current_barca_count > best_barca_count
+                    or (current_barca_starters * 100 + current_barca_count == best_barca_count
+                        and current_main_pos_count > best_main_pos_count)
+                )
             ):
                 best_score = current_total_score
                 best_boosted_total = boosted_total
                 best_main_pos_count = current_main_pos_count
+                best_barca_count = current_barca_starters * 100 + current_barca_count
                 best_squad = squad
                 best_formation_name = form_name
 
