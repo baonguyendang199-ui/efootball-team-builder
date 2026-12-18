@@ -3104,6 +3104,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     _cf_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == 'CF']
     if len(_cf_players) == 2 and _same_foot_pair(_cf_players):
         _paired_positions.add('CF')
+    _cb_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == 'CB']
+    if len(_cb_players) == 3 or (len(_cb_players) == 2 and _same_foot_pair(_cb_players)):
+        _paired_positions.add('CB')
     for _lp, _rp in (('LWF', 'RWF'), ('LMF', 'RMF'), ('LB', 'RB')):
         _pair_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() in (_lp, _rp)]
         if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1 and _same_foot_pair(_pair_players):
@@ -3328,6 +3331,29 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         _ri = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _rp]
         if len(_li) == 1 and len(_ri) == 1:
             _arrange_pair(_li[0], _ri[0], inverted=_inv)
+    _cb_slots = sorted(
+        [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == 'CB'],
+        key=lambda i: coords[i][1])
+    if len(_cb_slots) == 2:
+        _arrange_pair(_cb_slots[0], _cb_slots[1], inverted=False)
+    elif len(_cb_slots) == 3:
+        # Best weak-foot accuracy plays in the middle; outer two by foot side.
+        _cb_players_now = [starters[i] for i in _cb_slots]
+        _middle_player = max(_cb_players_now, key=lambda pl: _weak_score(pl))
+        _outer_players = [pl for pl in _cb_players_now if pl is not _middle_player]
+        _ordered = [_outer_players[0], _middle_player, _outer_players[1]]
+        _flips = [second_half_by_slot.get(i) for i in _cb_slots]
+        _flip_by_player = {id(pl): fl for pl, fl in zip(_cb_players_now, _flips)}
+        for _slot, _player in zip(_cb_slots, _ordered):
+            starters[_slot] = _player
+            starters[_slot]['Position'] = 'CB'
+            _fl = _flip_by_player.get(id(_player))
+            if _fl is not None:
+                _fl['Position'] = 'CB'
+                second_half_by_slot[_slot] = _fl
+            else:
+                second_half_by_slot.pop(_slot, None)
+        _arrange_pair(_cb_slots[0], _cb_slots[2], inverted=False)
 
     # Render với tọa độ cứng (đảm bảo đẹp)
     for i, p in enumerate(starters):
