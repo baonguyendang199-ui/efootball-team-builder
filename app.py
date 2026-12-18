@@ -1460,6 +1460,10 @@ def is_valid_edit_position_formation(positions):
         return False
     if counts['LWF'] != counts['RWF']:
         return False
+    # The central axis needs at least two midfielders: a lone DMF with only
+    # wide midfielders beside him is not generated.
+    if counts['DMF'] + counts['CMF'] + counts['AMF'] < 2:
+        return False
     # At least one CF is always required (enforced by POSITION_LIMITS above);
     # an SS-only front is not generated.
     return counts['CF'] >= 1
@@ -5142,7 +5146,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, tối thiểu 1 DMF và 1 CF); Hai cánh luôn cân bằng LB/RB, LMF/RMF, LWF/RWF; Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
+            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, tối thiểu 1 DMF và 1 CF); Hai cánh luôn cân bằng LB/RB, LMF/RMF, LWF/RWF, tuyến giữa DMF/CMF/AMF ít nhất 2 người; Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5254,6 +5258,8 @@ def main():
                                 problems.append("cần 1–4 tiền đạo")
                             if counts['CF'] < 1:
                                 problems.append("cần ít nhất 1 CF")
+                            if counts['DMF'] + counts['CMF'] + counts['AMF'] < 2:
+                                problems.append("tuyến giữa DMF/CMF/AMF cần ít nhất 2 người")
                             if counts['LB'] != counts['RB'] or counts['LMF'] != counts['RMF'] or counts['LWF'] != counts['RWF']:
                                 problems.append("hai cánh phải cân bằng LB/RB, LMF/RMF, LWF/RWF")
                             st.warning(
