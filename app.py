@@ -3657,6 +3657,15 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 return num
         digits = ''.join(ch for ch in text if ch.isdigit())
         return int(digits) if digits else 2
+    def _usage_score(player):
+        # Tiebreak only, after accuracy: higher = uses the weak foot more.
+        data = player.get('Data', {}) or {}
+        text = str(data.get('Weak Foot Usage', '')).strip().lower()
+        for key, num in (('regularly', 4), ('occasionally', 3), ('rarely', 2)):
+            if key in text:
+                return num
+        digits = ''.join(ch for ch in text if ch.isdigit())
+        return int(digits) if digits else 1
     def _pair_should_swap(_a, _b, inverted):
         _fa, _fb = _foot_of(_a), _foot_of(_b)
         # Desired side for a left-footed player: right if inverted else left.
@@ -3665,9 +3674,12 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if _fa and _fb and _fa != _fb and ('left' in _fa or 'right' in _fa) and ('left' in _fb or 'right' in _fb):
             return not _wants_left(_fa)  # A currently left; swap if A wants right
         if _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
-            if _weak_score(_a) != _weak_score(_b):
-                _better_is_a = _weak_score(_a) < _weak_score(_b)
-                # Better dominant foot takes its correct side.
+            # Accuracy first, usage only breaks an accuracy tie: lower on
+            # both = more dominant preferred foot, takes its correct side.
+            _key_a = (_weak_score(_a), _usage_score(_a))
+            _key_b = (_weak_score(_b), _usage_score(_b))
+            if _key_a != _key_b:
+                _better_is_a = _key_a < _key_b
                 return _better_is_a != _wants_left(_fa)
         return False
 
@@ -3707,13 +3719,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             # badge only when they share a preferred foot); the middle CB
             # is whoever remains and shows no WF label.
             _cb_now = [_players[_i] for _i in _cb_slots]
-            _best = max(_cb_now, key=lambda _pl: (_weak_score(_pl), _pl.get('Rating', 0)))
+            _best = max(_cb_now, key=lambda _pl: (_weak_score(_pl), _usage_score(_pl), _pl.get('Rating', 0)))
             _rest = [_pl for _pl in _cb_now if _pl is not _best]
             # Partner on the other side: prefer the opposite preferred foot
             # (natural pairing), then the most dominant preferred foot.
             def _partner_key(_pl):
                 _same_foot = _foot_of(_pl) == _foot_of(_best)
-                return (_same_foot, _weak_score(_pl))
+                return (_same_foot, _weak_score(_pl), _usage_score(_pl))
             _partner = min(_rest, key=_partner_key)
             _middle = next(_pl for _pl in _rest if _pl is not _partner)
             for _slot, _player in zip(_cb_slots, [_best, _middle, _partner]):
