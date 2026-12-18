@@ -1120,13 +1120,18 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     trùng bản tốt hơn thì loại; POTW xét mặc định +3, còn lại +4).
     Dùng chung cho so sánh nhiều thẻ và preview realtime ở Add/Upgrade."""
     _df_eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
-    _rating = int(_info.get('Rating', 0) or 0) + 4  # quy ước Max OVR + 4
+    _scraped_rating = int(_info.get('Rating', 0) or 0)
+    _auto_max_rating = int(_info.get('Auto Max Rating', 0) or 0)
+    _rating = _auto_max_rating if _auto_max_rating else _scraped_rating + 4
     _pos = str(_info.get('Position', '')).upper()
     _club, _nation, _league = _info.get('Club', ''), _info.get('Nation', ''), _info.get('League', '')
     _type = normalize_player_type(_info.get('Player_Type', 'NON-EPIC'))
     _base4 = _rating
-    _default_plus = 3 if _type == 'POTW' else 4
-    _rating = _base4 - 1 if _type == 'POTW' else _base4
+    if _auto_max_rating:
+        _default_plus = _auto_max_rating - _scraped_rating
+    else:
+        _default_plus = 3 if _type == 'POTW' else 4
+        _rating = _base4 - 1 if _type == 'POTW' else _base4
     if rating_override is not None:
         # Người dùng tự chỉnh rating trong preview: xét đúng con số đó
         _base4 = int(rating_override)
@@ -1295,7 +1300,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     else:
         _verdict = "✅ Nên lấy"
     # Kịch bản +3 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
-    _rating3 = _base4 if _type == 'POTW' else _base4 - 1
+    _rating3 = _base4 - 1
     _enters3 = []
     _reasons3 = []
     _fail3 = []
@@ -1338,11 +1343,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _reasons3.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} là nâng cấp +{_rating3 - _best_same}")
     if _enters and not _dup_better:
         if _dup3:
-            _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): đã có bản {_best_same} trong kho bằng/tốt hơn — loại, không lấy")
+            _reasons.append(f"⚠️ Nếu rating chỉ {_rating3}: đã có bản {_best_same} trong kho bằng/tốt hơn — loại, không lấy")
         elif _enters3:
-            _reasons.append(f"✅ Nếu chỉ +3 ({_rating3}): vẫn vào Top 23 {', '.join(_enters3)} — lấy được cả hai trường hợp")
+            _reasons.append(f"✅ Nếu rating chỉ {_rating3}: vẫn vào Top 23 {', '.join(_enters3)} — lấy được cả hai trường hợp")
         else:
-            _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn +4 ({_rating})")
+            _reasons.append(f"⚠️ Nếu rating chỉ {_rating3}: không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn đạt {_rating}")
     # Kịch bản +5 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
     _rating5 = _base4 + 1
     _enters5 = []
@@ -1397,7 +1402,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _why3_text = _why_text(_fail3, _rating3)
     _why5_text = _why_text(_fail5, _rating5)
     return {
-        'Player': _info['Player'], 'URL': _url, 'Rating': _base4, 'DefaultPlus': _default_plus, 'Position': _pos,
+        'Player': _info['Player'], 'URL': _url, 'Rating': _rating, 'DefaultPlus': _default_plus, 'Position': _pos,
         'Club': _club, 'Nation': _nation, 'League': _league,
         'Type': _type, 'Form': _form, 'Score': round(_score, 1),
         'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
@@ -4039,6 +4044,274 @@ def auto_update_target_lists(df):
     return updated
 
 
+# ==================== AUTO MAX RATING (port of eFootball.Run calculator) ====================
+# Mirrors the calculator's Auto Max: manager proficiency 90, manager boosts
+# Finishing/Offensive Awareness +1, card special boosters at their grade,
+# and an auto-picked Normal Booster +1 only when the card has exactly one
+# special booster. Build allocation is solved exactly (DP) for max precise OVR.
+_CALC_HEIGHT_COEF = [186, 136, 49, 49, 61, 37, 12, 12, 37, 49, 49, 62, 99]
+_CALC_STAT_COEF = {
+    'Offensive Awareness': [0, 14, 61, 61, 61, 98, 98, 98, 171, 159, 159, 173, 210],
+    'Ball Control': [13, 27, 86, 86, 122, 171, 171, 171, 196, 159, 159, 210, 123],
+    'Dribbling': [0, 14, 61, 61, 37, 98, 110, 122, 122, 159, 159, 123, 62],
+    'Tight Possession': [0, 0, 37, 37, 24, 49, 73, 61, 73, 86, 86, 86, 37],
+    'Low Pass': [27, 41, 61, 61, 122, 208, 135, 135, 196, 73, 73, 99, 37],
+    'Lofted Pass': [40, 68, 147, 147, 122, 159, 196, 196, 159, 98, 98, 74, 12],
+    'Finishing': [0, 27, 24, 24, 37, 73, 86, 86, 184, 159, 159, 284, 358],
+    'Place Kicking': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
+    'Curl': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
+    'Heading': [0, 55, 24, 24, 61, 24, 12, 12, 24, 24, 24, 25, 62],
+    'Defensive Awareness': [13, 286, 147, 147, 220, 86, 49, 49, 24, 12, 12, 0, 0],
+    'Defensive Engagement': [0, 14, 24, 24, 24, 24, 24, 24, 24, 24, 24, 12, 12],
+    'Tackling': [0, 191, 86, 86, 122, 86, 24, 24, 24, 12, 12, 12, 12],
+    'Aggression': [0, 82, 37, 37, 98, 37, 12, 12, 12, 12, 12, 12, 12],
+    'Kicking Power': [53, 27, 24, 24, 49, 73, 24, 24, 73, 61, 61, 99, 123],
+    'Speed': [13, 136, 220, 220, 61, 61, 196, 196, 98, 220, 220, 86, 99],
+    'Acceleration': [40, 150, 184, 184, 61, 86, 159, 159, 86, 159, 159, 99, 123],
+    'Physical Contact': [80, 204, 98, 98, 122, 49, 24, 24, 24, 37, 37, 37, 86],
+    'Balance': [0, 0, 24, 24, 12, 24, 61, 61, 24, 73, 73, 74, 86],
+    'Jump': [133, 109, 37, 37, 37, 12, 12, 12, 12, 24, 24, 37, 62],
+    'Stamina': [0, 68, 196, 196, 196, 196, 147, 147, 86, 49, 49, 49, 37],
+    'Goalkeeping': [279, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'GK Catching': [226, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'GK Reach': [226, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'GK Reflexes': [173, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'GK Parrying': [173, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+}
+_CALC_NORMAL_BOOSTERS = [('Accuracy', ['Low Pass', 'Lofted Pass', 'Finishing', 'Kicking Power']), ('Aerial', ['Finishing', 'Heading', 'Jump', 'Physical Contact']), ('Aerial Block', ['Heading', 'Jump', 'Physical Contact', 'Defensive Awareness']), ('Agility', ['Speed', 'Acceleration', 'Balance', 'Stamina']), ('Balancer', ['Offensive Awareness', 'Acceleration', 'Stamina', 'Defensive Engagement']), ('Ball Protection', ['Ball Control', 'Tight Possession', 'Physical Contact', 'Balance']), ('Ball-carrying', ['Dribbling', 'Tight Possession', 'Speed', 'Balance']), ('Breakthrough', ['Dribbling', 'Speed', 'Kicking Power', 'Physical Contact']), ('Counter', ['Low Pass', 'Physical Contact', 'Defensive Engagement', 'Tackling']), ('Crossing', ['Lofted Pass', 'Curl', 'Speed', 'Stamina']), ('Defending', ['Defensive Awareness', 'Tackling', 'Acceleration', 'Jump']), ('Duelling', ['Defensive Awareness', 'Tackling', 'Speed', 'Stamina']), ('Fantasista', ['Ball Control', 'Dribbling', 'Finishing', 'Balance']), ('Free-kick Taking', ['Finishing', 'Place Kicking', 'Curl', 'Kicking Power']), ('Goalkeeping', ['Goalkeeping', 'GK Catching', 'GK Parrying', 'GK Reflexes']), ('Hard Worker', ['Aggression', 'Acceleration', 'Physical Contact', 'Stamina']), ('Off the Ball', ['Offensive Awareness', 'Speed', 'Acceleration', 'Stamina']), ('Offence Creator', ['Offensive Awareness', 'Ball Control', 'Low Pass', 'Kicking Power']), ('Passing', ['Low Pass', 'Lofted Pass', 'Curl', 'Kicking Power']), ('Physicality', ['Jump', 'Physical Contact', 'Balance', 'Stamina']), ('Rebuilding', ['Low Pass', 'Defensive Awareness', 'Defensive Engagement', 'Aggression']), ('Regista', ['Dribbling', 'Low Pass', 'Defensive Awareness', 'Tackling']), ('Saving', ['Goalkeeping', 'GK Parrying', 'GK Reflexes', 'GK Reach']), ('Shooting', ['Ball Control', 'Finishing', 'Kicking Power', 'Physical Contact']), ('Shutdown', ['Defensive Awareness', 'Tackling', 'Defensive Engagement', 'Speed']), ('Stealing', ['Acceleration', 'Physical Contact', 'Tackling', 'Aggression']), ('Strength', ['Speed', 'Kicking Power', 'Jump', 'Physical Contact']), ("Striker's Instinct", ['Offensive Awareness', 'Ball Control', 'Finishing', 'Acceleration']), ('Technique', ['Ball Control', 'Dribbling', 'Tight Possession', 'Low Pass'])]
+_CALC_POS_INDEX = {'GK': 0, 'CB': 1, 'LB': 2, 'RB': 3, 'DMF': 4, 'CMF': 5, 'LMF': 6,
+                   'RMF': 7, 'AMF': 8, 'LWF': 9, 'RWF': 10, 'SS': 11, 'CF': 12}
+_CALC_GROUPS = {
+    'Shooting': ['Finishing', 'Place Kicking', 'Curl'],
+    'Passing': ['Low Pass', 'Lofted Pass'],
+    'Dribbling': ['Ball Control', 'Dribbling', 'Tight Possession'],
+    'Dexterity': ['Offensive Awareness', 'Acceleration', 'Balance'],
+    'Lower Body Strength': ['Speed', 'Kicking Power', 'Stamina'],
+    'Aerial Strength': ['Heading', 'Jump', 'Physical Contact'],
+    'Defending': ['Defensive Awareness', 'Defensive Engagement', 'Tackling', 'Aggression'],
+    'GK 1': ['Goalkeeping', 'Jump'],
+    'GK 2': ['GK Parrying', 'GK Reach'],
+    'GK 3': ['GK Catching', 'GK Reflexes'],
+}
+_CALC_DEFAULT_STATS = {
+    'Offensive Awareness': 70, 'Ball Control': 70, 'Dribbling': 70, 'Tight Possession': 70,
+    'Low Pass': 70, 'Lofted Pass': 70, 'Finishing': 70, 'Heading': 70, 'Place Kicking': 70,
+    'Curl': 70, 'Defensive Awareness': 70, 'Defensive Engagement': 70, 'Tackling': 70,
+    'Aggression': 70, 'Goalkeeping': 40, 'GK Catching': 40, 'GK Parrying': 40,
+    'GK Reflexes': 40, 'GK Reach': 40, 'Speed': 70, 'Acceleration': 70, 'Kicking Power': 70,
+    'Jump': 70, 'Physical Contact': 70, 'Balance': 70, 'Stamina': 70,
+}
+_CALC_SCRAPER_MAP = {
+    'offensive_awareness': 'Offensive Awareness', 'ball_control': 'Ball Control',
+    'dribbling': 'Dribbling', 'tight_possession': 'Tight Possession', 'low_pass': 'Low Pass',
+    'lofted_pass': 'Lofted Pass', 'finishing': 'Finishing', 'set_piece_taking': 'Place Kicking',
+    'curl': 'Curl', 'heading': 'Heading', 'defensive_awareness': 'Defensive Awareness',
+    'tackling': 'Tackling', 'aggression': 'Aggression', 'kicking_power': 'Kicking Power',
+    'speed': 'Speed', 'acceleration': 'Acceleration', 'physical_contact': 'Physical Contact',
+    'balance': 'Balance', 'jumping': 'Jump', 'stamina': 'Stamina', 'gk_awareness': 'Goalkeeping',
+    'gk_catching': 'GK Catching', 'gk_parrying': 'GK Parrying', 'gk_reflexes': 'GK Reflexes',
+    'gk_reach': 'GK Reach', 'defensive_engagement': 'Defensive Engagement',
+}
+_CALC_ALL_STATS = list(_CALC_DEFAULT_STATS.keys())
+
+
+def _calc_point_cost(value):
+    if value <= 4:
+        return 1
+    if value <= 8:
+        return 2
+    if value <= 12:
+        return 3
+    if value <= 16:
+        return 4
+    if value <= 20:
+        return 5
+    return 6
+
+
+def _calc_total_cost(value):
+    return sum(_calc_point_cost(i) for i in range(1, value + 1))
+
+
+def _calc_manager_boost(value):
+    # proficiency 90
+    boost = 3 if value >= 83 else 2 if value >= 55 else 1
+    if value + boost > 99:
+        return max(0, 99 - value)
+    return boost
+
+
+def _calc_final_stat(base, prog, fixed_boost):
+    base_plus_prog = min(base + prog, 99)
+    return min(base_plus_prog + _calc_manager_boost(base_plus_prog) + fixed_boost, 105)
+
+
+def _calc_best_build(base_stats, position, available_points, fixed_boosts, height, weak_foot_acc):
+    """Exact max precise OVR build via DP over progression groups."""
+    pos_idx = _CALC_POS_INDEX[position]
+    if position == 'GK':
+        group_names = ['Aerial Strength', 'GK 1', 'GK 2', 'GK 3']
+    else:
+        group_names = [g for g in _CALC_GROUPS if not g.startswith('GK')]
+
+    def stat_score(stat, prog):
+        final = _calc_final_stat(base_stats[stat], prog, fixed_boosts.get(stat, 0))
+        return max(0, final - 25) * _CALC_STAT_COEF[stat][pos_idx]
+
+    # Options per group: (cost, score, {group: value}); Jump is shared by
+    # Aerial Strength and GK 1, so for GK those two form one supergroup.
+    option_sets = []
+    handled = set()
+    for group in group_names:
+        if group in handled:
+            continue
+        if position == 'GK' and group == 'Aerial Strength':
+            options = []
+            for aerial in range(16):
+                for gk1 in range(16):
+                    score = sum(stat_score(s, aerial) for s in _CALC_GROUPS['Aerial Strength'] if s != 'Jump')
+                    score += stat_score('Goalkeeping', gk1)
+                    score += stat_score('Jump', aerial + gk1)
+                    options.append((_calc_total_cost(aerial) + _calc_total_cost(gk1), score,
+                                    {'Aerial Strength': aerial, 'GK 1': gk1}))
+            option_sets.append(options)
+            handled.update(['Aerial Strength', 'GK 1'])
+        else:
+            options = []
+            for value in range(16):
+                score = sum(stat_score(s, value) for s in _CALC_GROUPS[group])
+                options.append((_calc_total_cost(value), score, {group: value}))
+            option_sets.append(options)
+            handled.add(group)
+
+    grouped_stats = {s for g in group_names for s in _CALC_GROUPS[g]}
+    constant = sum(stat_score(s, 0) for s in _CALC_ALL_STATS if s not in grouped_stats)
+    constant += max(0, height - 111 - 25) * _CALC_HEIGHT_COEF[pos_idx]
+    wfa_value = math.floor(59 * weak_foot_acc / 3 + 40)
+    constant += max(0, wfa_value - 25) * 4
+
+    # dp[points_used] = (score, build dict)
+    dp = {0: (constant, {})}
+    for options in option_sets:
+        new_dp = {}
+        for used, (score, build) in dp.items():
+            for cost, opt_score, opt_build in options:
+                total_used = used + cost
+                if total_used > available_points:
+                    continue
+                total_score = score + opt_score
+                if total_used not in new_dp or total_score > new_dp[total_used][0]:
+                    new_dp[total_used] = (total_score, {**build, **opt_build})
+        dp = new_dp
+    best_score, best_build = max(dp.values(), key=lambda item: item[0])
+    precise = round(100 * max((best_score + 500) / 1000, 40)) / 100
+    return precise, best_build
+
+
+def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
+    """Auto Max rating from a PESDB player page, mirroring the calculator.
+
+    Returns dict(rating, precise, build, normal_booster) or None if the page
+    lacks the data needed (base stats / max level / position).
+    """
+    try:
+        position = str(position or '').strip().upper()
+        if position not in _CALC_POS_INDEX:
+            return None
+        soup = BeautifulSoup(html, 'html.parser')
+
+        base_stats = dict(_CALC_DEFAULT_STATS)
+        found = 0
+        for el in soup.select('[data-stat-value]'):
+            key = _CALC_SCRAPER_MAP.get(el.get('data-stat-value', ''))
+            if key:
+                try:
+                    base_stats[key] = int(el.get_text(strip=True))
+                    found += 1
+                except (TypeError, ValueError):
+                    pass
+        if found < 20:
+            return None
+
+        max_level = 0
+        level_input = soup.select_one('input[data-max-level]') or soup.select_one('#progression-max-level')
+        if level_input is not None:
+            try:
+                max_level = int(level_input.get('value') or 0)
+            except (TypeError, ValueError):
+                max_level = 0
+        if not max_level:
+            match = re.search(r'data-max-level[^>]*value=["\']?(\d+)', html, flags=re.IGNORECASE)
+            if match:
+                max_level = int(match.group(1))
+        if not max_level:
+            return None
+        available_points = max(0, (max_level - 1) * 2)
+
+        try:
+            height = int(height) if height else 188
+        except (TypeError, ValueError):
+            height = 188
+
+        wfa_map = {'low': 1, 'medium': 2, 'high': 3, 'very high': 4}
+        weak_foot_acc = wfa_map.get(str(weak_foot_accuracy or '').strip().lower(), 2)
+
+        # Card special boosters (same parsing as the calculator scraper)
+        special_boosts = {}
+        special_count = 0
+        all_booster_defs = dict(_CALC_NORMAL_BOOSTERS)
+        all_booster_defs['Total Package'] = _CALC_ALL_STATS
+        for toggle in ('1', '2'):
+            el = soup.select_one(f'button[data-booster-toggle="{toggle}"]')
+            if el is None:
+                continue
+            strong = el.find('strong')
+            if strong is None:
+                continue
+            text = strong.get_text(' ', strip=True).replace('&apos;', "'")
+            grade_match = re.search(r'\+(\d+)', text)
+            grade = int(grade_match.group(1)) if grade_match else 2
+            name = re.sub(r'\+\d+', '', text).strip()
+            stats = None
+            for def_name, def_stats in all_booster_defs.items():
+                if def_name.lower() == name.lower():
+                    stats = def_stats
+                    break
+            if stats is None:
+                small = el.find('small')
+                if small is not None:
+                    parsed = [re.sub(r'\+\d+', '', s).strip() for s in small.get_text(strip=True).split(',')]
+                    stats = [s for s in parsed if s in _CALC_STAT_COEF]
+            if not stats:
+                continue
+            special_count += 1
+            for stat in stats:
+                special_boosts[stat] = special_boosts.get(stat, 0) + grade
+
+        fixed_boosts = {'Finishing': 1, 'Offensive Awareness': 1}
+        for stat, value in special_boosts.items():
+            fixed_boosts[stat] = fixed_boosts.get(stat, 0) + value
+
+        candidates = [('', fixed_boosts)]
+        if special_count == 1:
+            for booster_name, booster_stats in _CALC_NORMAL_BOOSTERS:
+                boosted = dict(fixed_boosts)
+                for stat in booster_stats:
+                    boosted[stat] = boosted.get(stat, 0) + 1
+                candidates.append((booster_name, boosted))
+
+        best = None
+        for booster_name, boosts in candidates:
+            precise, build = _calc_best_build(
+                base_stats, position, available_points, boosts, height, weak_foot_acc)
+            if best is None or precise > best['precise']:
+                best = {'rating': int(math.floor(precise)), 'precise': precise,
+                        'build': build, 'normal_booster': booster_name}
+        return best
+    except Exception:
+        return None
+
+
 # ==================== PESDB SCRAPER ====================
 # Current PESDB player URLs use the slugged format:
 # https://pesdb.net/efootball/players/marc-guehi-52902186057942
@@ -4711,6 +4984,15 @@ def extract_full_player_info(player_url: str) -> dict:
             info['Skills'] = extract_player_skills(pesdb_url)
             info['Player_Type'] = normalize_player_type(extract_card_type_from_html(soup))
             info['Rating'] = extract_max_level_rating(pesdb_url, card_type=info.get('Player_Type'), base_html=html) or info.get('Rating', 0)
+            _auto_max = compute_auto_max_rating(
+                html, info.get('Position', ''), height=info.get('Height', ''),
+                weak_foot_accuracy=info.get('Weak Foot Accuracy', ''))
+            if _auto_max:
+                info['Auto Max Rating'] = _auto_max['rating']
+                info['Auto Max Precise'] = _auto_max['precise']
+                info['Auto Max Build'] = ' · '.join(
+                    f"{_g} {_v}" for _g, _v in _auto_max['build'].items() if _v)
+                info['Auto Max Booster'] = _auto_max['normal_booster']
 
             if info.get('Player') or info.get('Rating') or info.get('Club') or info.get('League'):
                 return info
@@ -6436,10 +6718,12 @@ def main():
                 if player_info and player_info.get('Player'):
                     name_value = player_info.get('Player') or default_name or "Unknown Player"
                     _scraped_rating = int(player_info.get('Rating', 0) or 0)
+                    _auto_max_rating = int(player_info.get('Auto Max Rating', 0) or 0)
                     st.session_state.add_preview_data = {
                         'Player': name_value,
-                        # Quy ước của chủ app: Maximum OVR luôn tự động +4 cho mọi cầu thủ
-                        'Rating': _scraped_rating + 4 if _scraped_rating else 0,
+                        # Rating chính xác từ Auto Max của calculator; không tính
+                        # được thì fallback quy ước Maximum OVR + 4
+                        'Rating': _auto_max_rating or (_scraped_rating + 4 if _scraped_rating else 0),
                         'Position': player_info['Position'],
                         'Secondary Positions': player_info.get('Secondary Positions', ''),
                         'Nation': player_info['Nation'],
@@ -6470,7 +6754,15 @@ def main():
                         st.session_state.add_pick_verdict = evaluate_candidate_pick(player_info, pesdb_url, df)
                     except Exception:
                         st.session_state.add_pick_verdict = None
-                    st.success(f"✅ Successfully fetched info from PESDB! Rating {_scraped_rating} + 4 = {_scraped_rating + 4}")
+                    if _auto_max_rating:
+                        _build_text = player_info.get('Auto Max Build', '')
+                        _booster_text = player_info.get('Auto Max Booster', '')
+                        st.success(
+                            f"✅ Auto Max rating: {_auto_max_rating} "
+                            f"(PESDB Max Overall {_scraped_rating} · build: {_build_text}"
+                            + (f" · booster {_booster_text}" if _booster_text else "") + ")")
+                    else:
+                        st.success(f"✅ Successfully fetched info from PESDB! Rating {_scraped_rating} + 4 = {_scraped_rating + 4}")
                     return True
 
                 debug_msg = player_info.get('_debug_error', '') if isinstance(player_info, dict) else ''
@@ -6699,12 +6991,11 @@ def main():
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
                         _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
                                  else (r.get('Why3') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
-                        _front = _face(r['Rating'] if r.get('DefaultPlus', 4) == 4 else r['Rating'] - 1, f"+{r.get('DefaultPlus', 4)}", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
-                        _other_plus = 4 if r.get('DefaultPlus', 4) == 3 else 3
-                        _back = _face(r['Rating'] if _other_plus == 4 else r['Rating'] - 1, f'+{_other_plus}', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
+                        _front = _face(r['Rating'], f"+{r.get('DefaultPlus', 4)}", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
+                        _back = _face(r['Rating'] - 1, f"+{r.get('DefaultPlus', 4) - 1}", _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
                         _why5 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup5')
                                  else (r.get('Why5') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
-                        _third = _face(r['Rating'] + 1, '+5', _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
+                        _third = _face(r['Rating'] + 1, f"+{r.get('DefaultPlus', 4) + 1}", _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
                         _card_col, _add_col = st.columns([5, 1], vertical_alignment="center")
