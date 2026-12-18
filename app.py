@@ -6178,6 +6178,48 @@ def main():
                                     _reasons.append(f"✅ Nếu chỉ +3 ({_rating3}): vẫn vào Top 23 {', '.join(_enters3)} — lấy được cả hai trường hợp")
                                 else:
                                     _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn +4 ({_rating})")
+                            # Kịch bản +5 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
+                            _rating5 = _rating + 1
+                            _enters5 = []
+                            _reasons5 = []
+                            _fail5 = []
+                            for _label, _col, _val, _targets in [
+                                ('Club', 'Club', _club, target_clubs),
+                                ('Nation', 'Nation', _nation, target_nations),
+                                ('League', 'League', _league, target_leagues),
+                            ]:
+                                if not _val or _val not in _targets:
+                                    continue
+                                _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
+                                _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
+                                _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
+                                _pool = _pool.dropna(subset=['_r'])
+                                if _col in ('Nation', 'League'):
+                                    _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
+                                _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+                                _ratings5 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
+                                _pool_others['_tc'] = (
+                                    _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
+                                    + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
+                                    + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
+                                    + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
+                                _rank5 = int(((_pool_others['_r'] > _rating5)
+                                              | ((_pool_others['_r'] == _rating5) & ((_pool_others['Epic_Priority'] < _cand_epic)
+                                                 | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
+                                                 | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
+                                if _rank5 <= 23:
+                                    _enters5.append(f"{_label} {_val} (hạng {_rank5}/23)")
+                                    _reasons5.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank5}")
+                                else:
+                                    _thr5 = _ratings5[22] if len(_ratings5) >= 23 else (min(_ratings5) if _ratings5 else 0)
+                                    _tie_above5 = int(((_pool_others['_r'] == _rating5) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
+                                    _fail5.append((_rank5, _label, _val, _thr5, _tie_above5))
+                                    _reasons5.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank5}, ngưỡng Top 23 hiện tại là {_thr5}")
+                            _dup5 = _best_same is not None and _best_same >= _rating5
+                            if _dup5:
+                                _reasons5.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating5 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating5}) — loại, không lấy")
+                            elif _best_same is not None:
+                                _reasons5.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} là nâng cấp +{_rating5 - _best_same}")
                             def _why_text(_fails, _rt):
                                 if not _fails:
                                     return 'Không vào được Top 23 squad mục tiêu nào — loại'
@@ -6188,11 +6230,12 @@ def main():
                                 return f"Không lấy — {_lb} {_vl} hạng {_rk}/23, ngưỡng Top 23 là {_th}"
                             _why4_text = _why_text(_fail4, _rating)
                             _why3_text = _why_text(_fail3, _rating3)
+                            _why5_text = _why_text(_fail5, _rating5)
                             _results.append({
                                 'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text,
+                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
                             })
                         st.session_state.compare_results = _results
 
@@ -6215,6 +6258,7 @@ def main():
                     def _pick_card(_i, r):
                         _good4 = r['Verdict'] != "⏭️ Bỏ qua"
                         _good3 = bool(r.get('Enters3')) and not r.get('Dup3')
+                        _good5 = bool(r.get('Enters5')) and not r.get('Dup5')
                         def _face(_rating, _plus, _good, _enters, _why, _dup=False):
                             _color = '#2ecc71' if _good else '#e74c3c'
                             _icon = '✅' if _good else '⏭️'
@@ -6232,7 +6276,7 @@ def main():
                                 f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
                                 f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
                                 f"<div>{_chips}</div>"
-                                f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để lật xem trường hợp {'+3' if _plus == '+4' else '+4'} ⇄</div></div>"
+                                f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để lật xem trường hợp {'+3' if _plus == '+4' else ('+5' if _plus == '+3' else '+4')} ⇄</div></div>"
                                 f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
                                 f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
@@ -6240,16 +6284,19 @@ def main():
                                  else (r.get('Why3') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
                         _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
                         _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
+                        _why5 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup5')
+                                 else (r.get('Why5') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
+                        _third = _face(r['Rating'] + 1, '+5', _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
                         _components.html(
                             f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}}"
-                            ".pick-inner{position:relative;transition:transform .45s ease;transform-style:preserve-3d;min-height:136px}"
-                            ".pick-flip.flipped .pick-inner{transform:rotateY(180deg)}"
-                            ".pick-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}"
-                            ".pick-back{transform:rotateY(180deg)}</style>"
-                            f"<div class='pick-flip' onclick=\"this.classList.toggle('flipped')\"><div class='pick-inner'>"
-                            f"<div class='pick-face'>{_front}</div><div class='pick-face pick-back'>{_back}</div>"
+                            ".pick-inner{position:relative;min-height:136px}"
+                            ".pick-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform .45s ease}</style>"
+                            "<div class='pick-flip' onclick=\"var f=this.querySelectorAll('.pick-face');var i=(parseInt(this.dataset.i||0)+1)%3;this.dataset.i=i;f.forEach(function(el,j){el.style.transform='rotateY('+((j-i)*180)+'deg)';el.style.zIndex=(j===i?2:1)})\"><div class='pick-inner'>"
+                            f"<div class='pick-face' style='transform:rotateY(0deg);z-index:2'>{_front}</div>"
+                            f"<div class='pick-face' style='transform:rotateY(180deg);z-index:1'>{_back}</div>"
+                            f"<div class='pick-face' style='transform:rotateY(360deg);z-index:1'>{_third}</div>"
                             "</div></div>", height=152, scrolling=False)
                     if _take:
                         st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
