@@ -8,16 +8,13 @@ import time
 from pathlib import Path
 from datetime import datetime
 import re
-from io import BytesIO
 import hashlib
 import uuid
 from urllib.parse import quote, urlparse
 import requests
 from bs4 import BeautifulSoup
 import pandas as pd
-import altair as alt
 import plotly.express as px
-import plotly.graph_objects as go
 import streamlit as st
 import json
 from google.oauth2.service_account import Credentials
@@ -229,23 +226,6 @@ GENERIC_SQUAD_FIELDS = [
     ("Height", "height"),
     ("Weight", "weight"),
     ("Age", "age"),
-    ("BMI", "bmi"),
-    ("Arm Length", "arm_length"),
-    ("Shoulder Width", "shoulder_width"),
-    ("Neck Length", "neck_length"),
-    ("Chest Measurement", "chest_measurement"),
-    ("Neck Size", "neck_size"),
-    ("Shoulder Height", "shoulder_height"),
-    ("Leg Length", "leg_length"),
-    ("Thigh Size", "thigh_size"),
-    ("Waist Size", "waist_size"),
-    ("Arm Size", "arm_size"),
-    ("Calf Size", "calf_size"),
-    ("Leg Coverage Radius", "leg_coverage_radius"),
-    ("Arm Coverage Radius", "arm_coverage_radius"),
-    ("Jumping Height", "jumping_height"),
-    ("Torso Collision", "torso_collision"),
-    ("Leg Length Based Height", "leg_length_based_height"),
 ]
 GENERIC_SORT_DIRECTIONS = [
     ("Highest first", "desc"),
@@ -472,14 +452,7 @@ def render_efootball_card_html(player_data, width="100%", highlight_metric=None)
     
     if highlight_metric:
         try:
-            if highlight_metric == 'BMI':
-                h = float(player_data.get('Height', 0)) / 100.0
-                w = float(player_data.get('Weight', 0))
-                if h > 0: 
-                    bmi = w/(h**2)
-                    metric_val = f"{bmi:.1f}"
-                    metric_label = "BMI"
-            elif highlight_metric == 'Height':
+            if highlight_metric == 'Height':
                 metric_val = f"{player_data.get('Height', '-')} cm"
             elif highlight_metric == 'Weight':
                 metric_val = f"{player_data.get('Weight', '-')} kg"
@@ -562,19 +535,6 @@ def show_player_modal(row):
     for s in added_skills: skills_html += f'<span class="pf-skill added" title="Added Skill">+{s}</span>'
     if not skills_html: skills_html = '<span style="color:#64748b; font-style:italic;">No skills yet</span>'
 
-    # --- 2.5 BODY MODEL ---
-    has_body_model = any(str(row.get(field, '') or '').strip() for field in BODY_MODEL_FIELDS)
-    if has_body_model:
-        body_items = []
-        for field in BODY_MODEL_FIELDS:
-            txt = str(row.get(field, '') or '').strip()
-            if not txt:
-                continue
-            body_items.append(f'<div class="model-item"><div class="model-label">{field}</div><div class="model-value">{txt}</div></div>')
-        body_model_html = '<div class="pf-section-title">Body Model</div><div class="model-grid">' + ''.join(body_items) + '</div>'
-    else:
-        body_model_html = ''
-
     # --- 3. REASONS BLOCK ---
     action_bg = "rgba(34, 197, 94, 0.2)" if "KEEP" in action else "rgba(239, 68, 68, 0.2)"
     action_border = "#22c55e" if "KEEP" in action else "#ef4444"
@@ -608,10 +568,6 @@ def show_player_modal(row):
 .pf-skill {{ font-size: 0.8rem; padding: 4px 10px; border-radius: 20px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #e2e8f0; transition: all 0.2s; }}
 .pf-skill:hover {{ background: {accent_color}33; border-color: {accent_color}; color: white; }}
 .pf-skill.added {{ border-left: 3px solid #4ade80; background: rgba(74, 222, 128, 0.1); }}
-.model-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }}
-.model-item {{ display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 8px 10px; background: rgba(255,255,255,0.04); border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); }}
-.model-label {{ font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }}
-.model-value {{ font-size: 0.95rem; font-weight: 700; color: #e2e8f0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 </style>
 <div class="profile-container">
 <div class="pf-hero">
@@ -629,7 +585,7 @@ def show_player_modal(row):
 {reasons_html}
 <div class="pf-grid">
 <div>
-<div class="pf-section-title">Physical Stats</div>
+<div class="pf-section-title">Player Details</div>
 <div class="stat-grid" style="margin-bottom: 20px;">
 <div class="stat-item"><div class="stat-label">Height</div><div class="stat-val">{row.get('Height','-')} <small style="font-size:0.7em; color:#64748b">cm</small></div></div>
 <div class="stat-item"><div class="stat-label">Weight</div><div class="stat-val">{row.get('Weight','-')} <small style="font-size:0.7em; color:#64748b">kg</small></div></div>
@@ -649,7 +605,6 @@ def show_player_modal(row):
 <div style="margin-bottom:20px; font-weight:600; font-size:1.1rem; color:{accent_color}">{style}</div>
 <div class="pf-section-title">Skill List</div>
 <div class="skill-container">{skills_html}</div>
-{body_model_html}
 <div style="margin-top:25px; padding:12px; background:rgba(59, 130, 246, 0.1); border-radius:8px; border-left:3px solid {accent_color};">
 <div style="font-size:0.75rem; color:#94a3b8; margin-bottom:4px;">REGION / LEAGUE</div>
 <div style="font-size:0.9rem; font-weight:500;">{row.get('League','-')}</div>
@@ -749,50 +704,6 @@ def render_app_hero(df: pd.DataFrame):
     )
 
 
-def apply_plotly_theme(fig):
-    """Apply transparent background + typography to Plotly charts so they match the app theme."""
-    theme = APP_THEME
-    
-    def extract_title(obj):
-        if not obj:
-            return ""
-        if isinstance(obj, str):
-            return obj
-        text = getattr(obj, "text", None)
-        if text is not None:
-            return text
-        return ""
-    
-    x_title = extract_title(getattr(getattr(fig.layout, "xaxis", None), "title", None))
-    y_title = extract_title(getattr(getattr(fig.layout, "yaxis", None), "title", None))
-    figure_title = extract_title(getattr(fig.layout, "title", None))
-    
-    fig.update_layout(
-        paper_bgcolor='rgba(0,0,0,0)',
-        plot_bgcolor='rgba(0,0,0,0)',
-        font=dict(family="Inter, sans-serif", color=theme["text"]),
-        margin=dict(l=20, r=20, t=60, b=50),
-        legend=dict(font=dict(color=theme["text"]), orientation='h', y=-0.2, x=0.5, xanchor='center'),
-        title=dict(
-            text=figure_title,
-            font=dict(family="Space Grotesk, Inter, sans-serif", color=theme["text"], size=16)
-        )
-    )
-    fig.update_xaxes(
-        gridcolor='rgba(255,255,255,0.08)',
-        zerolinecolor='rgba(255,255,255,0.15)',
-        linecolor='rgba(255,255,255,0.2)',
-        tickfont=dict(color=theme["muted"]),
-        title=dict(text=x_title, font=dict(color=theme["muted"]))
-    )
-    fig.update_yaxes(
-        gridcolor='rgba(255,255,255,0.08)',
-        zerolinecolor='rgba(255,255,255,0.15)',
-        linecolor='rgba(255,255,255,0.2)',
-        tickfont=dict(color=theme["muted"]),
-        title=dict(text=y_title, font=dict(color=theme["muted"]))
-    )
-    return fig
 
 # --- GOOGLE SHEETS CONNECTION ---
 @st.cache_resource
@@ -819,6 +730,13 @@ def load_data_from_gsheet():
         sheet = client.open_by_key(st.secrets["spreadsheet_id"]).sheet1
         data = sheet.get_all_records()
         df = pd.DataFrame(data)
+        legacy_body_columns = [
+            "BMI", "Arm Length", "Shoulder Width", "Neck Length", "Chest Measurement",
+            "Neck Size", "Shoulder Height", "Leg Length", "Thigh Size", "Waist Size",
+            "Arm Size", "Calf Size", "Leg Coverage Radius", "Arm Coverage Radius",
+            "Jumping Height", "Torso Collision", "Leg Length Based Height",
+        ]
+        df = df.drop(columns=legacy_body_columns, errors='ignore')
         
         # Ensure required columns (THÊM Secondary Positions VÀO ĐÂY)
         required_cols = [
@@ -828,7 +746,6 @@ def load_data_from_gsheet():
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
             "Player URL", "Player ID", "Skills", "Added Skills", "Secondary Positions",
             "Is Bench", "National Booster", "Booster Type", "Booster Rating 1-7", "Booster Rating 8-10", "Booster Rating 11-23",
-            *BODY_MODEL_FIELDS
         ]
         for col in required_cols:
             if col not in df.columns:
@@ -850,14 +767,10 @@ def load_data_from_gsheet():
             "Region", "Height", "Weight", "Age", "Foot",
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
             "Player URL", "Player ID", "Skills", "Added Skills", "Secondary Positions", "Is Bench", "Booster Type",
-            *BODY_MODEL_FIELDS
         ]:
             if col in df.columns:
                 df[col] = df[col].fillna('').astype(str).replace(['nan', 'None', 'NaN', '<NA>'], '').str.strip()
 
-        for col in BODY_MODEL_FIELDS:
-            if col in df.columns:
-                df[col] = df[col].apply(normalize_body_model_value)
         
         if "Is Bench" not in df.columns:
             df["Is Bench"] = False
@@ -918,9 +831,6 @@ def save_data_to_gsheet(df):
         # Remove Epic_Priority column before saving
         df_save = df.drop(columns=['Epic_Priority', 'Effective_Nation_Rating', 'Effective_Club_Rating', 'Effective_League_Rating', 'Top23_Count'], errors='ignore').copy()
 
-        for col in BODY_MODEL_FIELDS:
-            if col in df_save.columns:
-                df_save[col] = df_save[col].apply(normalize_body_model_value)
         
         # CRITICAL: Replace NaN/inf values with empty string or 0
         # This prevents JSON error when saving to Google Sheets
@@ -1924,67 +1834,6 @@ def _get_player_boosted_rating(player_dict, nation_depth, club_depth, league_dep
     return boosted if boosted > 0 else base_rating
 
 
-PHYSICAL_BODY_STAT_SORT_MODES = {
-    'arm_length_desc', 'arm_length_asc',
-    'shoulder_width_desc', 'shoulder_width_asc',
-    'neck_length_desc', 'neck_length_asc',
-    'chest_measurement_desc', 'chest_measurement_asc',
-    'neck_size_desc', 'neck_size_asc',
-    'shoulder_height_desc', 'shoulder_height_asc',
-    'leg_length_desc', 'leg_length_asc',
-    'thigh_size_desc', 'thigh_size_asc',
-    'waist_size_desc', 'waist_size_asc',
-    'arm_size_desc', 'arm_size_asc',
-    'calf_size_desc', 'calf_size_asc',
-    'leg_coverage_radius_desc', 'leg_coverage_radius_asc',
-    'arm_coverage_radius_desc', 'arm_coverage_radius_asc',
-    'jumping_height_desc', 'jumping_height_asc',
-    'torso_collision_desc', 'torso_collision_asc',
-    'leg_length_based_height_desc', 'leg_length_based_height_asc',
-}
-
-
-def _body_stat_field_for_mode(mode_name: str):
-    mode_name = str(mode_name or '').strip().lower()
-    if not mode_name:
-        return None
-    mode_name = mode_name.replace('_desc', '').replace('_asc', '')
-    mapping = {
-        'arm_length': 'Arm Length',
-        'shoulder_width': 'Shoulder Width',
-        'neck_length': 'Neck Length',
-        'chest_measurement': 'Chest Measurement',
-        'neck_size': 'Neck Size',
-        'shoulder_height': 'Shoulder Height',
-        'leg_length': 'Leg Length',
-        'thigh_size': 'Thigh Size',
-        'waist_size': 'Waist Size',
-        'arm_size': 'Arm Size',
-        'calf_size': 'Calf Size',
-        'leg_coverage_radius': 'Leg Coverage Radius',
-        'arm_coverage_radius': 'Arm Coverage Radius',
-        'jumping_height': 'Jumping Height',
-        'torso_collision': 'Torso Collision',
-        'leg_length_based_height': 'Leg Length Based Height',
-    }
-    return mapping.get(mode_name)
-
-
-def is_physical_body_stat_mode(mode_name: str) -> bool:
-    return _body_stat_field_for_mode(mode_name) is not None and str(mode_name or '').lower() in PHYSICAL_BODY_STAT_SORT_MODES
-
-
-def _coerce_numeric_stat(value):
-    if value is None or str(value).strip() == '':
-        return None
-    try:
-        cleaned = re.sub(r'[^\d.-]', '', str(value).replace(',', '.'))
-        if cleaned in ('', '-', '.', '-.'):
-            return None
-        numeric = float(cleaned)
-        return numeric if np.isfinite(numeric) else None
-    except Exception:
-        return None
 
 
 def _get_squad_total_boosted_rating(squad):
@@ -1997,32 +1846,7 @@ def _get_squad_total_boosted_rating(squad):
 
 
 def _get_squad_target_stat_score(squad, sort_mode):
-    if not is_physical_body_stat_mode(sort_mode):
-        return _get_squad_total_boosted_rating(squad)
-
-    field_name = _body_stat_field_for_mode(sort_mode)
-    if not field_name:
-        return _get_squad_total_boosted_rating(squad)
-
-    values = []
-    for player in squad:
-        if not player.get('Player') or player.get('Player') == '---':
-            continue
-        data = player.get('Data', {}) or {}
-        value = (
-            data.get(field_name)
-            if field_name in data
-            else data.get(field_name.lower().replace(' ', '_'))
-        )
-        if value is None and 'Data' in player:
-            value = player.get(field_name)
-        numeric = _coerce_numeric_stat(value)
-        if numeric is not None and numeric != 0:
-            values.append(float(numeric))
-
-    if not values:
-        return 0.0
-    return sum(values) / len(values)
+    return _get_squad_total_boosted_rating(squad)
 
 
 def _calculate_squad_final_ratings(squad):
@@ -2080,20 +1904,6 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
         final_rating = int(player.get('Rating', 0) or 0)
         build_score = float(player.get('Build_Score', player.get('Score', final_rating)))
         selection_score = build_score if build_score != 0 else final_rating
-        if is_physical_body_stat_mode(sort_mode):
-            field_name = _body_stat_field_for_mode(sort_mode)
-            raw_value = None
-            if field_name and field_name in data:
-                raw_value = data.get(field_name)
-            elif field_name:
-                raw_value = data.get(field_name.lower().replace(' ', '_'))
-            numeric = _coerce_numeric_stat(raw_value)
-            if numeric is not None and numeric != 0:
-                selection_score = float(numeric)
-                if sort_mode.endswith('_asc'):
-                    selection_score = max(1.0, float(player.get('Build_Score', 1000.0)) - numeric)
-            else:
-                selection_score = -1e9
         if sort_mode == 'ambidextrous':
             usage = str(data.get('Weak Foot Usage', '')).strip().lower()
             accuracy = str(data.get('Weak Foot Accuracy', '')).strip().lower()
@@ -2336,8 +2146,6 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
             return 'Weight_num', 'desc' if mode_name.endswith('desc') else 'asc'
         if mode_name in ['age_desc', 'age_asc']:
             return 'Age_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['bmi_desc', 'bmi_asc']:
-            return 'BMI', 'desc' if mode_name.endswith('desc') else 'asc'
         if '_' in mode_name:
             field, direction = mode_name.rsplit('_', 1)
             field = field.lower()
@@ -2350,25 +2158,6 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
         club = str(row.get('Club', '')).strip()
         league = str(row.get('League', '')).strip()
         booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
-
-        if is_physical_body_stat_mode(sort_mode):
-            field_name = _body_stat_field_for_mode(sort_mode)
-            if field_name is None:
-                base = eff_rating
-            else:
-                raw_val = row.get(field_name)
-                if raw_val is None:
-                    raw_val = row.get(field_name.lower().replace(' ', '_'))
-                if raw_val is None:
-                    raw_val = row.get(field_name.upper())
-                numeric_val = _coerce_numeric_stat(raw_val)
-                if numeric_val is None or numeric_val == 0:
-                    return -1e9
-                base = float(numeric_val)
-                if sort_mode.endswith('_asc'):
-                    scale = max(1.0, float(row.get('_sort_field_max', numeric_val + 1.0)))
-                    base = max(1.0, scale - numeric_val)
-            return base
 
         field_name, direction = _resolve_generic_sort_field(sort_mode)
         max_value = float(row.get('_sort_field_max', 1000.0) or 1000.0)
@@ -2392,14 +2181,6 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
             base = max(1.0, max_value - row.get('Age_num', 0)) + rating_bonus
         elif sort_mode == 'ambidextrous':
             base = eff_rating
-        elif sort_mode.startswith('bmi'):
-            h_m = row.get('Height_num', 0) / 100.0
-            w = row.get('Weight_num', 0)
-            if h_m < 1.0 or w < 30:
-                base = 0.0
-            else:
-                bmi = w / (h_m ** 2)
-                base = (bmi * 1000) + rating_bonus if sort_mode == 'bmi_desc' else max(1.0, max_value - bmi) + rating_bonus
         elif field_name is not None:
             raw_val = row.get(field_name)
             if raw_val is None:
@@ -2564,7 +2345,7 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
 
 
 # ==========================================
-# CẬP NHẬT LOGIC: AUTO BUILD (FIX LỖI BMI/HEIGHT/WEIGHT)
+# CẬP NHẬT LOGIC: AUTO BUILD
 # ==========================================
 
 def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None):
@@ -2601,16 +2382,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
     if pool_df.empty: return []
-
-    if is_physical_body_stat_mode(sort_mode):
-        body_field = _body_stat_field_for_mode(sort_mode)
-        if body_field:
-            numeric_values = pool_df[body_field].apply(_coerce_numeric_stat)
-            valid_mask = numeric_values.notna() & (numeric_values != 0)
-            pool_df = pool_df[valid_mask].copy()
-            if pool_df.empty:
-                return []
-            pool_df['_sort_field_max'] = float(numeric_values[valid_mask].max()) + 1.0
 
     # Start from each card's base rating. Booster ratings depend on the 23 players
     # that are actually selected, so inventory-wide effective ratings are not a
@@ -2657,8 +2428,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             return 'Weight_num', 'desc' if mode_name.endswith('desc') else 'asc'
         if mode_name in ['age_desc', 'age_asc']:
             return 'Age_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['bmi_desc', 'bmi_asc']:
-            return 'BMI', 'desc' if mode_name.endswith('desc') else 'asc'
         if '_' in mode_name:
             field, direction = mode_name.rsplit('_', 1)
             return field.lower(), direction.lower()
@@ -2667,23 +2436,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     def calculate_score(row):
         eff_rating = row['_build_rating']
         rating_bonus = eff_rating / 100000.0
-
-        if is_physical_body_stat_mode(sort_mode):
-            field_name = _body_stat_field_for_mode(sort_mode)
-            if field_name is None:
-                return eff_rating
-            raw_val = row.get(field_name)
-            if raw_val is None:
-                raw_val = row.get(field_name.lower().replace(' ', '_'))
-            if raw_val is None:
-                raw_val = row.get(field_name.upper())
-            numeric = _coerce_numeric_stat(raw_val)
-            if numeric is None or numeric == 0:
-                return ERROR_SCORE
-            if sort_mode.endswith('_asc'):
-                scale = float(row.get('_sort_field_max', numeric + 1.0))
-                return max(1.0, scale - numeric)
-            return float(numeric)
 
         if sort_mode == 'rating_desc':
             return eff_rating
@@ -2701,12 +2453,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             return row['Age_num'] + rating_bonus
         elif sort_mode == 'age_asc':
             return max(1.0, 100.0 - row['Age_num']) + rating_bonus
-        elif 'bmi' in sort_mode:
-            h_m = row['Height_num'] / 100.0; w = row['Weight_num']
-            if h_m < 1.0 or w < 30: return ERROR_SCORE
-            bmi = w / (h_m ** 2)
-            if sort_mode == 'bmi_desc': return (bmi * 1000) + rating_bonus
-            return max(1.0, 100.0 - bmi) * 1000 + rating_bonus
         elif sort_mode == 'ambidextrous':
             def get_wf_val(text):
                 t = str(text).strip().lower()
@@ -2734,12 +2480,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
                 return eff_rating
             if field in ['height_num', 'weight_num', 'age_num']:
                 val = row.get(field, 0.0)
-            elif field == 'bmi':
-                h_m = row['Height_num'] / 100.0
-                w = row['Weight_num']
-                if h_m < 1.0 or w < 30:
-                    return ERROR_SCORE
-                val = w / (h_m ** 2)
             else:
                 raw_val = row.get(field)
                 if raw_val is None:
@@ -2828,14 +2568,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         remaining_pool['_fits_formation'] = remaining_pool.apply(_can_fit_formation, axis=1)
         remaining_pool['_fit_bonus'] = remaining_pool['_pos'].apply(lambda p: 0.2 if p in unique_formation_positions else 0.0)
 
-        if is_physical_body_stat_mode(sort_mode):
-            _useful = {'LB', 'RB', 'DMF', 'CMF', 'LWF', 'RWF', 'SS', 'CF', 'AMF', 'LMF', 'RMF'}
-            def _is_cb_versatile(row):
-                secs = {s.strip().upper() for s in str(row.get('Secondary Positions', '')).split(',') if s.strip()}
-                return bool(secs.intersection(_useful))
-            remaining_pool['_cb_versatile'] = remaining_pool.apply(_is_cb_versatile, axis=1)
-        else:
-            remaining_pool['_cb_versatile'] = False
+        remaining_pool['_cb_versatile'] = False
 
         for _ in range(MAX_BENCH):
             if remaining_pool.empty:
@@ -2846,9 +2579,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             if gk_on_bench_count >= 1:
                 mask = mask & (remaining_pool['_pos'] != 'GK')
 
-            if is_physical_body_stat_mode(sort_mode):
-                pass
-            elif any(key in sort_mode.lower() for key in ('height', 'weight', 'bmi', 'leg', 'torso', 'arm', 'core', 'strength', 'speed', 'acceleration', 'jump', 'stamina')):
+            if any(key in sort_mode.lower() for key in ('height', 'weight')):
                 cb_count = bench_pos_counts.get('CB', 0)
                 if cb_count >= max_cb_subs_allowed:
                     mask = mask & ~((remaining_pool['_pos'] == 'CB') & ~remaining_pool['_cb_versatile'])
@@ -3165,9 +2896,6 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     elif sort_mode.startswith('age'):
         highlight_type = 'Age'
         is_reverse = 'asc' not in sort_mode
-    elif sort_mode.startswith('bmi'):
-        highlight_type = 'BMI'
-        is_reverse = 'asc' not in sort_mode
     elif sort_mode == 'potw_only':
         highlight_type = 'Type'
     elif sort_mode == 'ambidextrous':
@@ -3193,11 +2921,6 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
     if highlight_type == 'Height': subs = sorted(raw_subs, key=lambda x: get_sort_value(x, 'Height'), reverse=is_reverse)
     elif highlight_type == 'Weight': subs = sorted(raw_subs, key=lambda x: get_sort_value(x, 'Weight'), reverse=is_reverse)
     elif highlight_type == 'Age': subs = sorted(raw_subs, key=lambda x: get_sort_value(x, 'Age'), reverse=is_reverse)
-    elif highlight_type == 'BMI':
-        def get_bmi(p):
-            h = get_sort_value(p, 'Height') / 100.0; w = get_sort_value(p, 'Weight')
-            return w / (h**2) if h > 0 else 0
-        subs = sorted(raw_subs, key=get_bmi, reverse=is_reverse)
     elif highlight_type == 'Ambidextrous': subs = sorted(raw_subs, key=lambda x: x.get('Score', 0), reverse=True)
     elif highlight_type not in ['Type', 'Nation', None]:
         subs = sorted(raw_subs, key=lambda x: get_sort_value(x, highlight_type), reverse=is_reverse)
@@ -3244,15 +2967,6 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc'):
         elif highlight_type == 'Age':
             raw = get_data_value('Age')
             val_display = f"{raw} yrs" if raw not in [None, ''] else ''
-        elif highlight_type == 'BMI':
-            try:
-                h = float(re.sub(r'[^\d.]', '', str(get_data_value('Height') or '0'))) / 100.0
-                w = float(re.sub(r'[^\d.]', '', str(get_data_value('Weight') or '0')))
-                if h > 0:
-                    val_display = f"{(w/(h**2)):.1f}"
-                    metric_label = 'BMI'
-            except:
-                pass
         elif highlight_type == 'Ambidextrous':
             d = data or {}
             def get_wf_num(text):
@@ -3522,63 +3236,6 @@ def auto_update_target_lists(df):
 # https://pesdb.net/efootball/players/marc-guehi-52902186057942
 PESDB_PLAYER_URL_BASE = "https://pesdb.net/efootball/players/"
 PESDB_IMAGE_URL_BASE = "https://pesdb.net/assets/img/card/"
-BODY_MODEL_FIELDS = [
-    'Arm Length', 'Shoulder Width', 'Neck Length', 'Chest Measurement',
-    'Neck Size', 'Shoulder Height', 'Leg Length', 'Thigh Size', 'Waist Size',
-    'Arm Size', 'Calf Size', 'Leg Coverage Radius', 'Arm Coverage Radius',
-    'Jumping Height', 'Torso Collision', 'Leg Length Based Height'
-]
-
-
-def normalize_body_model_value(value):
-    """Restore body-model values saved as fixed-point tenths in the sheet."""
-    try:
-        number = float(str(value).strip().replace(',', '.'))
-    except (TypeError, ValueError):
-        return value
-
-    if number >= 500:
-        number /= 10
-    return f'{number:.1f}'
-
-
-def calculate_physics_fields(info: dict) -> dict:
-    """Calculate the five physics fields from values scraped from PESDB."""
-    def number(field):
-        try:
-            return float(str(info.get(field, '')).replace(',', '.'))
-        except (TypeError, ValueError):
-            return None
-
-    height = number('Height')
-    leg_length = number('Leg Length')
-    shoulder_width = number('Shoulder Width')
-    arm_length = number('Arm Length')
-    chest_size = number('Chest Measurement')
-    thigh_size = number('Thigh Size')
-    waist_size = number('Waist Size')
-    jump = number('Jump')
-    calculated = {}
-
-    if height is not None and leg_length is not None:
-        calculated['Leg Coverage Radius'] = round(
-            0.16 * height + 0.7 * height * (0.56 + 0.03 * (leg_length / 14)) * 2, 1
-        )
-        calculated['Leg Length Based Height'] = round(height + leg_length - 7, 1)
-    if height is not None and shoulder_width is not None and arm_length is not None:
-        calculated['Arm Coverage Radius'] = round(
-            (0.23 + (shoulder_width / 14) * 0.02) * 0.7 * 0.5 * height * 2
-            + height * (0.35 + (arm_length / 14) * 0.04) * 2, 1
-        )
-    if height is not None and shoulder_width is not None and None not in (chest_size, thigh_size, waist_size):
-        calculated['Torso Collision'] = round(
-            (0.26 + (shoulder_width / 14) * 0.032) * height * 0.7
-            + (((chest_size + thigh_size + waist_size) / 42) * 0.115 + 1)
-            * height * 0.27 * 0.3, 1
-        )
-    if height is not None and jump is not None:
-        calculated['Jumping Height'] = round(height + 55.6 + 0.666 * (jump - 40), 1)
-    return calculated
 
 HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -4138,7 +3795,6 @@ def extract_full_player_info(player_url: str) -> dict:
         'Height': '',
         'Weight': '',
         'Age': '',
-        'Jump': '',
         'Foot': '',
         'Weak Foot Usage': '',
         'Weak Foot Accuracy': '',
@@ -4146,8 +3802,6 @@ def extract_full_player_info(player_url: str) -> dict:
         'Injury Resistance': '',
         'Player_Type': 'NON-EPIC',
     }
-    for field_name in BODY_MODEL_FIELDS:
-        default_info[field_name] = ''
 
     try:
         normalized = str(player_url or '').strip()
@@ -4174,7 +3828,6 @@ def extract_full_player_info(player_url: str) -> dict:
                 'height': 'Height',
                 'weight': 'Weight',
                 'age': 'Age',
-                'jump': 'Jump',
                 'foot': 'Foot',
                 'stronger foot': 'Foot',
                 'weak foot usage': 'Weak Foot Usage',
@@ -4251,83 +3904,6 @@ def extract_full_player_info(player_url: str) -> dict:
             info['Player_Type'] = normalize_player_type(extract_card_type_from_html(soup))
             info['Rating'] = extract_max_level_rating(pesdb_url, card_type=info.get('Player_Type'), base_html=html) or info.get('Rating', 0)
 
-            strength_rows = _find_section_rows(soup, ['strength', 'athleticism'])
-            for row in strength_rows:
-                cells = row.find_all(['th', 'td'])
-                if len(cells) < 2:
-                    continue
-                stat_name = re.sub(r'\s+', ' ', cells[0].get_text(' ', strip=True)).strip().lower()
-                if stat_name in {'jump', 'jumping'}:
-                    info['Jump'] = _clean_numeric_field(cells[-1].get_text(' ', strip=True))
-                    break
-            if not str(info.get('Jump', '')).strip():
-                for term_tag in soup.select('dt'):
-                    stat_name = re.sub(r'\s+', ' ', term_tag.get_text(' ', strip=True)).strip().lower()
-                    if stat_name not in {'jump', 'jumping'}:
-                        continue
-                    value_tag = term_tag.find_next_sibling('dd') or term_tag.find_next('dd')
-                    if value_tag:
-                        info['Jump'] = _clean_numeric_field(value_tag.get_text(' ', strip=True))
-                        break
-            if not str(info.get('Jump', '')).strip():
-                jump_match = re.search(
-                    r'<(?:term|dt)[^>]*>\s*(?:Jump|Jumping)\s*</(?:term|dt)>.*?'
-                    r'<(?:definition|dd)[^>]*>\s*([^<]+?)\s*</(?:definition|dd)>',
-                    html,
-                    flags=re.IGNORECASE | re.DOTALL
-                )
-                if jump_match:
-                    info['Jump'] = _clean_numeric_field(jump_match.group(1))
-            if not str(info.get('Jump', '')).strip():
-                for ability_row in soup.select('.ability-row'):
-                    labels = ability_row.find_all(['span', 'strong'])
-                    if len(labels) >= 2 and labels[0].get_text(' ', strip=True).lower() in {'jump', 'jumping'}:
-                        info['Jump'] = _clean_numeric_field(labels[-1].get_text(' ', strip=True))
-                        break
-
-            model_rows = _find_section_rows(soup, ['player model'])
-            for row in model_rows:
-                cells = row.find_all(['th', 'td'])
-                if len(cells) < 2:
-                    continue
-                key = re.sub(r'\s+', ' ', cells[0].get_text(' ', strip=True))
-                value = re.sub(r'\s+', ' ', cells[1].get_text(' ', strip=True))
-                if not key or not value:
-                    continue
-                for field_name in BODY_MODEL_FIELDS:
-                    if key.strip().lower() == field_name.lower():
-                        info[field_name] = value
-                        break
-
-            for term_tag in soup.select('term, dt'):
-                key = re.sub(r'\s+', ' ', term_tag.get_text(' ', strip=True)).strip()
-                if key.lower() not in {field.lower() for field in BODY_MODEL_FIELDS}:
-                    continue
-                value_tag = (
-                    term_tag.find_next_sibling(['definition', 'dd'])
-                    or term_tag.find_next(['definition', 'dd'])
-                )
-                if value_tag:
-                    value = re.sub(r'\s+', ' ', value_tag.get_text(' ', strip=True)).strip()
-                    for field_name in BODY_MODEL_FIELDS:
-                        if key.lower() == field_name.lower() and value:
-                            info[field_name] = value
-                            break
-
-            for field_name in BODY_MODEL_FIELDS:
-                if str(info.get(field_name, '')).strip():
-                    continue
-                field_pattern = re.escape(field_name)
-                match = re.search(
-                    rf'<(?:term|dt)[^>]*>\s*{field_pattern}\s*</(?:term|dt)>.*?'
-                    rf'<(?:definition|dd)[^>]*>\s*([^<]+?)\s*</(?:definition|dd)>',
-                    html,
-                    flags=re.IGNORECASE | re.DOTALL
-                )
-                if match:
-                    info[field_name] = re.sub(r'\s+', ' ', match.group(1)).strip()
-
-            info.update(calculate_physics_fields(info))
             if info.get('Player') or info.get('Rating') or info.get('Club') or info.get('League'):
                 return info
             return default_info
@@ -4339,2113 +3915,17 @@ def extract_full_player_info(player_url: str) -> dict:
         return default_info
 
 
-def get_unique_values(df: pd.DataFrame, column: str) -> list:
-    if column in df.columns:
-        vals = [str(x) for x in df[column].unique() if pd.notna(x) and str(x).strip()]
-        return sorted(vals)
-    return []
-
-
-# ------------------- Body Analysis Utilities -------------------
-BODY_FEATURE_COLUMNS = [
-    'Height', 'Weight', 'Arm Length', 'Shoulder Width', 'Neck Length',
-    'Chest Measurement', 'Neck Size', 'Shoulder Height', 'Leg Length',
-    'Thigh Size', 'Waist Size', 'Arm Size', 'Calf Size'
-]
-OPTIONAL_BODY_FEATURE_COLUMNS = ['Leg Length Based Height', 'Torso Collision']
-RATIO_FEATURE_COLUMNS = [
-    'Arm Length', 'Shoulder Width', 'Neck Length', 'Chest Measurement',
-    'Neck Size', 'Shoulder Height', 'Leg Length', 'Thigh Size',
-    'Waist Size', 'Arm Size', 'Calf Size'
-]
-COVERAGE_FEATURES = ['Leg Coverage Radius', 'Arm Coverage Radius']
-SCORING_FEATURES = RATIO_FEATURE_COLUMNS + COVERAGE_FEATURES
-GK_FEATURES = ['Height', 'Arm Length', 'Shoulder Width', 'Arm Coverage Radius', 'Torso Collision', 'Leg Length Based Height']
-GK_OPTIONAL_FEATURES = ['Jumping Height']
-MIN_FIT_PLAYERS = 10
-MIN_GK_FIT_PLAYERS = 5
-DIVERSITY_STD_RATIO_THRESHOLD = 0.3
-DIVERSITY_WARNING_FEATURE_RATIO = 0.5
-MIN_BASKET_PLAYERS_FOR_CHECK = 3
-BODY_COMPARE_MAX_SELECTION = 3
-
-
-def check_body_columns(df: pd.DataFrame) -> list:
-    """Return list of missing required body feature columns."""
-    missing = [c for c in BODY_FEATURE_COLUMNS + COVERAGE_FEATURES if c not in df.columns]
-    return missing
-
-
-def _safe_numeric(series):
-    return pd.to_numeric(series, errors='coerce')
-
-
-def _ensure_body_numerics(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    numeric_features = BODY_FEATURE_COLUMNS + OPTIONAL_BODY_FEATURE_COLUMNS + COVERAGE_FEATURES + GK_OPTIONAL_FEATURES
-    for c in numeric_features:
-        df[f'{c}_num'] = _safe_numeric(df.get(c, pd.Series([None] * len(df))))
-    df['Height_num'] = _safe_numeric(df.get('Height', pd.Series([None] * len(df))))
-    df['Weight_num'] = _safe_numeric(df.get('Weight', pd.Series([None] * len(df))))
-    if 'BMI' in df.columns:
-        df['BMI_num'] = _safe_numeric(df['BMI'])
-    else:
-        df['BMI_num'] = df.apply(
-            lambda row: row['Weight_num'] / ((row['Height_num'] / 100) ** 2)
-            if pd.notna(row['Weight_num']) and pd.notna(row['Height_num']) and row['Height_num'] > 0 else np.nan,
-            axis=1
-        )
-    return df
-
-
-def _group_subset(df: pd.DataFrame, group_level: str, chosen_position: str, chosen_style: str) -> pd.DataFrame:
-    if group_level == 'Position' and chosen_position and chosen_position != '(All)':
-        chosen_upper = chosen_position.strip().upper()
-        mask = df['Position'].astype(str).str.upper().str.strip() == chosen_upper
-        if 'Secondary Positions' in df.columns:
-            sec_mask = df['Secondary Positions'].astype(str).str.upper().str.split(',').apply(
-                lambda items: any(chosen_upper == item.strip() for item in items if item.strip())
-            )
-            mask = mask | sec_mask
-        return df[mask].copy()
-    if group_level == 'Position Style' and chosen_style and chosen_style != '(All)':
-        return df[df['Position Style'] == chosen_style].copy()
-    return df.copy()
-
-
-# Minimal feature registry and position model weights (populated by user/config)
-# Feature registry and core features per v3 spec
-FEATURE_REGISTRY = (
-    BODY_FEATURE_COLUMNS
-    + OPTIONAL_BODY_FEATURE_COLUMNS
-    + COVERAGE_FEATURES
-    + [
-        'Height', 'BMI', 'Body Size Composite', 'Jumping Height',
-        # ratio forms
-        'Leg Length Ratio', 'Arm Length Ratio', 'Shoulder Width Ratio', 'Neck Length Ratio',
-        'Chest Measurement Ratio', 'Neck Size Ratio', 'Shoulder Height Ratio', 'Thigh Size Ratio',
-        'Waist Size Ratio', 'Arm Size Ratio', 'Calf Size Ratio',
-        'Leg Coverage Ratio', 'Arm Coverage Ratio'
-    ]
-)
-
-CORE_FEATURES = [
-    'Height', 'Torso Collision', 'Leg Length Based Height',
-    'Leg Length Ratio', 'Arm Length Ratio', 'Shoulder Width Ratio',
-    'Neck Length Ratio', 'Leg Coverage Ratio', 'Arm Coverage Ratio', 'Jumping Height'
-]
-# Toggle for including experimental Jumping Height in profiles
-JUMPING_HEIGHT_ENABLED = False
-
-RANGE_PRESETS = {
-    'HIGH': {
-        'ideal_min': 80,
-        'ideal_max': 100,
-        'acceptable_min': 60,
-        'acceptable_max': 100
-    },
-    'VERY_HIGH': {
-        'ideal_min': 85,
-        'ideal_max': 100,
-        'acceptable_min': 65,
-        'acceptable_max': 100
-    },
-    'MID_HIGH': {
-        'ideal_min': 70,
-        'ideal_max': 95,
-        'acceptable_min': 50,
-        'acceptable_max': 100
-    },
-    'BALANCED': {
-        'ideal_min': 55,
-        'ideal_max': 85,
-        'acceptable_min': 30,
-        'acceptable_max': 100
-    },
-    'MEDIUM': {
-        'ideal_min': 45,
-        'ideal_max': 75,
-        'acceptable_min': 20,
-        'acceptable_max': 95
-    }
-}
-
-BODY_SIZE_COMPOSITE_WEIGHTS = {
-    'BMI': 20,
-    'Chest Measurement Ratio': 20,
-    'Thigh Size Ratio': 15,
-    'Calf Size Ratio': 10,
-    'Torso Collision': 25,
-    'Leg Length Based Height': 10
-}
-
-MAX_COMPOSITE_COMPONENT_WEIGHT = 25
-VALID_UTILITY_MODES = {'maximize', 'minimize', 'target', 'range'}
-
-POSITION_ROLE_FAMILY = {
-    'LB': 'FULLBACK',
-    'RB': 'FULLBACK',
-    'LWF': 'WIDE_FORWARD',
-    'RWF': 'WIDE_FORWARD'
-}
-
-MODEL_PROFILES = {
-    'GK': {
-        'overall': {
-            'id': 'gk.overall',
-            'label': 'GK Overall',
-            'description': 'Goalkeeper physical model baseline.',
-            'features': [
-                {'feature': 'Height', 'weight': 25, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 25, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Arm Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Jumping Height', 'weight': 15, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'gk.traditional_reach_keeper',
-                'label': 'Traditional / Reach Keeper',
-                'description': 'Maximize frame and reach for traditional goalkeepers.',
-                'features': [
-                    {'feature': 'Height', 'weight': 25, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 25, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 5, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'gk.reactive_compact_keeper',
-                'label': 'Reactive / Compact Keeper',
-                'description': 'Balanced reach profile with compact frame.',
-                'features': [
-                    {'feature': 'Arm Coverage Ratio', 'weight': 25, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 15, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Leg Length Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Leg'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'gk.commanding_physical_keeper',
-                'label': 'Commanding / Physical Keeper',
-                'description': 'Commanding frame with physical presence and reach.',
-                'features': [
-                    {'feature': 'Height', 'weight': 25, 'mode': 'maximize', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Torso Collision', 'weight': 10, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 5, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            }
-        ]
-    },
-    'CB': {
-        'overall': {
-            'id': 'cb.overall',
-            'label': 'CB Overall',
-            'description': 'Center back physical model baseline.',
-            'features': [
-                {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Leg Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Height', 'weight': 14, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Jumping Height', 'weight': 10, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Shoulder Width Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Body Size Composite', 'weight': 6, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Arm Length Ratio', 'weight': 5, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Neck Length Ratio', 'weight': 3, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Torso Collision', 'weight': 10, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Length Based Height', 'weight': 6, 'mode': 'maximize', 'group': 'Leg'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'cb.stopper',
-                'label': 'Stopper',
-                'description': 'Coverage, frame and collision for stopper defenders.',
-                'features': [
-                    {'feature': 'Leg Coverage Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 14, 'mode': 'maximize', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Torso Collision', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Body Size Composite', 'weight': 8, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Length Ratio', 'weight': 5, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 7, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'cb.cover',
-                'label': 'Cover',
-                'description': 'Reach-oriented coverage for long-limbed defense.',
-                'features': [
-                    {'feature': 'Leg Coverage Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Length Based Height', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Torso Collision', 'weight': 3, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'cb.ball_playing_physical',
-                'label': 'Ball-Playing Physical Model',
-                'description': 'Balanced frame, reach and physical proportion.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 12, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 8, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'cb.physical',
-                'label': 'Physical CB',
-                'description': 'Physical frame with collision and coverage.',
-                'features': [
-                    {'feature': 'Height', 'weight': 15, 'mode': 'maximize', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 18, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Length Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 6, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 5, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 3, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            }
-        ]
-    },
-    'DMF': {
-        'overall': {
-            'id': 'dmf.overall',
-            'label': 'DMF Overall',
-            'description': 'Defensive midfield physical model baseline.',
-            'features': [
-                {'feature': 'Leg Coverage Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Leg Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Height', 'weight': 10, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Body Size Composite', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Arm Length Ratio', 'weight': 6, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Jumping Height', 'weight': 4, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 3, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Torso Collision', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Length Based Height', 'weight': 5, 'mode': 'maximize', 'group': 'Leg'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'dmf.anchor',
-                'label': 'Anchor',
-                'description': 'Zone coverage and midfield physical presence.',
-                'features': [
-                    {'feature': 'Leg Coverage Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 10, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Length Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 5, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 7, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'dmf.destroyer',
-                'label': 'Destroyer',
-                'description': 'Physical midfield coverage with collision strength.',
-                'features': [
-                    {'feature': 'Leg Coverage Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Torso Collision', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 10, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Length Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'dmf.deep_controller',
-                'label': 'Deep Controller',
-                'description': 'Balanced long-reach midfielder physical model.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'dmf.ball_winner',
-                'label': 'Ball Winner',
-                'description': 'Midfielder built for coverage and physical dueling.',
-                'features': [
-                    {'feature': 'Leg Coverage Ratio', 'weight': 24, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Torso Collision', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 10, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Length Ratio', 'weight': 7, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            }
-        ]
-    },
-    'CMF': {
-        'overall': {
-            'id': 'cmf.overall',
-            'label': 'CMF Overall',
-            'description': 'Central midfield physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Length Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Height', 'weight': 10, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Body Size Composite', 'weight': 6, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Jumping Height', 'weight': 4, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 2, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Torso Collision', 'weight': 6, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Length Based Height', 'weight': 6, 'mode': 'maximize', 'group': 'Leg'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'cmf.balanced_8',
-                'label': 'Balanced 8',
-                'description': 'Balanced physical 8 midfielder.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'cmf.box_to_box',
-                'label': 'Box-to-Box',
-                'description': 'Long-limbed, balanced football midfielder.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'cmf.deep_controller',
-                'label': 'Deep Controller',
-                'description': 'Balanced, long-reach deep midfield physical model.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'cmf.physical_8',
-                'label': 'Physical 8',
-                'description': 'Physical central midfielder with size and coverage.',
-                'features': [
-                    {'feature': 'Body Size Composite', 'weight': 15, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Torso Collision', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Ratio', 'weight': 9, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 9, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 6, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 7, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            }
-        ]
-    },
-    'AMF': {
-        'overall': {
-            'id': 'amf.overall',
-            'label': 'AMF Overall',
-            'description': 'Attacking midfield physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 28, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Height', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Neck Length Ratio', 'weight': 4, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Jumping Height', 'weight': 4, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'amf.agile_creator',
-                'label': 'Agile Creator',
-                'description': 'Proportion and reach without extreme bulk.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 3, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'amf.second_wave',
-                'label': 'Second-Wave / Shadow',
-                'description': 'Balanced, long-limbed supporting attacker.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 12, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 7, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'amf.physical_creator',
-                'label': 'Physical Creator',
-                'description': 'Physical attacking midfielder with reach.',
-                'features': [
-                    {'feature': 'Shoulder Width Ratio', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            }
-        ]
-    },
-    'LWF': {
-        'overall': {
-            'id': 'lwf.overall',
-            'label': 'LWF Overall',
-            'description': 'Left wing forward physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 34, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Height', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Jumping Height', 'weight': 6, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 2, 'mode': 'maximize', 'group': 'Upper Body'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'wf.wide_runner',
-                'label': 'Wide Runner',
-                'description': 'Wide runner with long limbs and coverage.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 24, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 2, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'wf.inside_forward',
-                'label': 'Inside Forward',
-                'description': 'Long-limbed inside forward with balanced profile.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 4, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 4, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'wf.creative_wide',
-                'label': 'Creative Wide',
-                'description': 'Reach-oriented wide playmaker with long limbs.',
-                'features': [
-                    {'feature': 'Arm Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 3, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 4, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'wf.physical_wide',
-                'label': 'Physical Wide',
-                'description': 'Wide player with size, coverage and physical frame.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 7, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 4, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            }
-        ]
-    },
-    'RWF': {
-        'overall': {
-            'id': 'rwf.overall',
-            'label': 'RWF Overall',
-            'description': 'Right wing forward physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 34, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Height', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Jumping Height', 'weight': 6, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 2, 'mode': 'maximize', 'group': 'Upper Body'},
-            ]
-        },
-        'roles': []
-    },
-    'SS': {
-        'overall': {
-            'id': 'ss.overall',
-            'label': 'SS Overall',
-            'description': 'Second striker physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 26, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Height', 'weight': 14, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Jumping Height', 'weight': 8, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 2, 'mode': 'maximize', 'group': 'Upper Body'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'ss.mobile_link_striker',
-                'label': 'Mobile / Link Striker',
-                'description': 'Long-reach and balanced striker proportions.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 4, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'ss.second_striker',
-                'label': 'Second Striker',
-                'description': 'Balanced second striker frame with useful reach.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 12, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 8, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'ss.poacher_like',
-                'label': 'Poacher-like Physical Model',
-                'description': 'Compact-to-medium striker frame with reach.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Body Size Composite', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Torso Collision', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 8, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'ss.physical_ss',
-                'label': 'Physical SS',
-                'description': 'Physical second striker with strong frame and reach.',
-                'features': [
-                    {'feature': 'Body Size Composite', 'weight': 16, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Torso Collision', 'weight': 13, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Height', 'weight': 12, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Length Ratio', 'weight': 9, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 9, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 7, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 6, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            }
-        ]
-    },
-    'CF': {
-        'overall': {
-            'id': 'cf.overall',
-            'label': 'CF Overall',
-            'description': 'Center forward physical model baseline.',
-            'features': [
-                {'feature': 'Height', 'weight': 18, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Arm Length Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Jumping Height', 'weight': 12, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Body Size Composite', 'weight': 10, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 6, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Neck Length Ratio', 'weight': 2, 'mode': 'maximize', 'group': 'Upper Body'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'cf.target_physical',
-                'label': 'Target / Physical Striker',
-                'description': 'Large frame and reach oriented striker.',
-                'features': [
-                    {'feature': 'Height', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Length Ratio', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Torso Collision', 'weight': 10, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Leg Length Ratio', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Leg'},
-                    {'feature': 'Leg Length Based Height', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Leg'},
-                    {'feature': 'Jumping Height', 'weight': 5, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                ]
-            },
-            {
-                'id': 'cf.advanced_forward',
-                'label': 'Advanced Forward',
-                'description': 'Long-limbed, reach-oriented forward without giant frame.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 10, 'mode': 'range', 'preset': 'HIGH', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'cf.poacher',
-                'label': 'Poacher',
-                'description': 'Balanced striker frame with useful reach.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 11, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 12, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 9, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 9, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'cf.mobile',
-                'label': 'Mobile Striker',
-                'description': 'Long/reachable striker frame with moderate bulk.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 17, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 4, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            }
-        ]
-    },
-    'LB': {
-        'overall': {
-            'id': 'lb.overall',
-            'label': 'LB Overall',
-            'description': 'Left back physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Height', 'weight': 10, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Arm Length Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Jumping Height', 'weight': 5, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 3, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Torso Collision', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Length Based Height', 'weight': 6, 'mode': 'maximize', 'group': 'Leg'},
-            ]
-        },
-        'roles': [
-            {
-                'id': 'fb.defensive',
-                'label': 'Defensive Fullback',
-                'description': 'Coverage and physical defensive fullback model.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Arm Length Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Torso Collision', 'weight': 7, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 8, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            },
-            {
-                'id': 'fb.two_way',
-                'label': 'Two-Way Fullback',
-                'description': 'Balanced defensive and attacking fullback model.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 12, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 12, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 10, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'fb.wide_runner',
-                'label': 'Wide Runner',
-                'description': 'Fast, long-limbed fullback for attacking width.',
-                'features': [
-                    {'feature': 'Leg Length Ratio', 'weight': 25, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Coverage Ratio', 'weight': 17, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Arm Length Ratio', 'weight': 15, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Leg Length Based Height', 'weight': 14, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Height', 'weight': 8, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 4, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 2, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 5, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                ]
-            },
-            {
-                'id': 'fb.physical',
-                'label': 'Physical Fullback',
-                'description': 'Fullback with greater size and physicality.',
-                'features': [
-                    {'feature': 'Leg Coverage Ratio', 'weight': 18, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Leg Length Ratio', 'weight': 16, 'mode': 'maximize', 'group': 'Leg'},
-                    {'feature': 'Shoulder Width Ratio', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Upper Body'},
-                    {'feature': 'Body Size Composite', 'weight': 14, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Torso Collision', 'weight': 12, 'mode': 'range', 'preset': 'MID_HIGH', 'group': 'Size'},
-                    {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Arm Length Ratio', 'weight': 7, 'mode': 'maximize', 'group': 'Reach'},
-                    {'feature': 'Height', 'weight': 6, 'mode': 'range', 'preset': 'BALANCED', 'group': 'Size'},
-                    {'feature': 'Leg Length Based Height', 'weight': 3, 'mode': 'maximize', 'group': 'Leg'},
-                ]
-            }
-        ]
-    },
-    'RB': {
-        'overall': {
-            'id': 'rb.overall',
-            'label': 'RB Overall',
-            'description': 'Right back physical model baseline.',
-            'features': [
-                {'feature': 'Leg Length Ratio', 'weight': 22, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Leg Coverage Ratio', 'weight': 20, 'mode': 'maximize', 'group': 'Leg'},
-                {'feature': 'Arm Coverage Ratio', 'weight': 10, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Height', 'weight': 10, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Shoulder Width Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Arm Length Ratio', 'weight': 8, 'mode': 'maximize', 'group': 'Reach'},
-                {'feature': 'Jumping Height', 'weight': 5, 'mode': 'maximize', 'group': 'Aerial', 'experimental': True},
-                {'feature': 'Neck Length Ratio', 'weight': 3, 'mode': 'maximize', 'group': 'Upper Body'},
-                {'feature': 'Torso Collision', 'weight': 8, 'mode': 'maximize', 'group': 'Size'},
-                {'feature': 'Leg Length Based Height', 'weight': 6, 'mode': 'maximize', 'group': 'Leg'},
-            ]
-        },
-        'roles': []
-    },
-    'LWF-RWF-SHARED': {
-        'roles': []
-    },
-    'SS-ALLOWED': {
-        'roles': []
-    }
-}
-
-# Maintain legacy POSITION_MODEL_WEIGHTS for backward compatibility.
-POSITION_MODEL_WEIGHTS = {
-    "GK": [
-        {"feature": "Height",              "weight": 25, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 25, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 20, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 15, "direction": 1},
-        {"feature": "Jumping Height",      "weight": 15, "direction": 1, "experimental": True},
-    ],
-    "CB": [
-        {"feature": "Leg Coverage Ratio",  "weight": 14, "direction": 1},
-        {"feature": "Leg Length Ratio",    "weight": 14, "direction": 1},
-        {"feature": "Height",              "weight": 14, "direction": 1},
-        {"feature": "Jumping Height",      "weight": 10, "direction": 1, "experimental": True},
-        {"feature": "Shoulder Width Ratio","weight": 10, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 8,  "direction": 1},
-        {"feature": "Body Size Composite", "weight": 6,  "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 5,  "direction": 1},
-        {"feature": "Neck Length Ratio",   "weight": 3,  "direction": 1},
-        {"feature": "Torso Collision",    "weight": 10, "direction": 1},
-        {"feature": "Leg Length Based Height", "weight": 6, "direction": 1},
-    ],
-    "LB": [
-        {"feature": "Leg Length Ratio",    "weight": 22, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 20, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 10, "direction": 1},
-        {"feature": "Height",              "weight": 10, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 8,  "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 8,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 5,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 3,  "direction": 1},
-        {"feature": "Torso Collision",    "weight": 8,  "direction": 1},
-        {"feature": "Leg Length Based Height", "weight": 6, "direction": 1},
-    ],
-    "RB": [
-        {"feature": "Leg Length Ratio",    "weight": 22, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 20, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 10, "direction": 1},
-        {"feature": "Height",              "weight": 10, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 8,  "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 8,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 5,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 3,  "direction": 1},
-        {"feature": "Torso Collision",    "weight": 8,  "direction": 1},
-        {"feature": "Leg Length Based Height", "weight": 6, "direction": 1},
-    ],
-    "DMF": [
-        {"feature": "Leg Coverage Ratio",  "weight": 20, "direction": 1},
-        {"feature": "Leg Length Ratio",    "weight": 14, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 12, "direction": 1},
-        {"feature": "Height",              "weight": 10, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 10, "direction": 1},
-        {"feature": "Body Size Composite", "weight": 8,  "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 6,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 4,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 3,  "direction": 1},
-        {"feature": "Torso Collision",    "weight": 8,  "direction": 1},
-        {"feature": "Leg Length Based Height", "weight": 5, "direction": 1},
-    ],
-    "CMF": [
-        {"feature": "Leg Length Ratio",    "weight": 18, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 16, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 12, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 12, "direction": 1},
-        {"feature": "Height",              "weight": 10, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 8,  "direction": 1},
-        {"feature": "Body Size Composite", "weight": 6,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 4,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 2,  "direction": 1},
-        {"feature": "Torso Collision",    "weight": 6,  "direction": 1},
-        {"feature": "Leg Length Based Height", "weight": 6, "direction": 1},
-    ],
-    "AMF": [
-        {"feature": "Leg Length Ratio",    "weight": 28, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 20, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 12, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 12, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 12, "direction": 1},
-        {"feature": "Height",              "weight": 8,  "direction": 1},
-        {"feature": "Neck Length Ratio",   "weight": 4,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 4,  "direction": 1, "experimental": True},
-    ],
-    "LWF": [
-        {"feature": "Leg Length Ratio",    "weight": 34, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 18, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 14, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 10, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 8,  "direction": 1},
-        {"feature": "Height",              "weight": 8,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 6,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 2,  "direction": 1},
-    ],
-    "RWF": [
-        {"feature": "Leg Length Ratio",    "weight": 34, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 18, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 14, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 10, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 8,  "direction": 1},
-        {"feature": "Height",              "weight": 8,  "direction": 1},
-        {"feature": "Jumping Height",      "weight": 6,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 2,  "direction": 1},
-    ],
-    "SS": [
-        {"feature": "Leg Length Ratio",    "weight": 26, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 18, "direction": 1},
-        {"feature": "Height",              "weight": 14, "direction": 1},
-        {"feature": "Arm Coverage Ratio",  "weight": 12, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 10, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 10, "direction": 1},
-        {"feature": "Jumping Height",      "weight": 8,  "direction": 1, "experimental": True},
-        {"feature": "Neck Length Ratio",   "weight": 2,  "direction": 1},
-    ],
-    "CF": [
-        {"feature": "Height",              "weight": 18, "direction": 1},
-        {"feature": "Leg Length Ratio",    "weight": 14, "direction": 1},
-        {"feature": "Shoulder Width Ratio","weight": 14, "direction": 1},
-        {"feature": "Arm Length Ratio",    "weight": 14, "direction": 1},
-        {"feature": "Jumping Height",      "weight": 12, "direction": 1, "experimental": True},
-        {"feature": "Arm Coverage Ratio",  "weight": 10, "direction": 1},
-        {"feature": "Body Size Composite", "weight": 10, "direction": 1},
-        {"feature": "Leg Coverage Ratio",  "weight": 6,  "direction": 1},
-        {"feature": "Neck Length Ratio",   "weight": 2,  "direction": 1},
-    ],
-}
-
-
-def validate_position_model_weights(cfg: dict):
-    """Validate POSITION_MODEL_WEIGHTS schema and totals.
-
-    Raises ValueError on any validation failure (per spec: fail loudly on load).
-    """
-    errors = []
-    for pos, profile in cfg.items():
-        if not isinstance(profile, list):
-            errors.append(f"Position {pos} profile must be a list")
-            continue
-        seen = set()
-        total = 0.0
-        for entry in profile:
-            if 'feature' not in entry or 'weight' not in entry:
-                errors.append(f"Position {pos} has invalid entry (missing 'feature' or 'weight'): {entry}")
-                continue
-            feat = entry['feature']
-            if feat in seen:
-                errors.append(f"Duplicate feature '{feat}' in profile for {pos}")
-            seen.add(feat)
-            if feat not in FEATURE_REGISTRY:
-                errors.append(f"Unknown feature '{feat}' in profile for {pos}. Must be one of FEATURE_REGISTRY.")
-            try:
-                total += float(entry['weight'])
-            except Exception:
-                errors.append(f"Invalid weight for feature '{feat}' in {pos}: {entry.get('weight')}")
-        if abs(total - 100.0) > 0.5:
-            errors.append(f"Total weight for {pos} = {total:.2f} (must be 100 ±0.5)")
-    if errors:
-        raise ValueError("POSITION_MODEL_WEIGHTS validation failed:\n" + "\n".join(errors))
-
-
-def renormalize_profile(profile: list, exclude_experimental: bool = False) -> list:
-    """Return a new profile list where experimental features may be excluded and remaining weights renormalized to 100."""
-    included = [p for p in profile if not (exclude_experimental and p.get('experimental'))]
-    if not included:
-        return []
-    total = sum(float(p['weight']) for p in included)
-    if abs(total - 100.0) <= 0.5:
-        # still close to 100, keep weights as-is (but zero-out excluded)
-        new_profile = []
-        for p in profile:
-            if exclude_experimental and p.get('experimental'):
-                continue
-            new_profile.append(dict(p, weight=float(p['weight'])))
-        return new_profile
-    factor = 100.0 / total
-    new_profile = []
-    for p in included:
-        new_p = dict(p)
-        new_p['weight'] = float(new_p['weight']) * factor
-        new_profile.append(new_p)
-    return new_profile
-
-# Apply validation at load; renormalize profiles if Jumping Height is disabled
-validate_position_model_weights(POSITION_MODEL_WEIGHTS)
-if not JUMPING_HEIGHT_ENABLED:
-    for pos in list(POSITION_MODEL_WEIGHTS.keys()):
-        PROFILE = POSITION_MODEL_WEIGHTS[pos]
-        if any(e.get('experimental') for e in PROFILE):
-            POSITION_MODEL_WEIGHTS[pos] = renormalize_profile(PROFILE, exclude_experimental=True)
-
-
-def position_model_weights_to_df(cfg: dict) -> pd.DataFrame:
-    rows = []
-    for pos, profile in cfg.items():
-        for entry in profile:
-            rows.append({
-                'Position': pos,
-                'Feature': entry.get('feature'),
-                'Weight': float(entry.get('weight', 0)),
-                'Direction': int(entry.get('direction', 1)),
-                'Experimental': bool(entry.get('experimental', False))
-            })
-    return pd.DataFrame(rows)
-
-
-def normalize_model_profile(profile: list, exclude_experimental: bool = False) -> list:
-    normalized = []
-    if not isinstance(profile, list):
-        return normalized
-    for entry in profile:
-        if not isinstance(entry, dict):
-            continue
-        if exclude_experimental and entry.get('experimental'):
-            continue
-        feature = entry.get('feature')
-        if not feature:
-            continue
-        try:
-            weight = float(entry.get('weight', 0))
-        except Exception:
-            weight = 0.0
-        mode = entry.get('mode')
-        direction = entry.get('direction')
-        if mode is None and direction is not None:
-            try:
-                direction = int(direction)
-                mode = 'maximize' if direction == 1 else 'minimize'
-            except Exception:
-                mode = 'maximize'
-        mode = str(mode).lower() if mode is not None else 'maximize'
-        if mode not in VALID_UTILITY_MODES:
-            mode = 'maximize'
-        normalized.append({
-            'feature': feature,
-            'weight': weight,
-            'mode': mode,
-            'group': entry.get('group'),
-            'experimental': bool(entry.get('experimental')),
-            'preset': entry.get('preset'),
-            'target': entry.get('target'),
-        })
-    total_weight = sum(p['weight'] for p in normalized)
-    if total_weight <= 0:
-        return normalized
-    if abs(total_weight - 100.0) > 0.5:
-        factor = 100.0 / total_weight
-        for p in normalized:
-            p['weight'] = p['weight'] * factor
-    return normalized
-
-
-def model_profiles_to_weights(profiles: dict, exclude_experimental: bool = True) -> dict:
-    out = {}
-    if not isinstance(profiles, dict):
-        return out
-    for pos, profile in profiles.items():
-        if not isinstance(profile, dict):
-            continue
-        overall = profile.get('overall', {}) if isinstance(profile.get('overall', {}), dict) else {}
-        features = overall.get('features') if isinstance(overall, dict) else []
-        out[pos] = normalize_model_profile(features, exclude_experimental=exclude_experimental)
-    return out
-
-
-def compute_profile_score(row: pd.Series, profile: list) -> float:
-    total_weight = sum(float(p.get('weight', 0)) for p in profile)
-    if total_weight == 0:
-        total_weight = 1.0
-    score = 0.0
-    for p in profile:
-        feature = p['feature']
-        pct = row.get(feature + '_pct', np.nan)
-        utility = evaluate_profile_feature_pct(
-            pct,
-            mode=p.get('mode', 'maximize'),
-            preset=p.get('preset'),
-            target=p.get('target')
-        )
-        score += utility * (float(p.get('weight', 0)) / total_weight)
-    return score
-
-
-def evaluate_profile_feature_pct(pct, mode='maximize', preset=None, target=None):
-    if pd.isna(pct):
-        return 50.0
-    mode = str(mode).lower() if mode is not None else 'maximize'
-    p = float(pct)
-    if mode == 'maximize':
-        return p
-    if mode == 'minimize':
-        return 100.0 - p
-    if mode == 'target':
-        if target is None:
-            return max(0.0, min(p, 100.0))
-        return max(0.0, 100.0 - min(abs(p - float(target)), 100.0))
-    if mode == 'range':
-        if preset is None:
-            return max(0.0, min(p, 100.0))
-        preset_key = str(preset).upper()
-        range_def = RANGE_PRESETS.get(preset_key)
-        if not range_def:
-            return max(0.0, min(p, 100.0))
-        ideal_min = float(range_def['ideal_min'])
-        ideal_max = float(range_def['ideal_max'])
-        acceptable_min = float(range_def['acceptable_min'])
-        acceptable_max = float(range_def['acceptable_max'])
-        if acceptable_min <= p <= acceptable_max:
-            if ideal_min <= p <= ideal_max:
-                return 100.0
-            if p < ideal_min:
-                return 100.0 * max(0.0, (p - acceptable_min) / max(ideal_min - acceptable_min, 1e-9))
-            return 100.0 * max(0.0, (acceptable_max - p) / max(acceptable_max - ideal_max, 1e-9))
-        return 0.0
-    return max(0.0, min(p, 100.0))
-
-
-def get_profile_weights_for_position(position: str, weights: dict = None, profiles: dict = None, exclude_experimental: bool = True) -> list:
-    if weights is not None and position in weights:
-        return normalize_model_profile(weights.get(position, []), exclude_experimental=exclude_experimental)
-    if profiles is None:
-        profiles = MODEL_PROFILES
-    if not isinstance(profiles, dict) or position not in profiles:
-        return []
-    profile = profiles[position]
-    if not isinstance(profile, dict):
-        return []
-    overall = profile.get('overall', {})
-    if not isinstance(overall, dict):
-        return []
-    features = overall.get('features', [])
-    return normalize_model_profile(features, exclude_experimental=exclude_experimental)
-
-
-def get_model_roles_for_position(position: str, profiles: dict = None, exclude_experimental: bool = True) -> list:
-    if profiles is None:
-        profiles = MODEL_PROFILES
-    if not isinstance(profiles, dict) or position not in profiles:
-        return []
-    profile = profiles[position]
-    if not isinstance(profile, dict):
-        return []
-    raw_roles = profile.get('roles', [])
-    if not isinstance(raw_roles, list):
-        return []
-    roles = []
-    for role in raw_roles:
-        if not isinstance(role, dict):
-            continue
-        label = role.get('label') or role.get('id')
-        if not label:
-            continue
-        roles.append({
-            'id': role.get('id'),
-            'label': label,
-            'description': role.get('description', ''),
-            'features': normalize_model_profile(role.get('features', []), exclude_experimental=exclude_experimental)
-        })
-    return roles
-
-
-def resolve_position_profiles(weights=None, exclude_experimental: bool = True) -> dict:
-    if weights is None:
-        return model_profiles_to_weights(MODEL_PROFILES, exclude_experimental=exclude_experimental)
-    if not isinstance(weights, dict):
-        return {}
-    sample = next(iter(weights.values()), None)
-    if isinstance(sample, dict) and ('overall' in sample or 'roles' in sample):
-        return model_profiles_to_weights(weights, exclude_experimental=exclude_experimental)
-    return {pos: normalize_model_profile(profile, exclude_experimental=exclude_experimental) for pos, profile in weights.items()}
-
-
-def compute_position_model_scores(df: pd.DataFrame, weights: dict = None, group_level: str = 'Position', chosen_position: str = '(All)', selected_profile_label: str = 'Overall') -> pd.DataFrame:
-    """Compute Model Score, Uniqueness and Archetype for players in df.
-
-    Percentiles are computed within the provided dataframe (which should be pre-filtered
-    to the chosen Position or Position Style group). Returns a copy of df with added
-    columns: `Model Profile`, `Model Score`, `Model Uniqueness`, `Model Role`, `Model Confidence`, `Model Archetype`, `model_data_status`.
-    """
-    df = _ensure_body_numerics(df).copy()
-    normalized_weights = resolve_position_profiles(weights, exclude_experimental=not JUMPING_HEIGHT_ENABLED)
-
-    target_position = None
-    selected_profile_label = str(selected_profile_label or 'Overall')
-    if group_level == 'Position' and chosen_position and chosen_position != '(All)':
-        target_position = chosen_position
-        profile = normalized_weights.get(target_position, [])
-        used_features = {e['feature'] for e in profile}
-    else:
-        used_features = set()
-        for pos in df['Position'].dropna().unique():
-            profile = normalized_weights.get(pos, [])
-            for e in profile:
-                used_features.add(e['feature'])
-
-    # Prepare numeric columns for ratio features and core features per spec
-    # Derive ratio columns from existing numeric raw columns (created by _ensure_body_numerics)
-    ratio_map = {
-        'Leg Length Ratio': ('Leg Length_num', 'Height_num'),
-        'Arm Length Ratio': ('Arm Length_num', 'Height_num'),
-        'Shoulder Width Ratio': ('Shoulder Width_num', 'Height_num'),
-        'Neck Length Ratio': ('Neck Length_num', 'Height_num'),
-        'Chest Measurement Ratio': ('Chest Measurement_num', 'Height_num'),
-        'Neck Size Ratio': ('Neck Size_num', 'Height_num'),
-        'Shoulder Height Ratio': ('Shoulder Height_num', 'Height_num'),
-        'Thigh Size Ratio': ('Thigh Size_num', 'Height_num'),
-        'Waist Size Ratio': ('Waist Size_num', 'Height_num'),
-        'Arm Size Ratio': ('Arm Size_num', 'Height_num'),
-        'Calf Size Ratio': ('Calf Size_num', 'Height_num'),
-        'Leg Coverage Ratio': ('Leg Coverage Radius_num', 'Height_num'),
-        'Arm Coverage Ratio': ('Arm Coverage Radius_num', 'Height_num'),
-    }
-
-    # Ensure base numeric columns exist
-    for base_col in ['Height_num', 'BMI_num']:
-        if base_col not in df.columns:
-            df[base_col] = np.nan
-
-    # Compute ratio-derived numeric columns
-    for ratio_feat, (num_col, denom_col) in ratio_map.items():
-        target_col = ratio_feat + '_num'
-        if num_col not in df.columns:
-            df[num_col] = np.nan
-        if denom_col not in df.columns:
-            df[denom_col] = np.nan
-        # safe division
-        df[target_col] = df.apply(lambda r: (r[num_col] / r[denom_col]) if pd.notna(r[num_col]) and pd.notna(r[denom_col]) and r[denom_col] != 0 else np.nan, axis=1)
-
-    # Map feature -> numeric column name (except Body Size Composite which is derived from percentiles)
-    feat_to_col = {}
-    for f in used_features:
-        if f == 'BMI':
-            feat_to_col[f] = 'BMI_num'
-        elif f == 'Body Size Composite':
-            feat_to_col[f] = None
-        elif f in ratio_map:
-            feat_to_col[f] = f + '_num'
-        else:
-            # raw fields such as Height, Jumping Height, etc.
-            feat_to_col[f] = f + '_num'
-
-    # Imputation: compute missing ratios and medians per feature within df
-    feature_stats = {}
-    for f in used_features:
-        col = feat_to_col.get(f)
-        if col is None:
-            # Body Size Composite handled later
-            feature_stats[f] = {'col': None, 'missing_ratio': 1.0, 'median': np.nan}
-            continue
-        if col not in df.columns:
-            df[col] = np.nan
-        non_na = df[col].notna().sum()
-        total = len(df)
-        missing_ratio = 1.0 - (non_na / total) if total > 0 else 1.0
-        median = df[col].median() if non_na > 0 else np.nan
-        feature_stats[f] = {'col': col, 'missing_ratio': missing_ratio, 'median': median}
-
-    # Perform imputations where missing_ratio <= 0.3
-    for f, s in feature_stats.items():
-        col = s.get('col')
-        if col and s['missing_ratio'] <= 0.3 and pd.notna(s['median']):
-            df[col] = df[col].fillna(s['median'])
-
-    # Compute percentiles per non-composite feature within df
-    for f, s in feature_stats.items():
-        col = s.get('col')
-        pct_col = f + '_pct'
-        if col is None:
-            continue
-        vals = df[col]
-        if vals.dropna().nunique() <= 1:
-            df[pct_col] = 50.0
-        else:
-            df[pct_col] = vals.rank(method='average', pct=True) * 100
-
-    # Compute Body Size Composite percentile as mean of component percentiles (if requested)
-    bsc_components = [
-        'BMI', 'Chest Measurement Ratio', 'Thigh Size Ratio', 'Calf Size Ratio',
-        'Torso Collision', 'Leg Length Based Height'
-    ]
-    if 'Body Size Composite' in used_features:
-        comp_pcts = []
-        for comp in bsc_components:
-            if comp + '_pct' in df.columns:
-                comp_pcts.append(df[comp + '_pct'])
-        if comp_pcts:
-            df['Body Size Composite_pct'] = pd.concat(comp_pcts, axis=1).mean(axis=1)
-        else:
-            df['Body Size Composite_pct'] = 50.0
-
-    # Now compute scores per player
-    model_scores = []
-    model_uniqueness = []
-    model_archetype = []
-    model_profiles = []
-    data_status = []
-
-    model_roles = []
-    model_confidences = []
-    for idx, row in df.iterrows():
-        pos = row.get('Position')
-        model_position = target_position if target_position is not None else pos
-        profile = normalized_weights.get(model_position, [])
-        if not profile:
-            model_scores.append(np.nan)
-            model_uniqueness.append(np.nan)
-            model_archetype.append('Unknown')
-            model_profiles.append(selected_profile_label)
-            model_roles.append('Unknown')
-            model_confidences.append(np.nan)
-            data_status.append('No Position Profile')
-            continue
-
-        active_features = [p['feature'] for p in profile]
-        missing_count = 0
-        for f in active_features:
-            col = feature_stats.get(f, {}).get('col', f + '_num')
-            if pd.isna(row.get(col)):
-                missing_count += 1
-        if len(active_features) == 0:
-            data_status.append('No features')
-            model_profiles.append(selected_profile_label)
-            model_scores.append(np.nan)
-            model_uniqueness.append(np.nan)
-            model_archetype.append('Unknown')
-            model_roles.append('Unknown')
-            model_confidences.append(np.nan)
-            continue
-        if missing_count / len(active_features) > 0.3:
-            data_status.append('Thiếu dữ liệu')
-            model_profiles.append(selected_profile_label)
-            model_scores.append(np.nan)
-            model_uniqueness.append(np.nan)
-            model_archetype.append('Unknown')
-            model_roles.append('Unknown')
-            model_confidences.append(np.nan)
-            continue
-
-        score = compute_profile_score(row, profile)
-
-        # Compute Uniqueness: RMS of z-scores across CORE_FEATURES (excluding Jumping Height if disabled)
-        z_squares = []
-        core_list = [f for f in CORE_FEATURES if f in used_features]
-        if not JUMPING_HEIGHT_ENABLED and 'Jumping Height' in core_list:
-            core_list = [f for f in core_list if f != 'Jumping Height']
-        for cf in core_list:
-            col = feature_stats.get(cf, {}).get('col')
-            if col is None:
-                continue
-            series = df[col]
-            std = series.std(ddof=0)
-            if std == 0 or np.isnan(std):
-                z = 0.0
-            else:
-                z = (row.get(col, 0) - series.mean()) / std
-            z_squares.append(z * z)
-        rms = math.sqrt(sum(z_squares) / len(z_squares)) if z_squares else 0.0
-
-        # Role assignment uses position role profiles if available.
-        # NOTE: the role catalog (with 'overall'/'roles' keys) only ever exists in MODEL_PROFILES.
-        # `weights` here may be a flat {position: [features]} override (a single selected role,
-        # or the legacy POSITION_MODEL_WEIGHTS) which is NOT shaped like MODEL_PROFILES, so it must
-        # never be passed as `profiles` — doing so silently made every player fall back to
-        # role_profiles == [] (i.e. Model Role='Standard', Model Confidence=NaN) whenever a
-        # specific Model Profile / role was selected in the UI, or in the GK module.
-        role_label = 'Standard'
-        role_confidence = np.nan
-        role_profiles = get_model_roles_for_position(model_position, profiles=MODEL_PROFILES, exclude_experimental=not JUMPING_HEIGHT_ENABLED)
-        if role_profiles:
-            scored_roles = []
-            for role in role_profiles:
-                role_score = compute_profile_score(row, role['features'])
-                scored_roles.append((role['label'], role_score))
-            scored_roles.sort(key=lambda x: x[1], reverse=True)
-            if scored_roles:
-                role_label = scored_roles[0][0]
-                if len(scored_roles) > 1:
-                    best, second = scored_roles[0][1], scored_roles[1][1]
-                    role_confidence = max(0.0, min(100.0, (best - second) * 1.5))
-                else:
-                    role_confidence = 100.0
-
-        model_profiles.append(selected_profile_label)
-        model_scores.append(score)
-        model_uniqueness.append(rms)
-        model_roles.append(role_label)
-        model_confidences.append(role_confidence)
-        data_status.append('OK')
-
-        # Compute Group Scores (percentile-based) for Archetype
-        def safe_get_pct(r, feature_name):
-            v = r.get(feature_name + '_pct', np.nan)
-            return v if not pd.isna(v) else None
-
-        group_scores = {}
-        # CoverageGroup
-        cov_vals = [safe_get_pct(row, 'Leg Coverage Ratio'), safe_get_pct(row, 'Arm Coverage Ratio')]
-        group_scores['Coverage'] = np.nanmean([v for v in cov_vals if v is not None]) if any(v is not None for v in cov_vals) else -1
-        # LegGroup
-        leg_vals = [safe_get_pct(row, 'Leg Length Ratio'), safe_get_pct(row, 'Leg Coverage Ratio')]
-        group_scores['Leg'] = np.nanmean([v for v in leg_vals if v is not None]) if any(v is not None for v in leg_vals) else -1
-        # ReachGroup
-        reach_vals = [
-            safe_get_pct(row, 'Arm Length Ratio'), safe_get_pct(row, 'Arm Coverage Ratio'),
-            safe_get_pct(row, 'Leg Length Based Height')
-        ]
-        group_scores['Reach'] = np.nanmean([v for v in reach_vals if v is not None]) if any(v is not None for v in reach_vals) else -1
-        # PhysicalGroup
-        phys_vals = [
-            safe_get_pct(row, 'Height'), safe_get_pct(row, 'Shoulder Width Ratio'),
-            safe_get_pct(row, 'Body Size Composite'), safe_get_pct(row, 'Torso Collision')
-        ]
-        group_scores['Physical'] = np.nanmean([v for v in phys_vals if v is not None]) if any(v is not None for v in phys_vals) else -1
-        # AerialGroup
-        if JUMPING_HEIGHT_ENABLED:
-            aerial_vals = [safe_get_pct(row, 'Height'), safe_get_pct(row, 'Jumping Height')]
-            group_scores['Aerial'] = np.nanmean([v for v in aerial_vals if v is not None]) if any(v is not None for v in aerial_vals) else -1
-        else:
-            group_scores['Aerial'] = -1
-
-        # Archetype determination per spec
-        ELITE_THRESHOLD = 85
-        BALANCED_MIN_SCORE = 70
-        BALANCED_MAX_SPREAD = 12
-        UNIQUE_THRESHOLD = 90
-
-        qualified = [g for g, sc in group_scores.items() if sc >= ELITE_THRESHOLD]
-        arche = 'Standard Model'
-        if not qualified:
-            # Balanced check
-            valid_group_scores = [v for v in group_scores.values() if v >= 0]
-            if score >= BALANCED_MIN_SCORE and (np.std(valid_group_scores) if valid_group_scores else 0) < BALANCED_MAX_SPREAD:
-                arche = 'Balanced Model'
-            else:
-                # uniqueness percentile will be computed later; placeholder use raw rms for now
-                arche = 'Standard Model'
-        elif len(qualified) == 1:
-            q = qualified[0]
-            mapping = {'Coverage': 'Coverage Monster', 'Leg': 'Long-Leg Model', 'Reach': 'Reach Model', 'Physical': 'Physical Model', 'Aerial': 'Aerial Model'}
-            arche = mapping.get(q, 'Standard Model')
-        else:
-            # choose highest; tie-break order
-            best_score = max((group_scores[g] for g in qualified))
-            top_groups = [g for g in qualified if abs(group_scores[g] - best_score) < 1e-6]
-            priority = ['Coverage', 'Leg', 'Reach', 'Physical', 'Aerial']
-            for p in priority:
-                if p in top_groups:
-                    mapping = {'Coverage': 'Coverage Monster', 'Leg': 'Long-Leg Model', 'Reach': 'Reach Model', 'Physical': 'Physical Model', 'Aerial': 'Aerial Model'}
-                    arche = mapping.get(p, 'Standard Model')
-                    break
-        model_archetype.append(arche)
-
-    uniq_series = pd.Series(model_uniqueness)
-    if uniq_series.dropna().nunique() <= 1:
-        uniq_pct = pd.Series([50.0] * len(uniq_series))
-    else:
-        uniq_pct = uniq_series.rank(method='average', pct=True) * 100
-
-    df['Model Profile'] = model_profiles
-    df['Model Score'] = model_scores
-    df['Model Uniqueness'] = uniq_pct
-    df['Model Archetype'] = model_archetype
-    df['Model Role'] = model_roles
-    df['Model Confidence'] = model_confidences
-    df['model_data_status'] = data_status
-    df['Model Target Position'] = target_position if target_position is not None else df['Position']
-
-    return df
-
-
-def generate_strengths_weaknesses(df: pd.DataFrame, profile_weights: dict = None) -> pd.DataFrame:
-    """Generate Strengths/Weaknesses based on per-feature percentiles and position profiles."""
-    strengths = []
-    weaknesses = []
-    for idx, row in df.iterrows():
-        pos = row.get('Model Target Position') or row.get('Position')
-        profile = None
-        if profile_weights is not None:
-            profile = get_profile_weights_for_position(pos, weights=profile_weights)
-        if not profile:
-            profile = get_profile_weights_for_position(pos, profiles=MODEL_PROFILES)
-        if not profile:
-            profile = POSITION_MODEL_WEIGHTS.get(pos, [])
-        feats = [p['feature'] for p in profile]
-        pct_map = {}
-        for f in feats:
-            pct = row.get(f + '_pct', np.nan)
-            if not pd.isna(pct):
-                pct_map[f] = pct
-        sorted_feats = sorted(pct_map.items(), key=lambda x: x[1], reverse=True)
-        # Strengths: up to 2 features with pct >= 75
-        top_feats = [(f, p) for f, p in sorted_feats if p >= 75][:2]
-        str_labels = []
-        for f, p in top_feats:
-            str_labels.append(f"Elite {f}" if p >= 90 else f"Above-average {f}")
-
-        # Weaknesses: up to 2 features with pct <= 25 (lowest percentiles)
-        sorted_low = sorted(pct_map.items(), key=lambda x: x[1])
-        bot_feats = [(f, p) for f, p in sorted_low if p <= 25][:2]
-        weak_labels = []
-        for f, p in bot_feats:
-            weak_labels.append(f"Poor {f}" if p <= 10 else f"Below-average {f}")
-
-        strengths.append(', '.join(str_labels) if str_labels else '')
-        weaknesses.append(', '.join(weak_labels) if weak_labels else 'No clear weaknesses')
-    df['Strengths'] = strengths
-    df['Weaknesses'] = weaknesses
-    return df
-
-
-def _build_model_radar(player_idx, model_df: pd.DataFrame, weights: dict = None):
-    """Build a radar comparing player's percentiles for profile features vs median (50)."""
-    if player_idx not in model_df.index:
-        return None
-    row = model_df.loc[player_idx]
-    pos = row.get('Model Target Position') or row.get('Position')
-    weights = weights if weights is not None else POSITION_MODEL_WEIGHTS
-    profile = get_profile_weights_for_position(pos, weights=weights)
-    if not profile:
-        profile = get_profile_weights_for_position(pos, profiles=MODEL_PROFILES)
-    if not profile:
-        return None
-    feats = [p['feature'] for p in profile]
-    categories = feats
-    player_vals = []
-    for f in feats:
-        pct = row.get(f + '_pct', np.nan)
-        player_vals.append(pct if not pd.isna(pct) else 50.0)
-
-    closed = categories + [categories[0]]
-    vals = player_vals + [player_vals[0]]
-    fig = go.Figure()
-    fig.add_trace(go.Scatterpolar(r=vals, theta=closed, fill='toself', name='Player'))
-    # median line at 50
-    med = [50.0] * len(categories)
-    fig.add_trace(go.Scatterpolar(r=med + [med[0]], theta=closed, name='Population Median', line=dict(dash='dash')))
-    fig.update_layout(title='Model Percentile Profile (0-100)', polar=dict(radialaxis=dict(range=[0, 100])), showlegend=True)
-    apply_plotly_theme(fig)
-    return fig
-
-
-def _build_scoring_matrix(df: pd.DataFrame, scoring_features=None) -> pd.DataFrame:
-    scoring_features = scoring_features if scoring_features is not None else SCORING_FEATURES
-    scoring = pd.DataFrame(index=df.index)
-    for feat in scoring_features:
-        if feat in RATIO_FEATURE_COLUMNS:
-            scoring[feat] = df[f'{feat}_num'] / df['Height_num']
-        elif feat == 'BMI':
-            scoring[feat] = df['BMI_num']
-        else:
-            scoring[feat] = df[f'{feat}_num']
-    return scoring
-
-
-def _compute_fit_scores(df: pd.DataFrame, top_percent: float, w_coverage: float, scoring_features=None):
-    scoring_features = scoring_features if scoring_features is not None else SCORING_FEATURES
-    ratio_features = [f for f in scoring_features if f in RATIO_FEATURE_COLUMNS]
-    coverage_features = [f for f in scoring_features if f in COVERAGE_FEATURES]
-    scoring = _build_scoring_matrix(df, scoring_features)
-
-    meta = df.copy()
-    meta['missing_count'] = scoring.isna().sum(axis=1)
-    meta['data_status'] = np.where(meta['missing_count'] > 4, 'Không đủ dữ liệu', 'OK')
-    eligible = meta[meta['data_status'] == 'OK'].copy()
-
-    if eligible.empty:
-        meta['Fit Score'] = np.nan
-        meta['Strengths'] = ''
-        meta['Weaknesses'] = ''
-        return meta, None
-
-    impute_means = scoring.mean(skipna=True)
-    scoring_filled = scoring.fillna(impute_means)
-    mean_pop = scoring_filled.mean()
-    std_pop = scoring_filled.std(ddof=0).replace(0, 1)
-
-    top_n = max(5, math.ceil(top_percent * len(eligible)))
-    top_n = min(top_n, len(eligible))
-    top_players = eligible.sort_values('Rating', ascending=False).head(top_n)
-    ideal_values = scoring_filled.loc[top_players.index].mean()
-
-    w_ratio = 1.0 - w_coverage
-    weights = {}
-    if scoring_features:
-        total_ratio = len([f for f in scoring_features if f not in coverage_features])
-        total_cov = len(coverage_features)
-    else:
-        total_ratio = len(SCORING_FEATURES) - len(COVERAGE_FEATURES)
-        total_cov = len(COVERAGE_FEATURES)
-    for feat in scoring_features:
-        if feat in coverage_features and total_cov > 0:
-            weights[feat] = w_coverage / total_cov
-        else:
-            weights[feat] = w_ratio / max(total_ratio, 1)
-
-    z_to_ideal = (scoring_filled - ideal_values) / std_pop
-    squared = z_to_ideal.pow(2).mul(pd.Series(weights), axis=1)
-    raw_distance = np.sqrt(squared.sum(axis=1))
-
-    if raw_distance.max() == raw_distance.min():
-        fit_score = pd.Series(100.0, index=raw_distance.index)
-    else:
-        fit_score = 100 * (1 - (raw_distance - raw_distance.min()) / (raw_distance.max() - raw_distance.min()))
-
-    meta['Fit Score'] = fit_score.reindex(meta.index)
-    meta.loc[meta['data_status'] != 'OK', 'Fit Score'] = np.nan
-
-    z_pop = (scoring_filled - mean_pop) / std_pop
-    strengths = []
-    weaknesses = []
-    for idx, row in z_pop.iterrows():
-        top_pos = row[row > 0].sort_values(ascending=False).head(2)
-        top_neg = row[row < 0].sort_values().head(2)
-        strengths.append(
-            "; ".join([f"{feat}: +{val:.1f}σ" for feat, val in top_pos.items()]) if not top_pos.empty else ""
-        )
-        weaknesses.append(
-            "; ".join([f"{feat}: {val:.1f}σ" for feat, val in top_neg.items()]) if not top_neg.empty else ""
-        )
-
-    meta['Strengths'] = strengths
-    meta['Weaknesses'] = weaknesses
-    return meta, {
-        'ideal_values': ideal_values,
-        'mean_pop': mean_pop,
-        'std_pop': std_pop,
-        'scoring_values': scoring_filled
-    }
-
-
-def _build_radar_figure(player_idx, meta: pd.DataFrame, fit_context: dict):
-    if fit_context is None or player_idx not in meta.index:
-        return None
-    ideal = fit_context['ideal_values']
-    mean_pop = fit_context['mean_pop']
-    std_pop = fit_context['std_pop']
-    scoring = fit_context['scoring_values']
-
-    player_values = scoring.loc[player_idx]
-    player_z = (player_values - mean_pop) / std_pop
-    ideal_z = (ideal - mean_pop) / std_pop
-    categories = list(scoring.columns)
-    player_r = player_z[categories].tolist()
-    ideal_r = ideal_z[categories].tolist()
-    closed_categories = categories + [categories[0]]
-    fig = go.Figure()
-    fig.add_trace(go.Scatterpolar(
-        r=player_r + [player_r[0]],
-        theta=closed_categories,
-        fill='toself',
-        name='Player'
-    ))
-    fig.add_trace(go.Scatterpolar(
-        r=ideal_r + [ideal_r[0]],
-        theta=closed_categories,
-        fill='toself',
-        name='Ideal'
-    ))
-    fig.update_layout(
-        title=f"Player vs Ideal Profile",
-        polar=dict(radialaxis=dict(range=[-3, 3], tickangle=0)),
-        showlegend=True,
-        legend=dict(orientation='h', y=-0.1, x=0.5, xanchor='center')
-    )
-    apply_plotly_theme(fig)
-    return fig
-
-
-def _compute_coverage_explorer(df: pd.DataFrame, coverage_mode: str):
-    df = df.copy()
-    df['Height_num'] = _safe_numeric(df.get('Height', pd.Series([None] * len(df))))
-    df['Leg Coverage Radius_num'] = _safe_numeric(df.get('Leg Coverage Radius', pd.Series([None] * len(df))))
-    df['Arm Coverage Radius_num'] = _safe_numeric(df.get('Arm Coverage Radius', pd.Series([None] * len(df))))
-    df['Coverage Efficiency'] = (df['Leg Coverage Radius_num'] + df['Arm Coverage Radius_num']) / df['Height_num']
-    if coverage_mode == 'Leg Coverage':
-        df['Coverage Value'] = df['Leg Coverage Radius_num']
-    elif coverage_mode == 'Arm Coverage':
-        df['Coverage Value'] = df['Arm Coverage Radius_num']
-    else:
-        df['Coverage Value'] = df['Leg Coverage Radius_num'] + df['Arm Coverage Radius_num']
-    if len(df) >= 5:
-        x = df['Height_num'].values
-        y = df['Coverage Value'].values
-        coef = np.polyfit(x, y, 1)
-        df['Coverage Trend'] = coef[0] * x + coef[1]
-        df['Residual'] = df['Coverage Value'] - df['Coverage Trend']
-    else:
-        df['Residual'] = np.nan
-        df['Coverage Trend'] = np.nan
-    return df
-
-
-def _position_percentile(df: pd.DataFrame, position: str, feature: str, value: float):
-    position_df = df[df['Position'] == position]
-    if position_df.empty or pd.isna(value):
-        return np.nan
-    values = position_df[feature].dropna().values
-    if len(values) == 0:
-        return np.nan
-    return int(100 * np.sum(values <= value) / len(values))
-
-
-def _build_body_compare(df: pd.DataFrame, selected_players: list):
-    df = _ensure_body_numerics(df).copy()
-    for feat in RATIO_FEATURE_COLUMNS:
-        df[f'{feat}_ratio'] = df[f'{feat}_num'] / df['Height_num']
-    # compute model scores for population and merge
-    try:
-        model_pop = compute_position_model_scores(df)
-    except Exception:
-        model_pop = df.copy()
-    compare_players = model_pop[model_pop['Player'].isin(selected_players)].copy()
-    if compare_players.empty:
-        return pd.DataFrame(), None, ""
-
-    compare_players = _ensure_body_numerics(compare_players)
-    compare_players['BMI_num'] = compare_players['BMI_num']
-    comparison_features = ['Height'] + RATIO_FEATURE_COLUMNS + ['BMI']
-    for feat in RATIO_FEATURE_COLUMNS:
-        compare_players[f'{feat}_ratio'] = compare_players[f'{feat}_num'] / compare_players['Height_num']
-
-    rows = []
-    for feat in comparison_features:
-        row = {}
-        for _, player in compare_players.iterrows():
-            if feat == 'BMI':
-                raw = player['BMI_num']
-                ratio = raw
-            elif feat == 'Height':
-                raw = player['Height_num']
-                ratio = raw
-            else:
-                raw = player[f'{feat}_num']
-                ratio = player[f'{feat}_ratio']
-            percentile_feature = f'{feat}_ratio' if feat not in ['Height', 'BMI'] else 'BMI_num' if feat == 'BMI' else 'Height_num'
-            pct = _position_percentile(df, player['Position'], percentile_feature, ratio)
-            row[player['Player']] = f"{raw:.1f} ({ratio:.2f}) — {pct}%" if pd.notna(raw) else "N/A"
-        rows.append(row)
-    compare_display = pd.DataFrame(rows, index=comparison_features)
-
-    # add Model Score row
-    score_row = {}
-    for _, player in compare_players.iterrows():
-        score_row[player['Player']] = f"{player.get('Model Score', np.nan):.2f} | {player.get('Model Archetype', '')}"
-    compare_display.loc['Model Score'] = score_row
-
-    radar_data = []
-    categories = comparison_features
-    for _, player in compare_players.iterrows():
-        values = []
-        for feat in comparison_features:
-            if feat == 'BMI':
-                val = player['BMI_num']
-            elif feat == 'Height':
-                val = player['Height_num']
-            else:
-                val = player[f'{feat}_ratio']
-            pct = _position_percentile(df, player['Position'], f'{feat}_ratio' if feat not in ['Height', 'BMI'] else 'BMI_num' if feat == 'BMI' else 'Height_num', val)
-            values.append(pct if not pd.isna(pct) else 0)
-        radar_data.append((player['Player'], values))
-
-    fig = go.Figure()
-    theta = categories + [categories[0]]
-    for name, vals in radar_data:
-        fig.add_trace(go.Scatterpolar(
-            r=vals + [vals[0]],
-            theta=theta,
-            mode='lines+markers',
-            name=name,
-            fill='toself'
-        ))
-    fig.update_layout(showlegend=True, polar=dict(radialaxis=dict(range=[0, 100])))
-    apply_plotly_theme(fig)
-
-    leg_values = []
-    for _, player in compare_players.iterrows():
-        val = player.get('Leg Length_ratio', np.nan)
-        pct = _position_percentile(df, player['Position'], 'Leg Length_ratio', val)
-        leg_values.append((player['Player'], val, pct, player['Position']))
-    leg_values = [x for x in leg_values if not pd.isna(x[1])]
-    if leg_values:
-        best = max(leg_values, key=lambda x: x[2])
-        summary = f"{best[0]} có Leg Length/Height = {best[1]:.2f} (percentile {best[2]}% trong vị trí {best[3]})."
-    else:
-        summary = "Không đủ dữ liệu để so sánh chân dài theo tỷ lệ."
-
-    return compare_display, fig, summary
-
-
-def _compute_basket_diversity(df: pd.DataFrame, basket_players: list) -> list:
-    warnings = []
-    if not basket_players:
-        return warnings
-    basket_df = df[df['Player'].isin(basket_players)].copy()
-    if basket_df.empty:
-        return warnings
-
-    positions_by_style = {
-        'Defender': [pos for pos, group in POSITIONS.items() if group == 'Defender'],
-        'Midfielder': [pos for pos, group in POSITIONS.items() if group == 'Midfielder'],
-        'Forward': [pos for pos, group in POSITIONS.items() if group == 'Forward']
-    }
-    # New rule: warn if >=70% of players in a row share the same Model Archetype
-    try:
-        model_pop = compute_position_model_scores(df)
-    except Exception:
-        model_pop = df.copy()
-
-    for style, positions in positions_by_style.items():
-        style_basket = basket_df[basket_df['Position'].isin(positions)]
-        if len(style_basket) < MIN_BASKET_PLAYERS_FOR_CHECK:
-            continue
-        # merge with model archetype
-        basket_with_model = model_pop[model_pop['Player'].isin(style_basket['Player'])]
-        if basket_with_model.empty:
-            continue
-        arch_counts = basket_with_model['Model Archetype'].value_counts(dropna=True)
-        top_frac = arch_counts.iloc[0] / len(basket_with_model) if not arch_counts.empty else 0
-        if top_frac >= 0.7:
-            warnings.append(
-                f"Hàng {style} trong giỏ có >={int(top_frac*100)}% cùng một Archetype ({arch_counts.index[0]}) — cân nhắc thêm đa dạng thể hình."
-            )
-    return warnings
-
-# ------------------- end utilities -------------------
 
 def initialize_session_state():
     defaults = {
         'manual_reload_triggered': False,
         'current_tab': 'overview',
         'checkbox_reset_counter': 0,
-        'run_pesdb_sync': False,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
 
-def sync_pesdb_missing_fields(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Đồng bộ dữ liệu PESDB (Smart Sync) - Có hỗ trợ Nút Dừng & Resume.
-    Sử dụng cơ chế Session State để xử lý từng cầu thủ và làm mới giao diện.
-    """
-    # 1. KHỞI TẠO TRẠNG THÁI (Chạy lần đầu)
-    if 'sync_state' not in st.session_state:
-        # Đảm bảo cột tồn tại
-        if 'Secondary Positions' not in df.columns:
-            df['Secondary Positions'] = ""
-
-        # Lọc danh sách cần cập nhật chỉ dựa trên Body Model thiếu
-        player_urls = df['Player URL'].astype(str).str.strip()
-        has_url = player_urls.str.startswith('http')
-        missing_body = df[BODY_MODEL_FIELDS].fillna('').astype(str).applymap(lambda x: str(x).strip() == '').any(axis=1)
-
-        valid_id = player_urls[has_url].apply(lambda x: bool(extract_pesdb_player_id(x)))
-        valid_id_count = int(valid_id.sum())
-        invalid_id_count = len(player_urls[has_url]) - valid_id_count
-        missing_body_count = int(missing_body[has_url].sum())
-        missing_url_count = int((~has_url).sum())
-
-        st.info(f"🔍 URLs: {len(player_urls[has_url])}, valid PESDB ID: {valid_id_count}, invalid ID: {invalid_id_count}, missing body model: {missing_body_count}, no URL: {missing_url_count}")
-        if missing_url_count > 0:
-            st.warning(f"⚠️ {missing_url_count} player(s) have no valid Player URL and cannot be auto-updated.")
-        if invalid_id_count > 0:
-            st.warning(f"⚠️ {invalid_id_count} player(s) have a Player URL but no valid PESDB ID could be extracted.")
-
-        eligible_players = df[has_url & missing_body]
-        needs_extraction = eligible_players[eligible_players['Player URL'].apply(lambda x: bool(extract_pesdb_player_id(str(x).strip())))]
-
-        if needs_extraction.empty:
-            st.success("✅ All existing players already have calculated body model info or no valid PESDB IDs.")
-            st.session_state.run_pesdb_sync = False # Tắt cờ chạy
-            return df
-
-        # Lưu trạng thái vào Session
-        st.session_state.sync_state = {
-            'indices': needs_extraction.index.tolist(), # Danh sách index cần làm
-            'total': len(needs_extraction),             # Tổng số
-            'current_idx_ptr': 0,                       # Con trỏ hiện tại
-            'df_snapshot': df.copy(),                   # Bản sao DF để sửa đổi
-            'updated_count': 0,
-            'failed': [],
-            'started_at': time.time(),
-        }
-        st.rerun() # Refresh để bắt đầu giao diện xử lý
-
-    # 2. GIAO DIỆN XỬ LÝ (Chạy trong các lần Rerun)
-    state = st.session_state.sync_state
-    current_ptr = state['current_idx_ptr']
-    total = state['total']
-    
-    # Display progress bar & status
-    progress = min(1.0, current_ptr / total)
-    elapsed = int(time.time() - state.get('started_at', time.time()))
-    st.progress(progress, text=f"🚀 Updating: {current_ptr}/{total} players")
-    st.caption(f"⏱ Elapsed: {elapsed}s • Processed: {current_ptr}/{total} • Updated: {state['updated_count']}")
-    st.markdown(f"**Current target:** {current_ptr + 1}/{total}")
-    
-    # --- NÚT DỪNG CẬP NHẬT ---
-    # Vì dùng st.rerun(), nút này sẽ luôn phản hồi được ngay lập tức
-    if st.button("🛑 Stop update now (Save current progress)", type="primary"):
-        # Lưu những gì đã làm được
-        if state['updated_count'] > 0:
-            save_data_to_gsheet(state['df_snapshot'])
-            st.toast(f"⚠️ Stopped! Saved {state['updated_count']} cầu thủ.", icon="💾")
-        else:
-            st.toast("⚠️ Stopped! No new data processed.", icon="🛑")
-            
-        final_df = state['df_snapshot']
-        del st.session_state.sync_state # Xóa trạng thái
-        st.session_state.run_pesdb_sync = False # Tắt cờ chạy của Main App
-        time.sleep(1)
-        st.rerun()
-
-    # 3. XỬ LÝ DỮ LIỆU (Batch Size = 10 để lưu mỗi 10 cầu thủ)
-    if current_ptr < total:
-        batch_size = min(10, total - current_ptr)
-        updated_in_batch = 0
-        processed_in_batch = 0
-
-        for _ in range(batch_size):
-            idx = state['indices'][state['current_idx_ptr']]
-            row = state['df_snapshot'].loc[idx]
-            player_name = str(row.get('Player', 'Unknown'))
-            processed_in_batch += 1
-
-            # Status Box nhỏ
-            st.info(f"📡 Loading data for: **{player_name}** ({state['current_idx_ptr'] + 1}/{total})...")
-
-            try:
-                calculated = calculate_physics_fields(row.to_dict())
-                row_updated = False
-                for field, new_val in calculated.items():
-                    current_val = str(state['df_snapshot'].at[idx, field]).strip()
-                    if not current_val or current_val == 'nan':
-                        state['df_snapshot'].at[idx, field] = new_val
-                        row_updated = True
-
-                if row_updated:
-                    state['updated_count'] += 1
-                    updated_in_batch += 1
-                else:
-                    state['failed'].append({
-                        'idx': idx,
-                        'name': player_name,
-                        'url': row.get('Player URL', ''),
-                        'pid': extract_pesdb_player_id(row.get('Player URL', '')),
-                        'reason': 'No missing calculated physics fields could be filled'
-                    })
-            except Exception as e:
-                state['failed'].append({
-                    'idx': idx,
-                    'name': player_name,
-                    'url': row.get('Player URL', ''),
-                    'pid': '',
-                    'reason': f'Exception while calculating physics fields: {e}'
-                })
-
-            state['current_idx_ptr'] += 1
-            if state['current_idx_ptr'] >= total:
-                break
-
-        if processed_in_batch > 0:
-            save_data_to_gsheet(state['df_snapshot'])
-            st.success(f"💾 Saved batch of {processed_in_batch} player(s). Updated {updated_in_batch} new player(s) in this batch.")
-            if state['failed']:
-                st.warning(f"⚠️ {len(state['failed'])} player(s) could not be updated in this run. See the failed list at the end.")
-            time.sleep(1)
-            st.rerun()
-    else:
-        # 4. HOÀN TẤT
-        st.success(f"✅ Finished updating {total} cầu thủ!")
-        save_data_to_gsheet(state['df_snapshot'])
-
-        final_df = state['df_snapshot']
-        if state['failed']:
-            st.warning(f"⚠️ Update finished but {len(state['failed'])} player(s) still have missing Body Model values.")
-            failed_table = pd.DataFrame(state['failed'])[['name', 'url', 'pid', 'reason']]
-            failed_table = failed_table.rename(columns={
-                'name': 'Player',
-                'url': 'Player URL',
-                'pid': 'Extracted ID',
-                'reason': 'Failure Reason'
-            })
-            st.dataframe(failed_table, use_container_width=True)
-
-            reason_counts = failed_table['Failure Reason'].value_counts().reset_index()
-            reason_counts.columns = ['Failure Reason', 'Count']
-            st.markdown("**Failure summary:**")
-            st.table(reason_counts)
-        else:
-            st.success("✅ All eligible players were updated successfully.")
-
-        del st.session_state.sync_state # Dọn dẹp
-
-        # Trả về DF để Main App hiển thị nút tải xuống
-        return final_df
 
 # --- MAIN APP ---
 def main():
@@ -6462,16 +3942,13 @@ def main():
             st.session_state.manual_reload_triggered = True
             st.rerun()
 
-        if st.button("🧲 Recalculate old players", use_container_width=True, help="Calculate missing body model physics fields from existing PESDB data."):
-            st.session_state.run_pesdb_sync = True
-            st.rerun()
 
         st.divider()
     
         # 3. Menu điều hướng
         main_menu = st.radio(
             "📑 Navigation",
-            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🏋️ Phân tích thể hình"],
+            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills"],
             index=0
         )
 
@@ -6507,8 +3984,6 @@ def main():
             else:
                 st.session_state.current_tab = "skills"
 
-        elif main_menu == "🏋️ Phân tích thể hình":
-            st.session_state.current_tab = "body"
 
         # Tools removed
 
@@ -6538,13 +4013,6 @@ def main():
 
     # Tự động cập nhật target lists dựa trên player count
     auto_update_target_lists(df)
-
-    # --- HÀM ĐỒNG BỘ PESDB CHO PLAYER CŨ (THỦ CÔNG) ---
-
-    # Nếu user ấn nút đồng bộ PESDB ở sidebar thì chạy ở đây
-    if st.session_state.get('run_pesdb_sync', False):
-        df = sync_pesdb_missing_fields(df)
-        st.session_state.run_pesdb_sync = False
 
     def build_top23_map(df, group_by, max_size=23):
         """Tạo mapping {(group_value, player_index) -> 'rank/size group_value'}."""
@@ -6730,11 +4198,9 @@ def main():
         df['Age_num'] = pd.to_numeric(df['Age'], errors='coerce')
         df['Rating_num'] = pd.to_numeric(df['Rating'], errors='coerce')
 
-        # 2. Tính BMI
-        df['BMI_num'] = df.apply(lambda x: x['Weight_num'] / ((x['Height_num']/100)**2) if x['Height_num'] > 0 else 0, axis=1)
 
         # 3. Lọc dữ liệu sạch
-        valid_stats = df.dropna(subset=['Height_num', 'Weight_num', 'BMI_num', 'Rating_num', 'Age_num'])
+        valid_stats = df.dropna(subset=['Height_num', 'Weight_num', 'Rating_num', 'Age_num'])
         valid_stats = valid_stats[valid_stats['Height_num'] > 0]
 
         # --- A. CÁC SỐ LIỆU TỔNG QUAN ---
@@ -6763,7 +4229,6 @@ def main():
         avg_age = valid_stats['Age_num'].mean()
         avg_height = valid_stats['Height_num'].mean()
         avg_weight = valid_stats['Weight_num'].mean()
-        avg_bmi = valid_stats['BMI_num'].mean()
 
         # =========================================================================
         # 🖥️ 3. GIAO DIỆN DASHBOARD (NEW UI)
@@ -6808,20 +4273,19 @@ def main():
         stat_card(r2c3, "Epic cards", f"{epic_cnt}", "Huyền thoại", "✨", "grad-gold")
         stat_card(r2c4, "POTW cards", f"{potw_cnt}", "Trending / POTW", "⚡", "grad-purple")
 
-        # --- ROW 3: PHYSICAL AVERAGES ---
+        # --- ROW 3: PLAYER AVERAGES ---
         st.markdown("""
         <div class="section-header">
-            <span>🧬 PHYSICAL AVERAGES</span>
+            <span>🧬 PLAYER AVERAGES</span>
             <span class="header-pill">AVERAGES</span>
         </div>
         """, unsafe_allow_html=True)
         
-        r3c1, r3c2, r3c3, r3c4, r3c5 = st.columns(5)
+        r3c1, r3c2, r3c3, r3c4 = st.columns(4)
         stat_card(r3c1, "Avg Rating", f"{avg_rating:.1f}", "OVR", "⭐", "grad-red")
         stat_card(r3c2, "Avg Age", f"{avg_age:.1f}", "Years Old", "🎂", "grad-blue")
         stat_card(r3c3, "Avg Height", f"{avg_height:.1f}", "cm", "📏", "grad-blue")
         stat_card(r3c4, "Avg Weight", f"{avg_weight:.1f}", "kg", "⚖️", "grad-blue")
-        stat_card(r3c5, "Avg BMI", f"{avg_bmi:.1f}", "Body Index", "💪", "grad-blue")
 
         # --- ROW 4: TOP 10 LEADERBOARDS (WITH CHARTS) ---
         st.markdown("""
@@ -6892,289 +4356,6 @@ def main():
         with l_c3.container(border=True):
             st.markdown(f"**🏆 Top Leagues**")
             st.plotly_chart(fig_lg, use_container_width=True, config={'displayModeBar': False})
-
-    elif current_tab == 'body':
-        st.header("🏋️ Body Analysis")
-
-        missing_cols = check_body_columns(df)
-        if missing_cols:
-            st.error("Missing required body measurement columns: " + ", ".join(missing_cols))
-        else:
-            st.markdown(
-                """The new workflow focuses on role-aware position profile scoring using `MODEL_PROFILES`. Model Score is meaningful within the selected Position or Position Style group."""
-            )
-            st.markdown(
-                """
-                - **Model Score**: composite score from the selected position or role profile in `MODEL_PROFILES`.
-                - **Model Role**: the best-matching role label for each player's position.
-                - **Model Confidence**: how clearly the player matches the top role compared with the next-best role.
-                - **Model Archetype**: deterministic feature-group label derived from percentile strengths.
-                """,
-            )
-            with st.expander("Tester Insights — Body Model Parameters", expanded=False):
-                st.markdown(
-                    """
-                    - **Leg Coverage**: the effective reach of the legs. Very important for defenders and tall CFs in crowded boxes.
-                    - **Arm Coverage**: the effective reach of the arms. Very important for goalkeepers and useful for defenders in duels.
-                    - **Leg Length Based Height**: a secondary height proxy for when leg reach matters more than raw height.
-                    - **Torso Collision**: a body-volume/shielding metric influenced by weight and shoulder width.
-                    - **Jumping Height**: maximum jump reach. In practice, match jump is roughly 0.5 cm per point under pressure unless special aerial ability applies.
-                    - **Height**: the main factor behind coverage and collision, and a strong influence on player smoothness in game feel.
-                    """,
-                )
-
-            with st.expander("Module 1 — Position Model Ranking", expanded=True):
-                col1, col2 = st.columns([1, 1], gap="large")
-                with col1:
-                    group_level = st.selectbox("Group by", ["Position", "Position Style"], index=0)
-                    if group_level == 'Position':
-                        positions = get_unique_values(df, 'Position')
-                        chosen_position = st.selectbox("Choose Position", ['(All)'] + positions, index=0)
-                        chosen_style = '(All)'
-                    else:
-                        styles = get_unique_values(df, 'Position Style')
-                        chosen_style = st.selectbox("Choose Position Style", ['(All)'] + styles, index=0)
-                        chosen_position = '(All)'
-                with col2:
-                    profile_weights = None
-                    model_profile_choice = 'Overall'
-                    if group_level == 'Position' and chosen_position != '(All)':
-                        position_roles = get_model_roles_for_position(chosen_position, profiles=MODEL_PROFILES, exclude_experimental=not JUMPING_HEIGHT_ENABLED)
-                        profile_options = ['Overall'] + [role['label'] for role in position_roles]
-                        model_profile_choice = st.selectbox("Model Profile", profile_options, index=0)
-                        if model_profile_choice != 'Overall':
-                            selected_role = next((role for role in position_roles if role['label'] == model_profile_choice), None)
-                            if selected_role is not None:
-                                profile_weights = {chosen_position: selected_role['features']}
-                                st.markdown(selected_role.get('description', ''))
-                            else:
-                                st.markdown("Use the selected position's overall profile.")
-                        else:
-                            overall_desc = MODEL_PROFILES.get(chosen_position, {}).get('overall', {}).get('description', '')
-                            st.markdown(overall_desc or "Use the selected position's overall profile.")
-                    else:
-                        st.markdown("Scores are generated using each player's overall position profile from `MODEL_PROFILES`.")
-                    st.caption("Model Score uses the selected profile; Model Role and Model Confidence are computed from available position roles.")
-
-                subset = _group_subset(df, group_level, chosen_position, chosen_style)
-                fit_df = _ensure_body_numerics(subset)
-                bad_height = fit_df['Height_num'].isna() | (fit_df['Height_num'] <= 0)
-                invalid_rows = int(bad_height.sum())
-                if invalid_rows > 0:
-                    st.caption(f"Excluded {invalid_rows} players because Height is missing or <= 0.")
-                fit_df = fit_df[~bad_height].copy()
-
-                if len(fit_df) < MIN_FIT_PLAYERS:
-                    st.info(f"Not enough players in the group to calculate Model Score (minimum {MIN_FIT_PLAYERS}). Current count: {len(fit_df)}")
-                else:
-                    model_df = compute_position_model_scores(
-                        fit_df,
-                        weights=profile_weights,
-                        group_level=group_level,
-                        chosen_position=chosen_position,
-                        selected_profile_label=model_profile_choice
-                    )
-                    model_df = generate_strengths_weaknesses(model_df, profile_weights=profile_weights)
-                    model_df = model_df.sort_values(['Model Score', 'Rating'], ascending=[False, False])
-                    st.caption("Model Score is only comparable within the selected Position or Position Style group.")
-                    st.caption("Model Uniqueness measures how rare a player is within the same position; Model Archetype labels the dominant feature group.")
-
-                    display_cols = ['Player', 'Position', 'Secondary Positions', 'Model Target Position', 'Model Profile', 'Rating', 'Model Score', 'Model Uniqueness', 'Model Role', 'Model Confidence', 'Model Archetype', 'Strengths', 'Weaknesses', 'model_data_status']
-                    st.dataframe(model_df[display_cols].reset_index(drop=True), use_container_width=True)
-
-                    player_options = [f"{idx} • {row['Player']} ({row['Rating']})" for idx, row in model_df.reset_index().iterrows()]
-                    selected_player = st.selectbox("Select a player to view the radar profile", player_options)
-                    if selected_player:
-                        selected_idx = int(selected_player.split(' • ')[0])
-                        player_index = model_df.index[selected_idx]
-                        radar_fig = _build_model_radar(player_index, model_df)
-                        if radar_fig is not None:
-                            st.plotly_chart(radar_fig, use_container_width=True, config={'displayModeBar': False, 'responsive': True})
-                        else:
-                            st.info("Not enough data to display the radar chart.")
-
-            with st.expander("Module 2 — Coverage & Reach Explorer", expanded=False):
-                coverage_mode = st.radio("Coverage type", ["Leg Coverage", "Arm Coverage", "Total Coverage"], horizontal=True)
-                cover_group_level = st.selectbox("Filter by", ["Position", "Position Style"], index=0, key='coverage_filter_group')
-                if cover_group_level == 'Position':
-                    cover_positions = get_unique_values(df, 'Position')
-                    selected_positions = st.multiselect("Position", cover_positions, default=cover_positions)
-                    selected_styles = []
-                else:
-                    cover_styles = get_unique_values(df, 'Position Style')
-                    selected_styles = st.multiselect("Position Style", cover_styles, default=cover_styles)
-                    selected_positions = []
-                min_rating = int(df['Rating'].dropna().min())
-                max_rating = int(df['Rating'].dropna().max())
-                selected_rating = st.slider("Rating range", min_value=min_rating, max_value=max_rating, value=(min_rating, max_rating))
-
-                coverage_df = _ensure_body_numerics(df)
-                if selected_positions:
-                    coverage_df = coverage_df[coverage_df['Position'].isin(selected_positions)]
-                if selected_styles:
-                    coverage_df = coverage_df[coverage_df['Position Style'].isin(selected_styles)]
-                coverage_df = coverage_df[coverage_df['Rating'].between(selected_rating[0], selected_rating[1])].copy()
-                coverage_df = coverage_df[coverage_df['Height_num'] > 0].copy()
-                coverage_df = _compute_coverage_explorer(coverage_df, coverage_mode)
-                coverage_df['ResidualSign'] = np.where(coverage_df['Residual'] > 0, 'Above trend', 'Below trend')
-
-                if len(coverage_df) < 5:
-                    st.info("Not enough players to plot a coverage trendline (minimum 5 required).")
-
-                cover_display = coverage_df[['Player', 'Position', 'Rating', 'Height_num', 'Coverage Value', 'Coverage Efficiency', 'Residual']].copy()
-                cover_display = cover_display.rename(columns={
-                    'Height_num': 'Height',
-                    'Coverage Value': coverage_mode,
-                    'Coverage Efficiency': 'Coverage Efficiency',
-                    'Residual': 'Residual'
-                })
-                st.dataframe(cover_display.sort_values(['Coverage Efficiency', 'Residual'], ascending=[False, False]).reset_index(drop=True), use_container_width=True)
-
-                if len(coverage_df) >= 5:
-                    import plotly.graph_objects as go
-                    fig = px.scatter(
-                        coverage_df,
-                        x='Height_num',
-                        y='Coverage Value',
-                        color='Residual',
-                        hover_data=['Player', 'Position', 'Rating'],
-                        title=f"Coverage vs Height ({coverage_mode})"
-                    )
-                    trend_x = np.linspace(coverage_df['Height_num'].min(), coverage_df['Height_num'].max(), 50)
-                    coef = np.polyfit(coverage_df['Height_num'], coverage_df['Coverage Value'], 1)
-                    trend_y = coef[0] * trend_x + coef[1]
-                    fig.add_trace(go.Scatter(x=trend_x, y=trend_y, mode='lines', name='Trendline', line=dict(color='white')))
-                    apply_plotly_theme(fig)
-                    fig.update_layout(height=380)
-                    st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False, 'responsive': True})
-
-            with st.expander("Module 3 — Goalkeeper Model", expanded=False):
-                gk_df = df[df['Position'] == 'GK'].copy()
-                if gk_df.empty:
-                    st.info("No GK players found in the data for analysis.")
-                else:
-                    gk_df = _ensure_body_numerics(gk_df)
-                    use_jump = st.checkbox("Enable Jumping Height (experimental)", value=False)
-                    # Respect experimental feature toggle by creating a local weight copy
-                    weights = POSITION_MODEL_WEIGHTS.copy()
-                    if not use_jump:
-                        # remove experimental features for GK profile
-                        if 'GK' in weights:
-                            weights['GK'] = renormalize_profile(weights['GK'], exclude_experimental=True)
-
-                    if len(gk_df) < MIN_GK_FIT_PLAYERS:
-                        st.info(f"Not enough GK players to calculate Model Score (minimum {MIN_GK_FIT_PLAYERS}). Current count: {len(gk_df)}")
-                        st.dataframe(gk_df[['Player', 'Rating'] + GK_FEATURES].sort_values('Rating', ascending=False).reset_index(drop=True), use_container_width=True)
-                    else:
-                        gk_model_df = compute_position_model_scores(gk_df, weights=weights)
-                        gk_model_df = generate_strengths_weaknesses(gk_model_df)
-                        gk_display = gk_model_df[['Player', 'Rating'] + GK_FEATURES + ['Model Score', 'Model Uniqueness', 'Model Archetype', 'model_data_status']].copy()
-                        st.dataframe(gk_display.sort_values(['Model Score', 'Rating'], ascending=[False, False]).reset_index(drop=True), use_container_width=True)
-                        if st.button("Compare GK directly"):
-                            st.session_state['body_compare_selected'] = gk_model_df['Player'].tolist()[:BODY_COMPARE_MAX_SELECTION]
-
-            with st.expander("Module 4 — Body Compare", expanded=False):
-                compare_players = get_unique_values(df, 'Player')
-                selected_compare = st.multiselect(
-                    f"Select 2–{BODY_COMPARE_MAX_SELECTION} players",
-                    compare_players,
-                    default=st.session_state.get('body_compare_selected', [])[:BODY_COMPARE_MAX_SELECTION]
-                )
-                selected_compare = selected_compare[:BODY_COMPARE_MAX_SELECTION]
-                compare_df, compare_fig, compare_summary = _build_body_compare(df, selected_compare)
-                if compare_df.empty:
-                    st.info("Select at least 2 players to compare.")
-                else:
-                    st.dataframe(compare_df, use_container_width=True)
-                    st.plotly_chart(compare_fig, use_container_width=True, config={'displayModeBar': False, 'responsive': True})
-                    st.markdown(f"**Summary:** {compare_summary}")
-
-            with st.expander("Module 5 — Team Basket + Diversity", expanded=False):
-                if 'body_basket' not in st.session_state:
-                    st.session_state['body_basket'] = []
-                st.markdown("**Team Basket**")
-                basket_player = st.selectbox("Add player to basket", ['(None)'] + get_unique_values(df, 'Player'))
-                if st.button("Add to basket") and basket_player != '(None)':
-                    if basket_player not in st.session_state['body_basket']:
-                        st.session_state['body_basket'].append(basket_player)
-                st.write(st.session_state['body_basket'])
-                if st.button("Clear basket"):
-                    st.session_state['body_basket'] = []
-                warnings = _compute_basket_diversity(_ensure_body_numerics(df), st.session_state['body_basket'])
-                for w in warnings:
-                    st.warning(w)
-
-            with st.expander("Module 6 — Export Excel", expanded=False):
-                export_sheets = {}
-                # Prefer the computed model_df (new pipeline); fall back to legacy fit_df if present
-                if 'model_df' in locals() and not model_df.empty:
-                    df_export = model_df.reset_index(drop=True).copy()
-                    # Rank within Position by Model Score descending
-                    if 'Model Score' in df_export.columns:
-                        df_export['Rank'] = df_export.groupby('Model Target Position')['Model Score']\
-                            .rank(method='min', ascending=False).fillna(0).astype(int)
-                    else:
-                        df_export['Rank'] = 0
-                    if 'Position' in df_export.columns:
-                        df_export['Primary Position'] = df_export['Position']
-                    if 'Model Target Position' not in df_export.columns:
-                        df_export['Model Target Position'] = df_export.get('Position', '')
-                    if 'Secondary Positions' not in df_export.columns:
-                        df_export['Secondary Positions'] = ''
-                    if 'model_data_status' in df_export.columns:
-                        df_export = df_export.rename(columns={'model_data_status': 'data_status'})
-                    # collect per-feature percentile columns (those ending with _pct)
-                    feature_pct_cols = [c for c in df_export.columns if str(c).endswith('_pct')]
-                    cols = ['Rank', 'Player', 'Primary Position', 'Secondary Positions', 'Model Target Position', 'Rating', 'Model Score', 'Model Uniqueness', 'Model Role', 'Model Confidence', 'Model Archetype']
-                    cols += feature_pct_cols
-                    cols += ['Strengths', 'Weaknesses', 'data_status']
-                    export_sheets['Position_Model_Ranking'] = df_export[[c for c in cols if c in df_export.columns]]
-                elif 'fit_df' in locals() and not fit_df.empty:
-                    df_export = fit_df.reset_index(drop=True).copy()
-                    df_export = df_export.rename(columns={'Model Score': 'Model Score', 'model_data_status': 'data_status'})
-                    # attempt to select export columns if they exist
-                    cols = [c for c in ['Player', 'Position', 'Rating', 'Model Score', 'Strengths', 'Weaknesses', 'data_status'] if c in df_export.columns]
-                    export_sheets['Position_Model_Ranking'] = df_export[cols]
-                if 'coverage_df' in locals() and not coverage_df.empty:
-                    export_sheets['Coverage_Ranking'] = coverage_df[['Player', 'Position', 'Rating', 'Height_num', 'Coverage Value', 'Coverage Efficiency', 'Residual']].rename(columns={'Height_num': 'Height'})
-                # Export GK comparison using gk_model_df if available (maps Model Score → Fit Score)
-                if 'gk_model_df' in locals() and not gk_model_df.empty:
-                    gk_export = gk_model_df.reset_index(drop=True).copy()
-                    if 'Model Score' in gk_export.columns:
-                        gk_export = gk_export.rename(columns={'Model Score': 'Fit Score'})
-                    if 'model_data_status' in gk_export.columns:
-                        gk_export = gk_export.rename(columns={'model_data_status': 'data_status'})
-                    gk_cols = ['Player', 'Rating'] + [col for col in GK_FEATURES if col in gk_export.columns] + [c for c in ['Fit Score', 'data_status'] if c in gk_export.columns]
-                    export_sheets['GK_Comparison'] = gk_export[gk_cols]
-                elif 'gk_df' in locals() and not gk_df.empty:
-                    gk_export = gk_df.reset_index(drop=True).copy()
-                    gk_export = gk_export.rename(columns={'Model Score': 'Fit Score', 'model_data_status': 'data_status'})
-                    gk_cols = ['Player', 'Rating'] + [col for col in GK_FEATURES if col in gk_export.columns] + [c for c in ['Fit Score', 'data_status'] if c in gk_export.columns]
-                    export_sheets['GK_Comparison'] = gk_export[gk_cols]
-                if 'compare_df' in locals() and not compare_df.empty:
-                    export_sheets['Body_Compare'] = compare_df
-                if 'body_basket' in st.session_state and st.session_state['body_basket']:
-                    basket_rows = df[df['Player'].isin(st.session_state['body_basket'])].copy()
-                    basket_rows['Row Group'] = basket_rows['Position'].map(lambda p: POSITIONS.get(p, 'Other'))
-                    basket_rows = basket_rows[['Player', 'Position', 'Row Group', 'Rating']]
-                    export_sheets['Team_Basket'] = basket_rows
-
-                if export_sheets:
-                    export_bytes = BytesIO()
-                    with pd.ExcelWriter(export_bytes, engine='openpyxl') as writer:
-                        for sheet_name, sheet_df in export_sheets.items():
-                            sheet_df.to_excel(writer, index=False, sheet_name=sheet_name[:31])
-                        # Also include Position Model Profile for auditing
-                        try:
-                            pm_df = position_model_weights_to_df(POSITION_MODEL_WEIGHTS)
-                            if not pm_df.empty:
-                                pm_df.to_excel(writer, index=False, sheet_name='Position_Model_Profile')
-                        except Exception:
-                            pass
-                    export_bytes.seek(0)
-                    st.download_button('📥 Xuất Excel body_analysis.xlsx', data=export_bytes, file_name='body_analysis.xlsx', mime='application/vnd.openxmlformats-officedocument-spreadsheetml.sheet')
-                else:
-                    st.info('Không có dữ liệu để xuất. Vui lòng chạy ít nhất một module.')
 
     elif current_tab == 'players':
         st.header("👥 Players")
@@ -7451,12 +4632,7 @@ def main():
                 c_s1, c_s2 = st.columns([2, 1])
                 with c_s1:
                     sort_options = [
-                        'Rating', 'BMI', 'Height', 'Weight', 'Age',
-                        'Arm Length', 'Shoulder Width', 'Neck Length', 'Chest Measurement',
-                        'Neck Size', 'Shoulder Height', 'Leg Length', 'Thigh Size',
-                        'Waist Size', 'Arm Size', 'Calf Size', 'Leg Coverage Radius',
-                        'Arm Coverage Radius', 'Jumping Height', 'Torso Collision',
-                        'Leg Length Based Height', 'Player Name'
+                        'Rating', 'Height', 'Weight', 'Age', 'Player Name'
                     ]
                     sort_col = st.selectbox("Sort", sort_options, index=0, label_visibility="collapsed", key="filter_sort_col")
                 with c_s2:
@@ -7533,23 +4709,13 @@ def main():
                         if k in st.session_state: del st.session_state[k]
                     st.rerun()
 
-        # 3. XỬ LÝ LỌC DỮ LIỆU & TÍNH TOÁN BMI
+        # 3. XỬ LÝ LỌC DỮ LIỆU
         filtered_df = rec_df.copy()
         
-        numeric_columns = [
-            'Height', 'Weight', 'Age', 'Arm Length', 'Shoulder Width', 'Neck Length',
-            'Chest Measurement', 'Neck Size', 'Shoulder Height', 'Leg Length',
-            'Thigh Size', 'Waist Size', 'Arm Size', 'Calf Size', 'Leg Coverage Radius',
-            'Arm Coverage Radius', 'Jumping Height', 'Torso Collision',
-            'Leg Length Based Height'
-        ]
+        numeric_columns = ['Height', 'Weight', 'Age']
         for col in numeric_columns:
             filtered_df[f'_num_{col}'] = pd.to_numeric(filtered_df[col], errors='coerce').fillna(0)
 
-        filtered_df['_num_BMI'] = filtered_df.apply(
-            lambda x: x['_num_Weight'] / ((x['_num_Height']/100)**2) if x['_num_Height'] > 0 else 0,
-            axis=1
-        )
 
         # Apply Filters
         if search_query:
@@ -7586,8 +4752,6 @@ def main():
         # Apply Sorting Logic
         if sort_col == 'Player Name':
             filtered_df = filtered_df.sort_values('Player', ascending=sort_order)
-        elif sort_col == 'BMI':
-            filtered_df = filtered_df.sort_values('_num_BMI', ascending=sort_order)
         elif sort_col in numeric_columns:
             filtered_df = filtered_df.sort_values(f'_num_{sort_col}', ascending=sort_order)
         else:
@@ -7612,8 +4776,7 @@ def main():
                 if pid: return f"https://pesdb.net/assets/img/card/f{pid}.png"
                 return "https://pesdb.net/assets/img/card/f0.png"
             table_df['Avatar'] = table_df.apply(get_img_link, axis=1)
-            table_df['BMI'] = table_df['_num_BMI'].round(2)
-            cols_to_show = ['Avatar', 'Player', 'Rating', 'Position', 'BMI', 'Player Type', 'Club', 'Action', 'Skills', 'Reasons']
+            cols_to_show = ['Avatar', 'Player', 'Rating', 'Position', 'Player Type', 'Club', 'Action', 'Skills', 'Reasons']
             st.dataframe(
                 table_df[cols_to_show],
                 column_config={
@@ -7621,7 +4784,6 @@ def main():
                     "Player": st.column_config.TextColumn("Player name", width="medium"),
                     "Rating": st.column_config.ProgressColumn("OVR", format="%d", min_value=70, max_value=105, width="small"),
                     "Position": st.column_config.TextColumn("VT", width="small"),
-                    "BMI": st.column_config.NumberColumn("BMI", format="%.2f", width="small"),
                     "Player Type": st.column_config.TextColumn("Type", width="small"),
                     "Action": st.column_config.TextColumn("Status", width="small"),
                     "Skills": st.column_config.ListColumn("Skills", width="medium"),
@@ -7643,7 +4805,7 @@ def main():
 
             # Xác định metric cần highlight trên thẻ dựa trên Sort Col
             highlight_metric = None
-            if sort_col in ['BMI', 'Height', 'Weight', 'Age']:
+            if sort_col in ['Height', 'Weight', 'Age']:
                 highlight_metric = sort_col
 
             for row in rows:
@@ -8254,35 +5416,10 @@ def main():
                             return 0
 
                     if stat_category == "Stat + Direction":
-                        if stat_field == "BMI":
-                            bmis = []
-                            for p in all_valid_players:
-                                try:
-                                    h = get_val(p, 'Height') / 100.0
-                                    w = get_val(p, 'Weight')
-                                    if h > 0: bmis.append(w/(h**2))
-                                except: pass
-                            avg = sum(bmis) / len(bmis) if bmis else 0
-                            custom_label = "BMI Trung bình"
-                            custom_value = f"{avg:.1f}"
-                        else:
-                            vals = [get_val(p, stat_field) for p in all_valid_players]
-                            avg = sum(vals) / len(vals) if vals else 0
-                            custom_label = f"{stat_field} TB (23)"
-                            custom_value = f"{avg:.1f}"
-                    elif "Tanks" in stat_type or "Agiles" in stat_type:
-                        # Tính BMI trung bình
-                        bmis = []
-                        for p in all_valid_players:
-                            try:
-                                h = get_val(p, 'Height') / 100.0
-                                w = get_val(p, 'Weight')
-                                if h > 0: bmis.append(w/(h**2))
-                            except: pass
-                        avg = sum(bmis) / len(bmis) if bmis else 0
-                        custom_label = "BMI Trung bình"
+                        vals = [get_val(p, stat_field) for p in all_valid_players]
+                        avg = sum(vals) / len(vals) if vals else 0
+                        custom_label = f"{stat_field} TB (23)"
                         custom_value = f"{avg:.1f}"
-                    
                     elif "Ambidextrous" in stat_type:
                         count_tier1 = 0
                         count_tier2 = 0
@@ -8358,10 +5495,7 @@ def main():
                 
                 if build_mode == "By Stats":
                     if stat_category == "Stat + Direction":
-                        if stat_field == "BMI":
-                            metric_to_show = 'BMI'
-                        else:
-                            metric_to_show = stat_field
+                        metric_to_show = stat_field
                     else:
                         # Height
                         if "Cao" in stat_type or "Thấp" in stat_type or "Tallest" in stat_type or "Shortest" in stat_type: 
@@ -8372,9 +5506,6 @@ def main():
                         # Age
                         elif "Trẻ" in stat_type or "Già" in stat_type or "Youngest" in stat_type or "Oldest" in stat_type: 
                             metric_to_show = 'Age'
-                        # BMI (Tanks / Agiles)
-                        elif "Tanks" in stat_type or "Agiles" in stat_type or "BMI" in stat_type:
-                            metric_to_show = 'BMI'
                         # Preferred Foot (Ambidextrous)
                         elif "Ambidextrous" in stat_type or "Chân" in stat_type: 
                             metric_to_show = 'Ambidextrous'
@@ -8408,8 +5539,6 @@ def main():
                     player_info = extract_full_player_info(pesdb_url)
 
                 if player_info and player_info.get('Player'):
-                    calculated_physics = calculate_physics_fields(player_info)
-                    player_info.update(calculated_physics)
                     name_value = player_info.get('Player') or default_name or "Unknown Player"
                     st.session_state.add_preview_data = {
                         'Player': name_value,
@@ -8432,7 +5561,6 @@ def main():
                         'Player_Type': normalize_player_type(player_info.get('Player_Type', 'NON-EPIC')),
                         'Player_URL': pesdb_url,
                         'Player_ID': extract_pesdb_player_id(pesdb_url),
-                        **{field: player_info.get(field, '') for field in BODY_MODEL_FIELDS},
                         'Booster Type': 'None',
                         'National Booster': False,
                         'Booster Rating 1-7': 0,
@@ -8542,8 +5670,6 @@ def main():
                                 'Booster Rating 8-10': 0,
                                 'Booster Rating 11-23': 0,
                             }
-                            for field in BODY_MODEL_FIELDS:
-                                manual_preview[field] = ''
                             st.session_state.add_preview_data = manual_preview
                             st.session_state.add_show_form = True
                             st.rerun()
@@ -8596,8 +5722,6 @@ def main():
                                 'Booster Rating 8-10': 0,
                                 'Booster Rating 11-23': 0,
                             }
-                            for field in BODY_MODEL_FIELDS:
-                                manual_preview[field] = ''
                             st.session_state.add_preview_data = manual_preview
                             st.session_state.add_show_form = True
                             st.rerun()
@@ -8629,18 +5753,6 @@ def main():
                         st.caption(f"**Main Position:** {data.get('Position')} | **Secondary:** {data.get('Secondary Positions')}")
                 else:
                     st.markdown(f"## ✍️ Enter new player information")
-
-                with st.expander("📦 Body Model Preview", expanded=True):
-                    cols = st.columns(2)
-                    for idx, field_name in enumerate(BODY_MODEL_FIELDS):
-                        with cols[idx % 2]:
-                            value = data.get(field_name, '')
-                            st.text_input(
-                                field_name,
-                                value=str(value) if str(value).strip() else "Not available",
-                                key=f"preview_{field_name}",
-                                disabled=True
-                            )
 
                 st.divider()
 
@@ -8853,8 +5965,6 @@ def main():
                                     new_df.at[old_idx, 'Player ID'] = data.get('Player_ID', '')
                                     new_df.at[old_idx, 'Skills'] = skills
                                     new_df.at[old_idx, 'Added Skills'] = ""
-                                    for field in BODY_MODEL_FIELDS:
-                                        new_df.at[old_idx, field] = data.get(field, '')
                                     new_df.at[old_idx, 'Epic_Priority'] = 0 if player_type_norm == "EPIC" else 1
                                     new_df.at[old_idx, 'National Booster'] = booster_type == 'National'
                                     new_df.at[old_idx, 'Booster Type'] = booster_type
@@ -8906,7 +6016,6 @@ def main():
                                         "Player ID": data.get('Player_ID', ''),
                                         "Skills": skills,
                                         "Added Skills": "",
-                                        **{field: data.get(field, '') for field in BODY_MODEL_FIELDS},
                                         "Epic_Priority": 0 if player_type_norm == "EPIC" else 1,
                                         "National Booster": booster_type == 'National',
                                         "Booster Type": booster_type,
@@ -8956,7 +6065,6 @@ def main():
                                     "Player ID": data.get('Player_ID', ''),
                                     "Skills": skills,
                                     "Added Skills": "",
-                                        **{field: data.get(field, '') for field in BODY_MODEL_FIELDS},
                                     "Epic_Priority": 0 if player_type_norm == "EPIC" else 1,
                                     "National Booster": booster_type == 'National',
                                     "Booster Type": booster_type,
