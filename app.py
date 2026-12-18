@@ -4330,11 +4330,17 @@ def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, w
     return precise, finals
 
 
-def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
+def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zero_special_boosters=False):
     """Auto Max rating from a PESDB player page, mirroring the calculator.
 
     Returns dict(rating, precise, build, normal_booster) or None if the page
     lacks the data needed (base stats / max level / position).
+
+    zero_special_boosters: POTW rule (user, 2026-12-18) — the fixed
+    special booster only buffs on form A/B, so baseline rating counts it
+    as grade +0. Payload specials keep grade 0 (panel can raise manually
+    to simulate A/B); scraped grade kept in 'scraped_grade'. Craft slot
+    +1 is player-chosen and unchanged.
     """
     try:
         position = str(position or '').strip().upper()
@@ -4440,11 +4446,13 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
                 _type, _name, stats = 'custom', name, parsed
             else:
                 continue
-            specials.append({'name': _name, 'grade': grade, 'stats': list(stats),
+            _eff_grade = 0 if zero_special_boosters else grade
+            specials.append({'name': _name, 'grade': _eff_grade, 'scraped_grade': grade,
+                             'stats': list(stats),
                              'type': _type, 'slot': int(toggle),
                              'stat': stats[0] if _type == 'single' else None})
             for stat in stats:
-                special_boosts[stat] = special_boosts.get(stat, 0) + grade
+                special_boosts[stat] = special_boosts.get(stat, 0) + _eff_grade
         craft_slot = None
         craft_options = []
         _sel = soup.select_one('select[data-booster-select]')
@@ -5162,9 +5170,13 @@ def extract_full_player_info(player_url: str) -> dict:
             info['Skills'] = extract_player_skills(pesdb_url)
             info['Player_Type'] = normalize_player_type(extract_card_type_from_html(soup))
             info['Rating'] = extract_max_level_rating(pesdb_url, card_type=info.get('Player_Type'), base_html=html) or info.get('Rating', 0)
+            _is_potw = normalize_player_type(info.get('Player_Type', '')) == 'POTW'
             _auto_max = compute_auto_max_rating(
                 html, info.get('Position', ''), height=info.get('Height', ''),
-                weak_foot_accuracy=info.get('Weak Foot Accuracy', ''))
+                weak_foot_accuracy=info.get('Weak Foot Accuracy', ''),
+                zero_special_boosters=_is_potw)
+            if _is_potw:
+                info['POTW Booster Zeroed'] = True
             if _auto_max:
                 info['Auto Max Rating'] = _auto_max['rating']
                 info['Auto Max Precise'] = _auto_max['precise']
@@ -6941,7 +6953,8 @@ def main():
                         st.success(
                             f"✅ Auto Max rating: {player_info.get('Auto Max Precise', _auto_max_rating):.2f} (lưu {_auto_max_rating}) "
                             f"(PESDB Max Overall {_scraped_rating} · build: {_build_text}"
-                            + (f" · booster {_booster_text}" if _booster_text else "") + ")")
+                            + (f" · booster {_booster_text}" if _booster_text else "")
+                            + (" · POTW: booster cố định tính +0 (phong độ A/B mới buff)" if player_info.get('POTW Booster Zeroed') else "") + ")")
                     else:
                         st.success(f"✅ Successfully fetched info from PESDB! Rating {_scraped_rating} + 4 = {_scraped_rating + 4}")
                     return True

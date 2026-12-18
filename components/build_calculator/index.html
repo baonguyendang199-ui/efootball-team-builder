@@ -497,9 +497,9 @@ function renderInner(){
   return`<div class="bcard ${x.name==="Không có"?"off":""}"><div class="btop">
    <span class="blab">✨ Booster ${x.slot||i+1} có sẵn</span>
    ${x.name!=="Không có"?`<span class="typebadge ${t}">${esc(typeLab[x.type]||"Regular")}</span>`:""}</div>
-   <div class="pips">${x.name!=="Không có"?"●".repeat(Math.min(x.grade,8))+" +"+x.grade:""}</div>
+   <div class="pips">${x.name!=="Không có"?("●".repeat(Math.min(x.grade,8))||"○")+" +"+x.grade:""}</div>
    <div class="brow"><select data-spec="${i}">${optList(["Không có",...Object.keys(A.specialDefs)],x.name)}</select>
-   <input type="number" min="1" max="6" value="${x.grade}" data-specg="${i}"></div>
+   <input type="number" min="0" max="6" value="${x.grade}" data-specg="${i}"></div>
    <div class="bstats">${stats.length?esc(stats.join(" · ")):"Chưa chọn booster"}</div></div>`}).join("");
  const craft=A.payload.craft_slot;
  const relevant=A.stats.filter(st=>((st.startsWith("GK")||st==="Goalkeeping")===(S.pos==="GK"))||(S.pos==="GK"&&["Jump","Physical Contact","Speed","Acceleration"].includes(st)));
@@ -564,9 +564,9 @@ function renderInner(){
   <div class="boostgrid">${specCards}
    <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span>
     ${S.single.stat!=="Không có"?`<span class="typebadge single">Single-stat</span>`:""}</div>
-    <div class="pips">${S.single.stat!=="Không có"?"●".repeat(Math.min(S.single.grade,8))+" +"+S.single.grade:""}</div>
+    <div class="pips">${S.single.stat!=="Không có"?("●".repeat(Math.min(S.single.grade,8))||"○")+" +"+S.single.grade:""}</div>
     <div class="brow"><select id="singleStat">${optList(["Không có",...A.stats],S.single.stat)}</select>
-    <input type="number" min="1" max="8" value="${S.single.grade}" id="singleGrade"></div>
+    <input type="number" min="0" max="8" value="${S.single.grade}" id="singleGrade"></div>
     <div class="bstats">${S.single.stat!=="Không có"?esc(S.single.stat):"Chưa chọn"}</div></div>
    <div class="bcard craft ${craft==null?"off":""}"><div class="btop"><span class="blab">🃏 Booster ${craft||""} craft +1</span>
     <span class="typebadge craft">${craft==null?"Không có slot":"Craft"}</span></div>
@@ -708,11 +708,11 @@ function bind(){
    if(v>old&&used>points){r.value=old;return}
    S.build[g]=v;S.manually=true;S.ratingAuto=true;render()});
  document.querySelectorAll("[data-spec]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.spec].name=s.value;render()});
- document.querySelectorAll("[data-specg]").forEach(s=>s.oninput=()=>{const v=+s.value;
-   if(!v||v<1||v>6)return;S.spec[+s.dataset.specg].grade=v;renderKeepFocus(s)});
+ document.querySelectorAll("[data-specg]").forEach(s=>s.oninput=()=>{if(s.value==="")return;const v=+s.value;
+   if(isNaN(v)||v<0||v>6)return;S.spec[+s.dataset.specg].grade=v;renderKeepFocus(s)});
  $("singleStat").onchange=e=>{S.single.stat=e.target.value;render()};
- $("singleGrade").oninput=e=>{const v=+e.target.value;
-   if(!v||v<1||v>8)return;S.single.grade=v;renderKeepFocus(e.target)};
+ $("singleGrade").oninput=e=>{if(e.target.value==="")return;const v=+e.target.value;
+   if(isNaN(v)||v<0||v>8)return;S.single.grade=v;renderKeepFocus(e.target)};
  $("normalSel").onchange=e=>{S.normal=e.target.value;render()};
  $("autoNormal").onchange=e=>{S.autoNormal=e.target.checked;render()};
  $("mgr1").onchange=e=>{S.mgr1=e.target.value;render()};
