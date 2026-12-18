@@ -5977,6 +5977,31 @@ def main():
                 data = st.session_state.add_preview_data
                 
                 st.markdown("### 📋 Step 2: Review & edit")
+
+                # Cảnh báo trùng: chỉ ở chế độ Add (Upgrade vốn để thay thẻ cũ)
+                if st.session_state.add_mode == 'new' and data.get('Player'):
+                    _same_name = df[df['Player'].astype(str).str.lower() == str(data['Player']).strip().lower()]
+                    if not _same_name.empty:
+                        _exact_dup = _same_name[
+                            (_same_name['Club'].astype(str) == str(data.get('Club', ''))) &
+                            (_same_name['Nation'].astype(str) == str(data.get('Nation', ''))) &
+                            (_same_name['League'].astype(str) == str(data.get('League', '')))
+                        ]
+                        _versions_text = " · ".join(
+                            f"{row['Rating']} {row['Player Type']} ({row['Club']})"
+                            for _, row in _same_name.sort_values('Rating', ascending=False).iterrows()
+                        )
+                        if not _exact_dup.empty:
+                            st.warning(
+                                f"⚠️ **Trùng thẻ:** kho đã có **{data['Player']}** cùng Club/Nation/League "
+                                f"(rating {', '.join(str(r) for r in _exact_dup['Rating'])}). "
+                                f"Lưu tiếp sẽ thành bản trùng — nếu muốn thay thẻ cũ, hãy hủy và dùng chế độ **🔄 Upgrade existing player**."
+                            )
+                        else:
+                            st.info(
+                                f"ℹ️ Kho đã có {len(_same_name)} phiên bản khác của **{data['Player']}**: {_versions_text}. "
+                                f"Thẻ này khác Club/Nation/League nên vẫn thêm được như phiên bản mới."
+                            )
                 
                 # Hiển thị hình ảnh nếu có Player ID
                 if data.get('Player_ID'):
