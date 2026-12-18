@@ -3102,13 +3102,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             substitution_badge = (
                 '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:rgba(22,163,74,0.92); '
                 'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
-                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H2 \u21c4</div>'
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H1</div>'
             )
         elif second_half_status == 'IN':
             substitution_badge = (
                 '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#16a34a; '
                 'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
-                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">↑ H2</div>'
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H2</div>'
             )
         elif second_half_status == 'OUT':
             substitution_badge = (
@@ -5661,7 +5661,7 @@ def main():
                         if len(second_half_swaps) != 5:
                             st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
                         else:
-                            st.caption("👆 Chạm 1 lần vào card có badge **H2 ⇄** để xem cầu thủ hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                            st.caption("👆 Chạm 1 lần vào card có badge **H1** để xem cầu thủ hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
                     with randomize_col:
                         st.markdown(
                             """<style>
