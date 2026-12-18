@@ -2169,6 +2169,105 @@ def get_feasible_formations(df, filter_col=None, filter_val=None):
     return feasible
 
 
+def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
+    """Promote random bench players into random starter slots for the second half.
+
+    Exactly ``swap_count`` bench players enter the starting XI and the starters
+    they replace move to the bench, provided a position-valid matching exists.
+    Returns ``(new_squad, swaps)`` where each swap is
+    ``(bench_player_name, starter_player_name, position)``.
+    """
+    starters = [player for player in squad if player.get('Is_Starter') and player.get('Player') != '---']
+    bench = [player for player in squad if not player.get('Is_Starter') and player.get('Player') != '---']
+    if len(starters) != len(required_positions) or len(bench) < swap_count:
+        return squad, []
+
+    def primary_position(player):
+        data = player.get('Data', {}) or {}
+        return str(data.get('Position') or player.get('Real_Position') or player.get('Position', '')).strip().upper()
+
+    def eligible_positions(player):
+        data = player.get('Data', {}) or {}
+        positions = {primary_position(player)}
+        positions.update(
+            pos.strip().upper()
+            for pos in str(data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
+            if pos.strip()
+        )
+        return positions
+
+    rng = random.Random(seed)
+    slot_order = list(range(len(required_positions)))
+    bench_order = list(range(len(bench)))
+    rng.shuffle(slot_order)
+    rng.shuffle(bench_order)
+    bench_eligibility = [eligible_positions(player) for player in bench]
+
+    assignments = []
+    used_bench = set()
+
+    def search(slot_cursor):
+        if len(assignments) == swap_count:
+            return True
+        if slot_cursor >= len(slot_order):
+            return False
+        remaining_slots = len(slot_order) - slot_cursor
+        if len(assignments) + remaining_slots < swap_count:
+            return False
+
+        slot_idx = slot_order[slot_cursor]
+        required_position = required_positions[slot_idx]
+        candidates = [
+            bench_idx for bench_idx in bench_order
+            if bench_idx not in used_bench and required_position in bench_eligibility[bench_idx]
+        ]
+        # Randomly decide whether to use this slot when enough slots remain.
+        slot_choices = [True, False] if remaining_slots > swap_count - len(assignments) else [True]
+        rng.shuffle(slot_choices)
+        for use_slot in slot_choices:
+            if not use_slot:
+                if search(slot_cursor + 1):
+                    return True
+                continue
+            for bench_idx in candidates:
+                assignments.append((slot_idx, bench_idx))
+                used_bench.add(bench_idx)
+                if search(slot_cursor + 1):
+                    return True
+                assignments.pop()
+                used_bench.remove(bench_idx)
+        return False
+
+    if not search(0):
+        return squad, []
+
+    promoted_by_slot = {slot_idx: bench[bench_idx] for slot_idx, bench_idx in assignments}
+    promoted_names = {player.get('Player') for player in promoted_by_slot.values()}
+    new_starters = []
+    demoted = []
+    swaps = []
+    for slot_idx, starter in enumerate(starters):
+        promoted = promoted_by_slot.get(slot_idx)
+        if promoted is None:
+            new_starters.append(dict(starter))
+            continue
+        promoted_copy = dict(promoted)
+        promoted_copy['Is_Starter'] = True
+        promoted_copy['Position'] = required_positions[slot_idx]
+        promoted_copy['Real_Position'] = primary_position(promoted)
+        new_starters.append(promoted_copy)
+
+        demoted_copy = dict(starter)
+        demoted_copy['Is_Starter'] = False
+        demoted_copy['Position'] = primary_position(starter)
+        demoted_copy.pop('Real_Position', None)
+        demoted.append(demoted_copy)
+        swaps.append((promoted.get('Player'), starter.get('Player'), required_positions[slot_idx]))
+
+    remaining_bench = [dict(player) for player in bench if player.get('Player') not in promoted_names]
+    return new_starters + demoted + remaining_bench, swaps
+
+
 def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None):
     """
     Tự động xây dựng đội hình tối ưu.
@@ -4877,6 +4976,7 @@ def main():
                 sort_mode = 'rating_desc'
                 stat_category = None
                 stat_type = None
+                second_half_enabled = False
                 
                 with c1:
                     st.markdown("##### 1. Mode")
@@ -4933,6 +5033,10 @@ def main():
                             other_formations = [name for name in formation_choices if name != current_formation]
                             st.session_state.random_squad_formation = random.choice(other_formations or formation_choices)
                             st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                        second_half_enabled = st.checkbox(
+                            "Hiệp 2: random 5 dự bị vào sân, 5 đá chính xuống bench",
+                            key="random_squad_second_half",
+                        )
                     elif build_mode == "By Stats":
                         # Giao diện chọn loại Squad
                         stat_category = st.radio(
@@ -5000,6 +5104,20 @@ def main():
                             filter_col=filter_col, filter_val=filter_val,
                             random_seed=st.session_state.random_squad_seed,
                         )
+                        if second_half_enabled and best_squad:
+                            best_squad, second_half_swaps = apply_second_half_swaps(
+                                best_squad,
+                                FORMATIONS.get(found_name, []),
+                                seed=st.session_state.random_squad_seed + 1,
+                                swap_count=5,
+                            )
+                            if len(second_half_swaps) == 5:
+                                st.session_state['random_squad_second_half_swaps'] = second_half_swaps
+                            else:
+                                st.session_state['random_squad_second_half_swaps'] = []
+                                st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
+                        else:
+                            st.session_state['random_squad_second_half_swaps'] = []
                 else:
                     with st.spinner(f"🤖 Scanning {len(FORMATIONS)} formations to find the optimal squad..."):
                         found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
@@ -5013,6 +5131,13 @@ def main():
 
                 if found_name:
                     st.success(f"✅ {'Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)'}: **{found_name}**")
+                    second_half_swaps = st.session_state.get('random_squad_second_half_swaps', [])
+                    if second_half_swaps:
+                        swap_text = " · ".join(
+                            f"{bench_name} vào {position}, {starter_name} xuống bench"
+                            for bench_name, starter_name, position in second_half_swaps
+                        )
+                        st.info(f"🔄 **Hiệp 2:** {swap_text}")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
                     missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
