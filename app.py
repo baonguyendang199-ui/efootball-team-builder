@@ -735,11 +735,13 @@ def load_data_from_gsheet():
         data = sheet.get_all_records()
         df = pd.DataFrame(data)
         legacy_columns = [
-            "Added Skills",
+            "", "Added Skills",
             "BMI", "Arm Length", "Shoulder Width", "Neck Length", "Chest Measurement",
             "Neck Size", "Shoulder Height", "Leg Length", "Thigh Size", "Waist Size",
             "Arm Size", "Calf Size", "Leg Coverage Radius", "Arm Coverage Radius",
             "Jumping Height", "Torso Collision", "Leg Length Based Height",
+            # Derived on load, never persisted in the sheet:
+            "Needed_By_Club", "Needed_By_League", "Needed_By_National",
         ]
         df = df.drop(columns=legacy_columns, errors='ignore')
         
@@ -750,7 +752,7 @@ def load_data_from_gsheet():
             "Region", "Height", "Weight", "Age", "Foot",
             "Weak Foot Usage", "Weak Foot Accuracy", "Form", "Injury Resistance",
             "Player URL", "Player ID", "Skills", "Secondary Positions",
-            "Is Bench", "National Booster", "Booster Type", "Booster Rating 1-7", "Booster Rating 8-10", "Booster Rating 11-23",
+            "Is Bench", "Booster Type", "Booster Rating 1-7", "Booster Rating 8-10", "Booster Rating 11-23",
         ]
         for col in required_cols:
             if col not in df.columns:
@@ -833,8 +835,18 @@ def save_data_to_gsheet(df):
         client = get_gsheet_connection()
         sheet = client.open_by_key(st.secrets["spreadsheet_id"]).sheet1
         
-        # Remove Epic_Priority column before saving
-        df_save = df.drop(columns=['Epic_Priority', 'Effective_Nation_Rating', 'Effective_Club_Rating', 'Effective_League_Rating', 'Top23_Count'], errors='ignore').copy()
+        # Remove computed/legacy columns before saving so they never
+        # reappear in the sheet (they are re-derived on load).
+        df_save = df.drop(columns=[
+            'Epic_Priority', 'Effective_Nation_Rating', 'Effective_Club_Rating',
+            'Effective_League_Rating', 'Top23_Count', 'National Booster',
+            'Needed_By_Club', 'Needed_By_League', 'Needed_By_National', '',
+            'Added Skills', 'BMI', 'Arm Length', 'Shoulder Width', 'Neck Length',
+            'Chest Measurement', 'Neck Size', 'Shoulder Height', 'Leg Length',
+            'Thigh Size', 'Waist Size', 'Arm Size', 'Calf Size',
+            'Leg Coverage Radius', 'Arm Coverage Radius', 'Jumping Height',
+            'Torso Collision', 'Leg Length Based Height',
+        ], errors='ignore').copy()
 
         
         # CRITICAL: Replace NaN/inf values with empty string or 0
