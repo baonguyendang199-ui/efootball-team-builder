@@ -3471,7 +3471,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1 and _same_foot_pair(_pair_players):
             _paired_positions.update((_lp, _rp))
     # --- 4. HTML GENERATOR ---
-    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=None, flip_weak_badge=False):
+    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=None, flip_weak_badge=False, weak_usage=False, flip_weak_usage=False):
         full_name = p['Player'].strip()
         name_parts = full_name.split()
         display_name = name_parts[-1].upper() if len(name_parts) > 1 else full_name.upper()
@@ -3599,11 +3599,14 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                          3 if 'occasionally' in _wf_usage_raw else
                          2 if 'rarely' in _wf_usage_raw else
                          1 if 'never' in _wf_usage_raw else '-')
+            # Usage only shows when the pair's accuracy is tied (it is the
+            # tiebreak being displayed); otherwise accuracy alone decides.
+            _badge_text = f'🦶{_foot_short} 🎯{_wf_acc}' + (f' 🔁{_wf_usage}' if weak_usage else '')
             weak_badge_html = (
                 f'<div style="position:absolute; bottom:{_weak_bottom}px; left:50%; transform:translateX(-50%); '
                 'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
                 'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
-                f'z-index:23; white-space:nowrap;">🦶{_foot_short} 🎯{_wf_acc} 🔁{_wf_usage}</div>'
+                f'z-index:23; white-space:nowrap;">{_badge_text}</div>'
             )
         face_html = f"""
             {weak_badge_html}
@@ -3618,7 +3621,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if face_only:
             return f'<div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div>'
         if flip_player is not None:
-            back_face_html = create_card_html(flip_player, face_only=True, weak_badge=flip_weak_badge)
+            back_face_html = create_card_html(flip_player, face_only=True, weak_badge=flip_weak_badge, weak_usage=flip_weak_usage)
             return f"""
         <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để xem đội hình hiệp 2">
             <div class="flip-inner">
@@ -3724,8 +3727,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     _back_players = [second_half_by_slot.get(_i) or starters[_i] for _i in range(len(_slot_positions))]
     _front_badge_slots = set()
     _back_badge_slots = set()
+    _front_usage_slots = set()
+    _back_usage_slots = set()
 
-    def _arrange_xi(_players, _badge_slots):
+    def _arrange_xi(_players, _badge_slots, _usage_slots):
         def _slots_of(_pos):
             return sorted(
                 [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
@@ -3733,6 +3738,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         def _arrange_slots(_left, _right, _inverted):
             if _same_foot_pair([_players[_left], _players[_right]]):
                 _badge_slots.update((_left, _right))
+                if _weak_score(_players[_left]) == _weak_score(_players[_right]):
+                    _usage_slots.update((_left, _right))
             if _pair_should_swap(_players[_left], _players[_right], _inverted):
                 _players[_left], _players[_right] = _players[_right], _players[_left]
         def _arrange_triple(_slots, _inverted):
@@ -3770,8 +3777,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         elif len(_cb_slots) == 3:
             _arrange_triple(_cb_slots, False)
 
-    _arrange_xi(_front_players, _front_badge_slots)
-    _arrange_xi(_back_players, _back_badge_slots)
+    _arrange_xi(_front_players, _front_badge_slots, _front_usage_slots)
+    _arrange_xi(_back_players, _back_badge_slots, _back_usage_slots)
 
     # Render với tọa độ cứng (đảm bảo đẹp). A slot flips whenever the H2
     # player there differs from the H1 player: a substitute coming on, or a
@@ -3789,7 +3796,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         html_starters += create_card_html(
             _front, t, l, flip_player=_flip,
             weak_badge=i in _front_badge_slots,
-            flip_weak_badge=i in _back_badge_slots)
+            flip_weak_badge=i in _back_badge_slots,
+            weak_usage=i in _front_usage_slots,
+            flip_weak_usage=i in _back_usage_slots)
 
     # =========================================================================
 
