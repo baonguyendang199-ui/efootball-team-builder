@@ -7266,7 +7266,16 @@ def main():
             
 
     elif current_tab == 'calculator':
-        efootball_run_component(key="efootball_run")
+        _calculator_players = [
+            {
+                "id": str(row.get('Player ID', '')).strip(),
+                "name": str(row.get('Player', '')).strip(),
+                "position": str(row.get('Position', '')).strip(),
+            }
+            for _, row in df.iterrows()
+            if str(row.get('Player ID', '')).strip()
+        ]
+        efootball_run_component(players=_calculator_players, key="efootball_run")
 
 if __name__ == "__main__":
     main()
