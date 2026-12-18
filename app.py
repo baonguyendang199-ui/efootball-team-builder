@@ -5983,6 +5983,9 @@ def main():
                             _pos = str(_info.get('Position', '')).upper()
                             _club, _nation, _league = _info.get('Club', ''), _info.get('Nation', ''), _info.get('League', '')
                             _type = normalize_player_type(_info.get('Player_Type', 'NON-EPIC'))
+                            _base4 = _rating
+                            _default_plus = 3 if _type == 'POTW' else 4
+                            _rating = _base4 - 1 if _type == 'POTW' else _base4
                             _score = float(_rating)
                             _reasons = []
                             # 1) Nhu cầu vị trí trong kho
@@ -6130,7 +6133,7 @@ def main():
                             else:
                                 _verdict = "✅ Nên lấy"
                             # Kịch bản +3 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
-                            _rating3 = _rating - 1
+                            _rating3 = _base4 - 1
                             _enters3 = []
                             _reasons3 = []
                             _fail3 = []
@@ -6179,7 +6182,7 @@ def main():
                                 else:
                                     _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn +4 ({_rating})")
                             # Kịch bản +5 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
-                            _rating5 = _rating + 1
+                            _rating5 = _base4 + 1
                             _enters5 = []
                             _reasons5 = []
                             _fail5 = []
@@ -6232,7 +6235,7 @@ def main():
                             _why3_text = _why_text(_fail3, _rating3)
                             _why5_text = _why_text(_fail5, _rating5)
                             _results.append({
-                                'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
+                                'Player': _info['Player'], 'Rating': _base4, 'DefaultPlus': _default_plus, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
                                 'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
@@ -6276,14 +6279,16 @@ def main():
                                 f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
                                 f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
                                 f"<div>{_chips}</div>"
-                                f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để lật xem trường hợp {'+3' if _plus == '+4' else ('+5' if _plus == '+3' else '+4')} ⇄</div></div>"
+                                f"<div style='font-size:.68rem;opacity:.55;margin-top:5px'>Chạm để xem trường hợp khác ⇄</div></div>"
                                 f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
                                 f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
                         _why3 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup3')
                                  else (r.get('Why3') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
-                        _front = _face(r['Rating'], '+4', _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
-                        _back = _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3')))
+                        _front = _face(r['Rating'] if r.get('DefaultPlus', 4) == 4 else r['Rating'] - 1, f"+{r.get('DefaultPlus', 4)}", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
+                        _back = (_face(r['Rating'], '+4', bool(r.get('Enters')) and not _why4.startswith('⛔'), r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
+                                 if r.get('DefaultPlus', 4) == 3 else
+                                 _face(r['Rating'] - 1, '+3', _good3, r.get('Enters3'), _why3, _dup=bool(r.get('Dup3'))))
                         _why5 = (f"⛔ Đã có bản {r.get('BestSame')} trong kho bằng/tốt hơn — loại" if r.get('Dup5')
                                  else (r.get('Why5') or 'Không đủ lọt Top 23 squad mục tiêu nào — loại'))
                         _third = _face(r['Rating'] + 1, '+5', _good5, r.get('Enters5'), _why5, _dup=bool(r.get('Dup5')))
