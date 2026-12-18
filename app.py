@@ -5819,13 +5819,14 @@ def main():
             with st.expander("🌪️ Advanced filters (Card Type / Rating)"):
                 ef1, ef2 = st.columns(2)
                 with ef1:
-                    ft_type = st.multiselect("Card Type", ["EPIC", "POTW", "NON-EPIC"], default=[], placeholder="Choose card type...")
+                    ft_type = st.multiselect("Card Type", ["EPIC", "NON-EPIC"], default=[], placeholder="Choose card type...")
                 with ef2:
                     min_r, max_r = int(df['Rating'].min()), int(df['Rating'].max())
                     rt_range = st.slider("Rating", min_r, max_r, (min_r, max_r))
 
         # --- 2. XỬ LÝ DỮ LIỆU ---
-        filtered_df = df.copy()
+        # Skill training does not apply to POTW cards.
+        filtered_df = df[df['Player Type'].astype(str).str.upper() != 'POTW'].copy()
         
         # A. SEARCH & BASIC FILTER
         if search_txt:
