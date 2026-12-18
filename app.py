@@ -3263,7 +3263,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                         return num
                 digits = ''.join(ch for ch in text if ch.isdigit())
                 return int(digits) if digits else 2
-            return _num(data.get('Weak Foot Usage', '')) + _num(data.get('Weak Foot Accuracy', ''))
+            return _num(data.get('Weak Foot Accuracy', ''))
         _a, _b = starters[_left_slot], starters[_right_slot]
         _fa, _fb = _foot_of(_a), _foot_of(_b)
         _swap = False
