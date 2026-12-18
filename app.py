@@ -1402,7 +1402,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _why3_text = _why_text(_fail3, _rating3)
     _why5_text = _why_text(_fail5, _rating5)
     return {
-        'Player': _info['Player'], 'URL': _url, 'Rating': _rating, 'DefaultPlus': _default_plus, 'Position': _pos,
+        'Player': _info['Player'], 'URL': _url, 'Rating': _rating, 'Precise': _info.get('Auto Max Precise'), 'DefaultPlus': _default_plus, 'Position': _pos,
         'Club': _club, 'Nation': _nation, 'League': _league,
         'Type': _type, 'Form': _form, 'Score': round(_score, 1),
         'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
@@ -6758,7 +6758,7 @@ def main():
                         _build_text = player_info.get('Auto Max Build', '')
                         _booster_text = player_info.get('Auto Max Booster', '')
                         st.success(
-                            f"✅ Auto Max rating: {_auto_max_rating} "
+                            f"✅ Auto Max rating: {player_info.get('Auto Max Precise', _auto_max_rating):.2f} (lưu {_auto_max_rating}) "
                             f"(PESDB Max Overall {_scraped_rating} · build: {_build_text}"
                             + (f" · booster {_booster_text}" if _booster_text else "") + ")")
                     else:
@@ -6989,7 +6989,7 @@ def main():
                                 f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
                                 f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
-                        _front = _face(r['Rating'], "AUTO MAX", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
+                        _front = _face(f"{r['Precise']:.2f}" if r.get('Precise') else r['Rating'], "AUTO MAX", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
                         _card_col, _add_col = st.columns([5, 1], vertical_alignment="center")
@@ -7104,7 +7104,8 @@ def main():
                     _good = _verdict['Verdict'] != "⏭️ Bỏ qua"
                     _color = '#2ecc71' if _good else '#e74c3c'
                     _bg = 'rgba(46,204,113,.13)' if _good else 'rgba(231,76,60,.12)'
-                    _shown_rating = _verdict['Rating']
+                    _precise = _verdict.get('Precise')
+                    _shown_rating = f"{_precise:.2f}" if _precise else _verdict['Rating']
                     if _good:
                         _detail = " · ".join(f"🎯 {_e}" for _e in (_verdict.get('Enters') or []))
                     else:
