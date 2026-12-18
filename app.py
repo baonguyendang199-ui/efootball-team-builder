@@ -1431,6 +1431,44 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     }
 
 
+def _norm_club_key(value):
+    """Khoá so khớp club: bỏ dấu, thường hoá, gộp khoảng trắng."""
+    _s = unicodedata.normalize('NFD', str(value or ''))
+    _s = ''.join(_c for _c in _s if unicodedata.category(_c) != 'Mn')
+    return ' '.join(_s.lower().split())
+
+
+def derive_club_league_map(df, learned=None):
+    """Suy ra map club -> league từ sheet: league xuất hiện nhiều nhất
+    cho mỗi club (hoà thì lấy bản ghi gần cuối sheet hơn). Trả về
+    (map, conflicts) — conflicts: club có >1 league trong dữ liệu.
+    learned (user sửa tay trong phiên) ghi đè map suy ra."""
+    _counts = {}
+    if df is not None and 'Club' in df.columns and 'League' in df.columns:
+        for _i, (_club, _league) in enumerate(
+                zip(df['Club'].astype(str), df['League'].astype(str))):
+            _club, _league = _club.strip(), _league.strip()
+            if not _club or not _league or _club.lower() == 'nan' or _league.lower() == 'nan':
+                continue
+            _slot = _counts.setdefault(_norm_club_key(_club),
+                                       {'club': _club, 'leagues': {}})
+            _slot['club'] = _club
+            _lg = _slot['leagues'].setdefault(_league, [0, -1])
+            _lg[0] += 1
+            _lg[1] = _i
+    _map, _conflicts = {}, {}
+    for _slot in _counts.values():
+        _best = max(_slot['leagues'].items(), key=lambda kv: (kv[1][0], kv[1][1]))[0]
+        _map[_slot['club']] = _best
+        if len(_slot['leagues']) > 1:
+            _conflicts[_slot['club']] = {k: v[0] for k, v in _slot['leagues'].items()}
+    for _club, _league in (learned or {}).items():
+        _club, _league = str(_club).strip(), str(_league).strip()
+        if _club and _league:
+            _map[_club] = _league
+    return _map, _conflicts
+
+
 def build_verdict_payload(df, mode, orig):
     """Dữ liệu kho tối thiểu để component tự tính verdict + trùng thẻ
     trong JS (cập nhật tức thì khi chỉnh, không rerun/lag). Hàng:
@@ -7384,6 +7422,15 @@ def main():
                                                  key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
                     if data.get('Position') and data['Position'] not in _existing_positions:
                         _existing_positions.insert(0, data['Position'])
+                    # Club -> League tự điền: suy ra từ sheet, ghi đè bằng
+                    # mapping user đã sửa tay trong phiên này.
+                    _club_league_learned = st.session_state.get('club_league_learned') or {}
+                    _club_league_map, _club_league_conflicts = derive_club_league_map(
+                        df, _club_league_learned)
+                    _opt_clubs = sorted({*[x for x in df['Club'].astype(str).unique() if str(x).strip()],
+                                         *_club_league_map.keys()})
+                    _opt_leagues = sorted({*[x for x in df['League'].astype(str).unique() if str(x).strip()],
+                                           *_club_league_map.values()})
                     _comp_value = build_calculator_component(
                         player={
                             'name': data.get('Player') or 'Unknown Player',
@@ -7404,8 +7451,8 @@ def main():
                             'positions': _existing_positions, 'styles': POSITION_STYLES,
                             'posStyleMap': POSITIONS,
                             'nations': sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()]),
-                            'clubs': sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()]),
-                            'leagues': sorted([x for x in df['League'].astype(str).unique() if str(x).strip()]),
+                            'clubs': _opt_clubs,
+                            'leagues': _opt_leagues,
                             'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
                             'boosterTypes': ["None", "National", "Club", "League"],
                         },
@@ -7417,12 +7464,24 @@ def main():
                              'club': data.get('Club', ''), 'nation': data.get('Nation', ''),
                              'league': data.get('League', ''),
                              'cardType': _type}),
+                        clubLeagueMap=_club_league_map,
                         saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
                         stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
                         key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
                         default=None,
                     )
                     if isinstance(_comp_value, dict) and isinstance(_comp_value.get('edit'), dict):
+                        # Học mapping club->league user sửa tay trong panel:
+                        # giữ trong session để preview sau tự điền; lưu cầu
+                        # thủ xong thì map suy ra từ sheet tự bao phủ.
+                        _learned_new = _comp_value['edit'].get('clubLeagueLearned')
+                        if isinstance(_learned_new, dict) and _learned_new:
+                            _merged_learned = dict(st.session_state.get('club_league_learned') or {})
+                            for _lc, _ll in list(_learned_new.items())[:50]:
+                                _lc, _ll = str(_lc).strip(), str(_ll).strip()
+                                if _lc and _ll:
+                                    _merged_learned[_lc] = _ll
+                            st.session_state['club_league_learned'] = _merged_learned
                         st.session_state[_edit_key] = _comp_value['edit']
                         _cur_edit = {**_edit_defaults, **_comp_value['edit']}
                         _act = _comp_value.get('action')
@@ -7517,27 +7576,58 @@ def main():
                                     if nation_new:
                                         nation = nation_new
                     
+                            # Club -> League tự điền (suy ra từ sheet + học
+                            # từ sửa tay trong phiên), như panel chính.
+                            _fb_map, _ = derive_club_league_map(
+                                df, st.session_state.get('club_league_learned') or {})
+                            _fb_id = (f"{data.get('Player_ID') or data.get('Player')}"
+                                      f"_{data.get('Club', '')}_{data.get('League', '')}")
+                            if st.session_state.get('_fb_identity') != _fb_id:
+                                st.session_state['_fb_identity'] = _fb_id
+                                st.session_state['fb_club'] = data.get('Club', '') or ''
+                                st.session_state['fb_league'] = data.get('League', '') or ''
+                                st.session_state['club_new'] = ''
+                                st.session_state['league_new'] = ''
+                            def _fb_club_changed():
+                                _picked = st.session_state.get('fb_club', '')
+                                _known = {_norm_club_key(k): v for k, v in _fb_map.items()}
+                                _auto = _known.get(_norm_club_key(_picked))
+                                if _auto:
+                                    st.session_state['fb_league'] = _auto
+                                    st.session_state['league_new'] = ''
+                            def _fb_league_changed():
+                                _club_val = st.session_state.get('fb_club', '') \
+                                    or (st.session_state.get('club_new') or '').strip()
+                                _league_val = st.session_state.get('fb_league', '') \
+                                    or (st.session_state.get('league_new') or '').strip()
+                                if _club_val and _league_val:
+                                    _learned = dict(st.session_state.get('club_league_learned') or {})
+                                    _learned[_club_val] = _league_val
+                                    st.session_state['club_league_learned'] = _learned
                             with col2:
-                                existing_clubs = [""] + sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()])
-                                current_club = data.get('Club', '')
-                                if current_club and current_club not in existing_clubs:
-                                    existing_clubs.insert(1, current_club)
-                                club_idx = existing_clubs.index(current_club) if current_club in existing_clubs else 0
-                                club = st.selectbox("⚽ Club", existing_clubs, index=club_idx)
+                                existing_clubs = [""] + sorted(
+                                    {*[x for x in df['Club'].astype(str).unique() if str(x).strip()],
+                                     *_fb_map.keys()})
+                                if st.session_state.get('fb_club') and st.session_state['fb_club'] not in existing_clubs:
+                                    existing_clubs.insert(1, st.session_state['fb_club'])
+                                club = st.selectbox("⚽ Club", existing_clubs, key="fb_club",
+                                                    on_change=_fb_club_changed)
                                 if club == "":
                                     club_new = st.text_input("Enter a new club", key="club_new")
                                     if club_new:
                                         club = club_new
-                    
+
                             with col3:
-                                existing_leagues = [""] + sorted([x for x in df['League'].astype(str).unique() if str(x).strip()])
-                                current_league = data.get('League', '')
-                                if current_league and current_league not in existing_leagues:
-                                    existing_leagues.insert(1, current_league)
-                                league_idx = existing_leagues.index(current_league) if current_league in existing_leagues else 0
-                                league = st.selectbox("🏆 League", existing_leagues, index=league_idx)
+                                existing_leagues = [""] + sorted(
+                                    {*[x for x in df['League'].astype(str).unique() if str(x).strip()],
+                                     *_fb_map.values()})
+                                if st.session_state.get('fb_league') and st.session_state['fb_league'] not in existing_leagues:
+                                    existing_leagues.insert(1, st.session_state['fb_league'])
+                                league = st.selectbox("🏆 League", existing_leagues, key="fb_league",
+                                                      on_change=_fb_league_changed)
                                 if league == "":
-                                    league_new = st.text_input("Enter a new league", key="league_new")
+                                    league_new = st.text_input("Enter a new league", key="league_new",
+                                                               on_change=_fb_league_changed)
                                     if league_new:
                                         league = league_new
                     
