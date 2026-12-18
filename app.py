@@ -6113,6 +6113,7 @@ def main():
                             # Kịch bản +3 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
                             _rating3 = _rating - 1
                             _enters3 = []
+                            _reasons3 = []
                             for _label, _col, _val, _targets in [
                                 ('Club', 'Club', _club, target_clubs),
                                 ('Nation', 'Nation', _nation, target_nations),
@@ -6130,7 +6131,15 @@ def main():
                                 _rank3 = sum(1 for _x in _ratings3 if _x > _rating3) + 1
                                 if _rank3 <= 23:
                                     _enters3.append(f"{_label} {_val} (hạng {_rank3}/23)")
+                                    _reasons3.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank3}")
+                                else:
+                                    _thr3 = _ratings3[22] if len(_ratings3) >= 23 else (min(_ratings3) if _ratings3 else 0)
+                                    _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
                             _dup3 = _best_same is not None and _best_same >= _rating3
+                            if _dup3:
+                                _reasons3.append(f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating3}) — loại, không lấy")
+                            elif _best_same is not None:
+                                _reasons3.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} là nâng cấp +{_rating3 - _best_same}")
                             if _enters and not _dup_better:
                                 if _dup3:
                                     _reasons.append(f"⚠️ Nếu chỉ +3 ({_rating3}): đã có bản {_best_same} trong kho bằng/tốt hơn — loại, không lấy")
@@ -6142,7 +6151,7 @@ def main():
                                 'Player': _info['Player'], 'Rating': _rating, 'Position': _pos,
                                 'Club': _club, 'Nation': _nation, 'League': _league,
                                 'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same,
+                                'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3,
                             })
                         st.session_state.compare_results = _results
 
@@ -6202,9 +6211,14 @@ def main():
                             f"<div class='pick-face'>{_front}</div><div class='pick-face pick-back'>{_back}</div>"
                             "</div></div>", height=152, scrolling=False)
                         with st.expander(f"Lý do — {r['Player']}"):
-                            _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔', '⚠️', '✅ Nếu')) or 'là nâng cấp' in _x]
-                            for _reason in (_key_reasons or r['Reasons'][:2]):
-                                st.markdown(f"- {_reason}")
+                            _tab4, _tab3 = st.tabs([f"+4 → {r['Rating']}", f"+3 → {r['Rating'] - 1}"])
+                            with _tab4:
+                                _key_reasons = [_x for _x in r['Reasons'] if _x.startswith(('🎯', 'Không chen được', '⛔')) or 'là nâng cấp' in _x]
+                                for _reason in (_key_reasons or r['Reasons'][:2]):
+                                    st.markdown(f"- {_reason}")
+                            with _tab3:
+                                for _reason in (r.get('Reasons3') or ['Bấm Reset rồi so sánh lại để tính trường hợp +3.']):
+                                    st.markdown(f"- {_reason}")
                     if _take:
                         st.subheader("✅ Nên lấy — theo thứ tự ưu tiên")
                         for _i, r in enumerate(_take, 1):
