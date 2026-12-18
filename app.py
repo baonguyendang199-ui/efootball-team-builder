@@ -3698,11 +3698,15 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             if _key_a != _key_b:
                 _dominant_is_a = _key_a < _key_b
                 return _dominant_is_a != _wants_left(_fa)
-            # Dead tie on both weak-foot numbers: whoever has more skills
-            # takes the pair-rule side.
+            # Dead tie on both weak-foot numbers: whoever has more PASSING
+            # skills takes the pair-rule side.
+            _passing_skills = {'through passing', 'one touch pass',
+                               'weighted pass', 'low lofted pass',
+                               'pinpoint crossing'}
             def _skill_count(_pl):
                 _skills = str((_pl.get('Data', {}) or {}).get('Skills', ''))
-                return len([_s for _s in _skills.split(',') if _s.strip()])
+                return len([_s for _s in _skills.split(',')
+                            if _s.strip().lower().replace('-', ' ') in _passing_skills])
             if _skill_count(_a) != _skill_count(_b):
                 _more_skills_is_a = _skill_count(_a) > _skill_count(_b)
                 return _more_skills_is_a != _wants_left(_fa)
