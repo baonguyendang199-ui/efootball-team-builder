@@ -2244,8 +2244,9 @@ def _plan_second_half(squad, required_positions, seed=None, swap_count=5):
         return positions
 
     rng = random.Random(seed)
-    slot_order = list(range(len(required_positions)))
-    bench_order = list(range(len(bench)))
+    # Goalkeeper plays the whole match: never plan a GK substitution.
+    slot_order = [i for i, pos in enumerate(required_positions) if pos != 'GK']
+    bench_order = [i for i, player in enumerate(bench) if primary_position(player) != 'GK']
     rng.shuffle(slot_order)
     rng.shuffle(bench_order)
     bench_eligibility = [eligible_positions(player) for player in bench]
