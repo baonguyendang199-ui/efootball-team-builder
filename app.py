@@ -6045,7 +6045,7 @@ def main():
                     # Row 2: Position + Nhóm vị trí
                     col1, col2 = st.columns(2)
                     with col1:
-                        existing_positions = sorted(df['Position'].unique().tolist(), key=lambda x: POSITION_ORDER.get(x, 999))
+                        existing_positions = sorted(df['Position'].unique().tolist(), key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
                         current_pos = data.get('Position', '')
                         if current_pos and current_pos not in existing_positions:
                             existing_positions.insert(0, current_pos)
