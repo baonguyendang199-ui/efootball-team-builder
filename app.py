@@ -3094,6 +3094,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         subs = sorted(raw_subs, key=lambda x: get_sort_value(x, highlight_type), reverse=is_reverse)
     else: subs = sorted(raw_subs, key=lambda x: x.get('Rating', 0), reverse=True)
 
+    _cf_pair = sum(1 for p in starters[:11] if str(p.get('Position', '')).strip().upper() == 'CF') == 2
     # --- 4. HTML GENERATOR ---
     def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False):
         full_name = p['Player'].strip()
@@ -3199,7 +3200,19 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
         if p['Player'] == "---": return f'<div class="empty-slot {card_class}" style="{position_css}"></div>'
 
+        weak_badge = ""
+        if _cf_pair and str(pos).strip().upper() == 'CF':
+            _foot_txt = str(data.get('Foot', '')).strip()
+            _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
+            _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
+            weak_badge = (
+                '<div style="position:absolute; top:50%; left:-4px; transform:translate(-100%,-50%); '
+                'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
+                'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
+                f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc}</div>'
+            )
         face_html = f"""
+            {weak_badge}
             {booster_badge}
             {substitution_badge}
             {badge_html}
