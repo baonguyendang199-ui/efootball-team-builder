@@ -3702,15 +3702,23 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False)
         elif len(_cb_slots) == 3:
-            # Best weak-foot accuracy plays in the middle; outer two by foot side.
-            _badge_slots.update(_cb_slots)
+            # Best weak-foot accuracy plays on a side, not in the middle:
+            # only the two outer CBs are arranged by foot (like a 2-CB pair,
+            # badge only when they share a preferred foot); the middle CB
+            # is whoever remains and shows no WF label.
             _cb_now = [_players[_i] for _i in _cb_slots]
-            _middle = max(_cb_now, key=lambda _pl: _weak_score(_pl))
-            _outer = [_pl for _pl in _cb_now if _pl is not _middle]
-            for _slot, _player in zip(_cb_slots, [_outer[0], _middle, _outer[1]]):
+            _best = max(_cb_now, key=lambda _pl: (_weak_score(_pl), _pl.get('Rating', 0)))
+            _rest = [_pl for _pl in _cb_now if _pl is not _best]
+            # Partner on the other side: prefer the opposite preferred foot
+            # (natural pairing), then the most dominant preferred foot.
+            def _partner_key(_pl):
+                _same_foot = _foot_of(_pl) == _foot_of(_best)
+                return (_same_foot, _weak_score(_pl))
+            _partner = min(_rest, key=_partner_key)
+            _middle = next(_pl for _pl in _rest if _pl is not _partner)
+            for _slot, _player in zip(_cb_slots, [_best, _middle, _partner]):
                 _players[_slot] = _player
-            if _pair_should_swap(_players[_cb_slots[0]], _players[_cb_slots[2]], False):
-                _players[_cb_slots[0]], _players[_cb_slots[2]] = _players[_cb_slots[2]], _players[_cb_slots[0]]
+            _arrange_slots(_cb_slots[0], _cb_slots[2], False)
 
     _arrange_xi(_front_players, _front_badge_slots)
     _arrange_xi(_back_players, _back_badge_slots)
