@@ -1055,8 +1055,8 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
 
     Mỗi vị trí cho điểm theo hạng trong bảng ưu tiên của vị trí đó
     (hạng 1 = 15 điểm ... hạng cuối = 1 điểm; không có trong bảng = 0).
-    Mọi vị trí sòng phẳng như nhau, cộng điểm lại để tìm skill điểm cao nhất:
-    skill hữu ích ở nhiều vị trí sẽ thắng skill chỉ mạnh ở một vị trí.
+    Vị trí gốc nhân đôi điểm, vị trí phụ tính một lần, cộng lại để tìm
+    skill điểm cao nhất.
     Trả về [{'skill', 'score', 'positions'}] đã xếp hạng, loại skill gốc.
     Bench vẫn luôn có Super Sub ở cuối.
     """
@@ -1088,7 +1088,7 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
                 continue
             entry = scored.setdefault(
                 skill, {'skill': skill, 'score': 0, 'positions': [], 'primary_rank': 99})
-            entry['score'] += len(priority) - rank
+            entry['score'] += (len(priority) - rank) * (2 if position == primary else 1)
             entry['positions'].append(position)
             if position == primary:
                 entry['primary_rank'] = rank + 1
@@ -5359,7 +5359,7 @@ def main():
                 for position in positions
             )
             st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
-            st.caption("Điểm cộng sòng phẳng từ mọi vị trí, gốc và phụ như nhau; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
+            st.caption("Vị trí gốc nhân đôi điểm, vị trí phụ tính một lần; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
             for number, entry in enumerate(combined, start=1):
                 if entry['score'] is None:
                     st.markdown(f"**{number}. {entry['skill']}** — bắt buộc cho Bench")
