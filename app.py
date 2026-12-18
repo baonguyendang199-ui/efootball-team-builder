@@ -1038,41 +1038,6 @@ def is_bench_player(value) -> bool:
     return str(value).strip().lower() in {'1', 'true', 'yes', 'y', 'bench', 'substitute', 'reserve'}
 
 
-def get_recommended_skills(position: str, base_skills: str, count: int = 5, is_bench: bool = False) -> list:
-    """Trả về đúng `count` skill nên thêm, chỉ dựa trên skill gốc và vị trí.
-
-    Cầu thủ Bench luôn có Super Sub ở vị trí cuối nếu skill gốc chưa có.
-    """
-    if position not in POSITION_SKILLS_PRIORITY or count <= 0:
-        return []
-
-    base = [x.strip() for x in str(base_skills or '').split(',') if x.strip()]
-    base_normalized = {normalize_skill_name(x) for x in base}
-    missing = [
-        skill for skill in POSITION_SKILLS_PRIORITY[position]
-        if normalize_skill_name(skill) not in base_normalized
-    ]
-
-    if is_bench and normalize_skill_name('Super Sub') not in base_normalized:
-        missing_without_super = [
-            skill for skill in missing
-            if normalize_skill_name(skill) != normalize_skill_name('Super Sub')
-        ]
-        return (missing_without_super[:max(0, count - 1)] + ['Super Sub'])[:count]
-
-    return missing[:count]
-
-
-def get_skill_targets_for_player(row, count=5, position=None):
-    """Trả về 5 skill nên thêm cho player ở vị trí gốc hoặc vị trí preview."""
-    preview_position = str(position or row.get('Position', '')).strip().upper()
-    return get_recommended_skills(
-        preview_position,
-        str(row.get('Skills', '')),
-        count=count,
-        is_bench=is_bench_player(row.get('Is Bench', False)),
-    )
-
 
 def get_player_positions(row) -> list:
     """Vị trí gốc + các vị trí phụ hợp lệ, không trùng lặp."""
@@ -5361,10 +5326,10 @@ def main():
         # --- HELPER: Dialog xem 5 skill cần thêm ---
         @st.dialog("🎯 5 skill cần thêm")
         def show_skill_targets_modal(idx, row):
-            """Hiển thị đúng 5 skill nên thêm, có preview vị trí phụ."""
+            """Hiển thị đúng 5 skill nên thêm, xét tổng hợp mọi vị trí."""
             primary_position = str(row['Position']).strip().upper()
-            preview_positions = get_player_positions(row)
-            secondary_positions = preview_positions[1:]
+            positions = get_player_positions(row)
+            secondary_positions = positions[1:]
             base_skills = [x.strip() for x in str(row.get('Skills', '')).split(',') if x.strip()]
 
             c1, c2 = st.columns([1, 3])
@@ -5380,49 +5345,29 @@ def main():
                 if is_bench_player(row.get('Is Bench', False)):
                     st.caption("🪑 Bench")
 
-            preview_nonce = st.session_state.get(f"skill_preview_nonce_{idx}", 0)
-            selected_position = st.radio(
-                "Preview vị trí",
-                ['ALL'] + preview_positions,
-                index=0,
-                horizontal=True,
-                format_func=lambda position: (
-                    "Tất cả vị trí" if position == 'ALL'
-                    else f"{position} (gốc)" if position == primary_position
-                    else f"{position} (phụ)"
-                ),
-                key=f"skill_preview_position_{idx}_{preview_nonce}",
-            )
-
             st.markdown("**Skill gốc:**")
             st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
             st.divider()
-            if selected_position == 'ALL':
-                combined = get_combined_recommended_skills(
-                    preview_positions,
-                    str(row.get('Skills', '')),
-                    count=5,
-                    is_bench=is_bench_player(row.get('Is Bench', False)),
-                )
-                positions_label = " + ".join(
-                    f"{position} (gốc)" if position == primary_position else f"{position} (phụ)"
-                    for position in preview_positions
-                )
-                st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
-                st.caption("Điểm cộng sòng phẳng từ mọi vị trí, gốc và phụ như nhau; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
-                for number, entry in enumerate(combined, start=1):
-                    if entry['score'] is None:
-                        st.markdown(f"**{number}. {entry['skill']}** — bắt buộc cho Bench")
-                    else:
-                        st.markdown(
-                            f"**{number}. {entry['skill']}** — {entry['score']} điểm · "
-                            f"dùng cho {', '.join(entry['positions'])}"
-                        )
-            else:
-                target_skills = get_skill_targets_for_player(row, count=5, position=selected_position)
-                st.markdown(f"#### 🎯 5 skill cần thêm nếu đá {selected_position}")
-                for number, skill in enumerate(target_skills, start=1):
-                    st.markdown(f"**{number}. {skill}**")
+            combined = get_combined_recommended_skills(
+                positions,
+                str(row.get('Skills', '')),
+                count=5,
+                is_bench=is_bench_player(row.get('Is Bench', False)),
+            )
+            positions_label = " + ".join(
+                f"{position} (gốc)" if position == primary_position else f"{position} (phụ)"
+                for position in positions
+            )
+            st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
+            st.caption("Điểm cộng sòng phẳng từ mọi vị trí, gốc và phụ như nhau; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
+            for number, entry in enumerate(combined, start=1):
+                if entry['score'] is None:
+                    st.markdown(f"**{number}. {entry['skill']}** — bắt buộc cho Bench")
+                else:
+                    st.markdown(
+                        f"**{number}. {entry['skill']}** — {entry['score']} điểm · "
+                        f"dùng cho {', '.join(entry['positions'])}"
+                    )
 
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
         with st.container(border=True):
@@ -5556,8 +5501,6 @@ def main():
                                     st.rerun()
 
                             if st.button(btn_label, key=f"tr_{idx}", type="primary", use_container_width=True):
-                                nonce_key = f"skill_preview_nonce_{idx}"
-                                st.session_state[nonce_key] = st.session_state.get(nonce_key, 0) + 1
                                 show_skill_targets_modal(idx, row)
 
     elif current_tab == 'squad':
