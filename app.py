@@ -5740,6 +5740,7 @@ def main():
             # Skills shared by every variant keep a plain number; where
             # variants differ, alternatives are sub-numbered (5.1, 5.2).
             _variants = []
+            _all_variants = []
             _seen_skill_sets = set()
             for _candidate in positions:
                 _ordered = [_candidate] + [p for p in positions if p != _candidate]
@@ -5750,6 +5751,7 @@ def main():
                     is_bench=is_bench_player(row.get('Is Bench', False)),
                 )
                 _skill_set = frozenset(entry['skill'] for entry in _combined)
+                _all_variants.append((_candidate, _skill_set))
                 if _skill_set not in _seen_skill_sets:
                     _seen_skill_sets.add(_skill_set)
                     _variants.append(_combined)
@@ -5772,12 +5774,21 @@ def main():
                 for _sub, _entry in enumerate(_entries, start=1):
                     _shown_skills.add(_entry['skill'])
                     _label = str(_rank + 1) if len(_entries) == 1 else f"{_rank + 1}.{_sub}"
+                    # Bracket the primary position(s) that produce this
+                    # skill; skills in every variant need no bracket.
+                    _primaries = [
+                        _cand for _cand, _set in _all_variants
+                        if _entry['skill'] in _set
+                    ]
+                    _bracket = (
+                        f" ({', '.join(_primaries)})"
+                        if len(_primaries) < len(_all_variants) else ""
+                    )
                     if _entry['score'] is None:
-                        st.markdown(f"**{_label}. {_entry['skill']}** — bắt buộc cho Bench")
+                        st.markdown(f"**{_label}. {_entry['skill']}**{_bracket} — bắt buộc cho Bench")
                     else:
                         st.markdown(
-                            f"**{_label}. {_entry['skill']}** — {_entry['score']} điểm · "
-                            f"dùng cho {', '.join(_entry['positions'])}"
+                            f"**{_label}. {_entry['skill']}**{_bracket} — {_entry['score']} điểm"
                         )
 
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
