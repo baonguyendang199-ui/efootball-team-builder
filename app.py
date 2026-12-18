@@ -6020,7 +6020,7 @@ def main():
                     for c in [
                         f"📏 {data.get('Height') or '-'} cm", f"⚖️ {data.get('Weight') or '-'} kg",
                         f"🎂 {data.get('Age') or '-'}", f"🦶 {data.get('Foot') or '-'}",
-                        f"📈 {data.get('Form') or '-'}",
+                        f"📈 Form: {data.get('Form') or '-'}",
                     ])
                 st.markdown(f"""
                 <div style="background:{_grad};border-radius:16px;padding:16px;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35)">
