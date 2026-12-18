@@ -3113,7 +3113,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1 and _same_foot_pair(_pair_players):
             _paired_positions.update((_lp, _rp))
     # --- 4. HTML GENERATOR ---
-    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False):
+    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=None, flip_weak_badge=False):
         full_name = p['Player'].strip()
         name_parts = full_name.split()
         display_name = name_parts[-1].upper() if len(name_parts) > 1 else full_name.upper()
@@ -3217,19 +3217,20 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
         if p['Player'] == "---": return f'<div class="empty-slot {card_class}" style="{position_css}"></div>'
 
-        weak_badge = ""
-        if str(pos).strip().upper() in _paired_positions:
+        weak_badge_html = ""
+        _show_weak_badge = (str(pos).strip().upper() in _paired_positions) if weak_badge is None else weak_badge
+        if _show_weak_badge:
             _foot_txt = str(data.get('Foot', '')).strip()
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
             _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
-            weak_badge = (
+            weak_badge_html = (
                 '<div style="position:absolute; bottom:24px; left:50%; transform:translateX(-50%); '
                 'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
                 'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
                 f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc}</div>'
             )
         face_html = f"""
-            {weak_badge}
+            {weak_badge_html}
             {booster_badge}
             {substitution_badge}
             {badge_html}
@@ -3241,9 +3242,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if face_only:
             return f'<div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div>'
         if flip_player is not None:
-            back_face_html = create_card_html(flip_player, face_only=True)
+            back_face_html = create_card_html(flip_player, face_only=True, weak_badge=flip_weak_badge)
             return f"""
-        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để đổi cả 5 cầu thủ sang hiệp 2">
+        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để xem đội hình hiệp 2">
             <div class="flip-inner">
                 <div class="flip-face flip-front"><div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div></div>
                 <div class="flip-face flip-back">{back_face_html}</div>
@@ -3291,77 +3292,81 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 return num
         digits = ''.join(ch for ch in text if ch.isdigit())
         return int(digits) if digits else 2
-    def _arrange_pair(left_slot, right_slot, inverted):
-        _a, _b = starters[left_slot], starters[right_slot]
+    def _pair_should_swap(_a, _b, inverted):
         _fa, _fb = _foot_of(_a), _foot_of(_b)
         # Desired side for a left-footed player: right if inverted else left.
         def _wants_left(foot):
             return ('left' in foot) != inverted
-        _swap = False
         if _fa and _fb and _fa != _fb and ('left' in _fa or 'right' in _fa) and ('left' in _fb or 'right' in _fb):
-            _swap = not _wants_left(_fa)  # A currently left; swap if A wants right
-        elif _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
+            return not _wants_left(_fa)  # A currently left; swap if A wants right
+        if _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
             if _weak_score(_a) != _weak_score(_b):
                 _better_is_a = _weak_score(_a) < _weak_score(_b)
                 # Better dominant foot takes its correct side.
-                _better_wants_left = _wants_left(_fa)
-                _swap = (_better_is_a != _better_wants_left)
-        if _swap:
-            _pos_a, _pos_b = starters[left_slot].get('Position'), starters[right_slot].get('Position')
-            starters[left_slot], starters[right_slot] = starters[right_slot], starters[left_slot]
-            starters[left_slot]['Position'] = _pos_a
-            starters[right_slot]['Position'] = _pos_b
-            _flip_a = second_half_by_slot.get(left_slot)
-            _flip_b = second_half_by_slot.get(right_slot)
-            if _flip_b is not None:
-                _flip_b['Position'] = _pos_a
-                second_half_by_slot[left_slot] = _flip_b
-            else:
-                second_half_by_slot.pop(left_slot, None)
-            if _flip_a is not None:
-                _flip_a['Position'] = _pos_b
-                second_half_by_slot[right_slot] = _flip_a
-            else:
-                second_half_by_slot.pop(right_slot, None)
-    for _pair_pos in ('CF', 'DMF', 'CMF', 'AMF'):
-        _pair_slots = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _pair_pos]
-        if len(_pair_slots) == 2:
-            _l, _r = sorted(_pair_slots, key=lambda i: coords[i][1])
-            _arrange_pair(_l, _r, inverted=True)
-    for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
-        _li = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _lp]
-        _ri = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == _rp]
-        if len(_li) == 1 and len(_ri) == 1:
-            _arrange_pair(_li[0], _ri[0], inverted=_inv)
-    _cb_slots = sorted(
-        [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == 'CB'],
-        key=lambda i: coords[i][1])
-    if len(_cb_slots) == 2:
-        _arrange_pair(_cb_slots[0], _cb_slots[1], inverted=False)
-    elif len(_cb_slots) == 3:
-        # Best weak-foot accuracy plays in the middle; outer two by foot side.
-        _cb_players_now = [starters[i] for i in _cb_slots]
-        _middle_player = max(_cb_players_now, key=lambda pl: _weak_score(pl))
-        _outer_players = [pl for pl in _cb_players_now if pl is not _middle_player]
-        _ordered = [_outer_players[0], _middle_player, _outer_players[1]]
-        _flips = [second_half_by_slot.get(i) for i in _cb_slots]
-        _flip_by_player = {id(pl): fl for pl, fl in zip(_cb_players_now, _flips)}
-        for _slot, _player in zip(_cb_slots, _ordered):
-            starters[_slot] = _player
-            starters[_slot]['Position'] = 'CB'
-            _fl = _flip_by_player.get(id(_player))
-            if _fl is not None:
-                _fl['Position'] = 'CB'
-                second_half_by_slot[_slot] = _fl
-            else:
-                second_half_by_slot.pop(_slot, None)
-        _arrange_pair(_cb_slots[0], _cb_slots[2], inverted=False)
+                return _better_is_a != _wants_left(_fa)
+        return False
 
-    # Render với tọa độ cứng (đảm bảo đẹp)
-    for i, p in enumerate(starters):
-        if i < 11:
-            t, l = coords[i]
-            html_starters += create_card_html(p, t, l, flip_player=second_half_by_slot.get(i))
+    # H1 and H2 XIs are arranged independently: the second-half pair is
+    # placed by the feet of the players actually on the pitch in H2 (the
+    # incoming substitute plus any partner who stays on), not by the H1 pair.
+    _slot_positions = [str(_p.get('Position', '')).strip().upper() for _p in starters[:11]]
+    _front_players = list(starters[:11])
+    _back_players = [second_half_by_slot.get(_i) or starters[_i] for _i in range(len(_slot_positions))]
+    _front_badge_slots = set()
+    _back_badge_slots = set()
+
+    def _arrange_xi(_players, _badge_slots):
+        def _slots_of(_pos):
+            return sorted(
+                [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
+                key=lambda _i: coords[_i][1])
+        def _arrange_slots(_left, _right, _inverted):
+            if _same_foot_pair([_players[_left], _players[_right]]):
+                _badge_slots.update((_left, _right))
+            if _pair_should_swap(_players[_left], _players[_right], _inverted):
+                _players[_left], _players[_right] = _players[_right], _players[_left]
+        for _pair_pos in ('CF', 'DMF', 'CMF', 'AMF'):
+            _pair_slots = _slots_of(_pair_pos)
+            if len(_pair_slots) == 2:
+                _arrange_slots(_pair_slots[0], _pair_slots[1], True)
+        for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
+            _li, _ri = _slots_of(_lp), _slots_of(_rp)
+            if len(_li) == 1 and len(_ri) == 1:
+                _arrange_slots(_li[0], _ri[0], _inv)
+        _cb_slots = _slots_of('CB')
+        if len(_cb_slots) == 2:
+            _arrange_slots(_cb_slots[0], _cb_slots[1], False)
+        elif len(_cb_slots) == 3:
+            # Best weak-foot accuracy plays in the middle; outer two by foot side.
+            _badge_slots.update(_cb_slots)
+            _cb_now = [_players[_i] for _i in _cb_slots]
+            _middle = max(_cb_now, key=lambda _pl: _weak_score(_pl))
+            _outer = [_pl for _pl in _cb_now if _pl is not _middle]
+            for _slot, _player in zip(_cb_slots, [_outer[0], _middle, _outer[1]]):
+                _players[_slot] = _player
+            if _pair_should_swap(_players[_cb_slots[0]], _players[_cb_slots[2]], False):
+                _players[_cb_slots[0]], _players[_cb_slots[2]] = _players[_cb_slots[2]], _players[_cb_slots[0]]
+
+    _arrange_xi(_front_players, _front_badge_slots)
+    _arrange_xi(_back_players, _back_badge_slots)
+
+    # Render với tọa độ cứng (đảm bảo đẹp). A slot flips whenever the H2
+    # player there differs from the H1 player: a substitute coming on, or a
+    # staying partner who shifts side in H2 to keep the pair inverted.
+    for i in range(len(_slot_positions)):
+        t, l = coords[i]
+        _front = dict(_front_players[i])
+        _front['Position'] = _slot_positions[i]
+        _back_raw = _back_players[i]
+        if _back_raw.get('Player') == _front.get('Player'):
+            _flip = None
+        else:
+            _flip = dict(_back_raw)
+            _flip['Position'] = _slot_positions[i]
+        html_starters += create_card_html(
+            _front, t, l, flip_player=_flip,
+            weak_badge=i in _front_badge_slots,
+            flip_weak_badge=i in _back_badge_slots)
 
     # =========================================================================
 
