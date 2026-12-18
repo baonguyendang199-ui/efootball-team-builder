@@ -6193,7 +6193,7 @@ def main():
                         import streamlit.components.v1 as _components
                         _txt = '#e8e8e8' if st.get_option('theme.base') == 'dark' else '#1a1a1a'
                         _components.html(
-                            f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}"
+                            f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}.pick-flip{{perspective:900px;margin:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}}"
                             ".pick-inner{position:relative;transition:transform .45s ease;transform-style:preserve-3d;min-height:118px}"
                             ".pick-flip.flipped .pick-inner{transform:rotateY(180deg)}"
                             ".pick-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}"
