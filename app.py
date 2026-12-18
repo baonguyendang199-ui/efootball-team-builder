@@ -3257,7 +3257,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .card-sub { position: relative; margin-bottom: 5px; width: 80px; height: 110px; }
         .card-sub:hover { transform: scale(1.05) !important; }
         .flip-card { perspective: 700px; transition: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-        .flip-card:hover { transform: translate(-50%, -50%) !important; z-index: inherit !important; }
+        .flip-card:hover { transform: translate(-50%, -50%) !important; z-index: 100 !important; }
+        .flip-card.flipped { z-index: 100 !important; }
         .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.38s ease-out; transform-style: preserve-3d; }
         .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
         .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: opacity 0s linear 0.19s; }
