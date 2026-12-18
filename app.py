@@ -24,6 +24,11 @@ from scipy.optimize import linear_sum_assignment
 import math
 import random
 
+formation_editor_component = st.components.v1.declare_component(
+    "formation_editor",
+    path=str(Path(__file__).resolve().parent / "components" / "formation_editor"),
+)
+
 st.set_page_config(
     page_title="Efootball Team Builder",
     page_icon="⚽",
@@ -1515,18 +1520,23 @@ def _build_edit_position_formations():
 ALL_FORMATIONS, ALL_FORMATION_COORDS = _build_edit_position_formations()
 
 
-def register_custom_formation(positions):
+def register_custom_formation(positions, coords=None):
     """Return the generated name for a valid user-built Edit Position shape."""
     if not is_valid_edit_position_formation(positions):
         return None
-    for name, existing_positions in ALL_FORMATIONS.items():
+    name = None
+    for existing_name, existing_positions in ALL_FORMATIONS.items():
         if existing_positions == positions:
-            return name
-    name = formation_name_for_positions(positions, prefix='Custom')
-    ALL_FORMATIONS[name] = positions
-    ALL_FORMATION_COORDS[name] = _generated_formation_coords(positions)
+            name = existing_name
+            break
+    if name is None:
+        name = formation_name_for_positions(positions, prefix='Custom')
+        ALL_FORMATIONS[name] = positions
+        ALL_FORMATION_COORDS[name] = _generated_formation_coords(positions)
+    if coords and len(coords) == len(positions):
+        # Keep the exact spots the user dragged tokens to on the pitch.
+        ALL_FORMATION_COORDS[name] = [(float(top), float(left)) for top, left in coords]
     return name
-
 
 # ==========================================
 # CẬP NHẬT LOGIC AUTO BUILD (BƯỚC 1)
@@ -5237,14 +5247,13 @@ def main():
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
                     if custom_formation_selected:
-                        st.markdown("**Edit Position — chọn preset nhỏ rồi chỉnh từng vị trí**")
+                        st.markdown("**Edit Position — chọn preset rồi kéo thả trực tiếp**")
                         custom_positions_order = [
                             'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF',
                             'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF',
                         ]
-                        # Small starting presets only: they pre-fill the counts
-                        # below, then every position remains editable. They are
-                        # not a manual formation list for Smart/Randomize.
+                        # Small starting presets only: they place the tokens,
+                        # then the user drags them around like Edit Position.
                         custom_presets = {
                             '4-3-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 1, 'LMF': 0, 'RMF': 0, 'AMF': 1, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
                             '4-2-3-1': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 2, 'CMF': 0, 'LMF': 1, 'RMF': 1, 'AMF': 1, 'LWF': 0, 'RWF': 0, 'SS': 0, 'CF': 1},
@@ -5254,77 +5263,76 @@ def main():
                             '4-1-2-3': {'LB': 1, 'CB': 2, 'RB': 1, 'DMF': 1, 'CMF': 2, 'LMF': 0, 'RMF': 0, 'AMF': 0, 'LWF': 1, 'RWF': 1, 'SS': 0, 'CF': 1},
                         }
 
-                        def apply_custom_preset():
-                            preset_name = st.session_state.get('custom_formation_preset', '4-3-3')
-                            for position, count in custom_presets[preset_name].items():
-                                st.session_state[f"custom_formation_{position.lower()}_v2"] = count
+                        def reset_drag_editor():
+                            st.session_state.custom_formation_reset_id = (
+                                st.session_state.get('custom_formation_reset_id', 0) + 1
+                            )
 
-                        for position, count in custom_presets['4-3-3'].items():
-                            st.session_state.setdefault(f"custom_formation_{position.lower()}_v2", count)
-                        st.selectbox(
+                        st.session_state.setdefault('custom_formation_reset_id', 0)
+                        preset_name = st.selectbox(
                             "Preset bắt đầu:",
                             list(custom_presets.keys()),
                             index=0,
                             key="custom_formation_preset",
-                            on_change=apply_custom_preset,
-                            help="Chọn preset để điền sẵn số lượng vị trí, sau đó chỉnh tiếp ở dưới như Edit Position.",
+                            on_change=reset_drag_editor,
+                            help="Chọn preset để đặt sẵn các token, sau đó kéo thả trực tiếp trên sân.",
                         )
+                        if st.button("↩️ Đặt lại preset", key="custom_formation_reset_button"):
+                            reset_drag_editor()
 
-                        # Mini pitch preview of the current counts.
-                        preview_positions = ['GK']
+                        preset_positions = ['GK']
                         for position in custom_positions_order:
-                            preview_positions.extend(
-                                [position] * int(st.session_state.get(f"custom_formation_{position.lower()}_v2", 0))
+                            preset_positions.extend([position] * custom_presets[preset_name][position])
+                        preset_coords = _generated_formation_coords(preset_positions)
+                        preset_tokens = [
+                            {'position': position, 'top': top, 'left': left}
+                            for position, (top, left) in zip(preset_positions, preset_coords)
+                        ]
+                        dragged_tokens = formation_editor_component(
+                            tokens=preset_tokens,
+                            reset_id=f"{preset_name}-{st.session_state.custom_formation_reset_id}",
+                            default=preset_tokens,
+                            key="custom_formation_drag_editor",
+                        ) or preset_tokens
+
+                        # Sort dragged tokens into the app's canonical slot order,
+                        # keeping each token's exact dragged coordinates.
+                        dragged_pairs = [
+                            (
+                                str(token.get('position', '')).strip().upper(),
+                                float(token.get('top', 50)),
+                                float(token.get('left', 50)),
                             )
-                        preview_coords = _generated_formation_coords(preview_positions)
-                        preview_dots = ''.join(
-                            f"<div style='position:absolute;top:{top}%;left:{left}%;transform:translate(-50%,-50%);"
-                            f"background:#f8fafc;color:#14532d;border:1px solid #14532d;border-radius:999px;"
-                            f"padding:1px 5px;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap'>{position}</div>"
-                            for position, (top, left) in zip(preview_positions, preview_coords)
-                        )
-                        st.markdown(
-                            "<div style='position:relative;height:240px;max-width:420px;margin:4px auto 10px;"
-                            "background:linear-gradient(180deg,#166534,#14532d);border:2px solid rgba(255,255,255,.65);"
-                            "border-radius:10px;overflow:hidden'>"
-                            "<div style='position:absolute;left:0;right:0;top:50%;border-top:1px solid rgba(255,255,255,.55)'></div>"
-                            "<div style='position:absolute;left:50%;top:50%;width:74px;height:74px;border:1px solid rgba(255,255,255,.55);"
-                            "border-radius:50%;transform:translate(-50%,-50%)'></div>"
-                            f"{preview_dots}</div>",
-                            unsafe_allow_html=True,
-                        )
+                            for token in dragged_tokens
+                            if str(token.get('position', '')).strip().upper() in POSITION_LIMITS
+                        ]
+                        dragged_pairs.sort(key=lambda item: POSITION_ORDER.index(item[0]))
+                        custom_positions = [position for position, _, _ in dragged_pairs]
+                        custom_coords = [(top, left) for _, top, left in dragged_pairs]
 
-                        custom_counts = {}
-                        for row_start in range(0, len(custom_positions_order), 4):
-                            custom_cols = st.columns(4)
-                            for custom_col, position in zip(custom_cols, custom_positions_order[row_start:row_start + 4]):
-                                minimum, maximum = POSITION_LIMITS[position]
-                                with custom_col:
-                                    custom_counts[position] = st.number_input(
-                                        position,
-                                        min_value=minimum,
-                                        max_value=maximum,
-                                        step=1,
-                                        key=f"custom_formation_{position.lower()}_v2",
-                                    )
-                        custom_total = sum(custom_counts.values())
-                        custom_positions = ['GK']
-                        for position in custom_positions_order:
-                            custom_positions.extend([position] * int(custom_counts[position]))
-                        if custom_total != 10:
-                            remaining_slots = 10 - custom_total
-                            if remaining_slots > 0:
-                                st.warning(f"Còn thiếu {remaining_slots} vị trí nữa mới đủ 10 cầu thủ ngoài GK.")
-                            else:
-                                st.warning(f"Đang thừa {-remaining_slots} vị trí; cần đúng 10 cầu thủ ngoài GK.")
+                        if len(custom_positions) != 11:
+                            st.warning("Sân kéo thả chưa đủ 11 token.")
                         elif not is_valid_edit_position_formation(custom_positions):
                             defenders, midfielders, attackers = _formation_line_counts(custom_positions)
+                            counts = _formation_counts(custom_positions)
+                            problems = []
+                            if counts['DMF'] < 1:
+                                problems.append("cần tối thiểu 1 DMF")
+                            if not 3 <= defenders <= 5:
+                                problems.append("cần 3–5 hậu vệ")
+                            if not 2 <= midfielders <= 6:
+                                problems.append("cần 2–6 tiền vệ")
+                            if not 1 <= attackers <= 4:
+                                problems.append("cần 1–4 tiền đạo")
+                            if counts['SS'] + counts['CF'] < 1:
+                                problems.append("cần ít nhất 1 SS/CF")
                             st.warning(
-                                f"Hình dạng {defenders}-{midfielders}-{attackers} chưa hợp lệ: cần 3–5 hậu vệ, "
-                                "2–6 tiền vệ, 1–4 tiền đạo và ít nhất 1 SS/CF."
+                                f"Hình dạng {defenders}-{midfielders}-{attackers} chưa hợp lệ: "
+                                + ", ".join(problems or ["vượt giới hạn vị trí"])
+                                + ". Kéo token sang vùng khác để sửa."
                             )
                         else:
-                            locked_formation = register_custom_formation(custom_positions)
+                            locked_formation = register_custom_formation(custom_positions, custom_coords)
                             lock_formation_enabled = locked_formation is not None
                             st.success(f"🔒 Formation tùy biến: **{locked_formation}**")
                     
