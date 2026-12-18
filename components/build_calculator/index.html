@@ -174,11 +174,11 @@ function scheduleSend(){clearTimeout(sendTimer);sendTimer=setTimeout(()=>sendSta
 const $=id=>document.getElementById(id)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const POS=["GK","CB","LB","RB","DMF","CMF","LMF","RMF","AMF","LWF","RWF","SS","CF"];
-const TH={"85":[86,58],"88":[85,57],"89":[84,56],"90":[83,55]};
+const profMult=p=>{if(!p||p==="none")return 1;const v=+p;return v<90?(104-38*(v-99)**2/99**2)/100:(99.253+0.0485*v)/100};
 const pointCost=v=>v<=4?1:v<=8?2:v<=12?3:v<=16?4:v<=20?5:6;
 const totalCost=v=>{let t=0;for(let i=1;i<=v;i++)t+=pointCost(i);return t};
-function mgrBoost(v,prof){if(!prof||prof==="none")return 0;const[hi,lo]=TH[prof]||[83,55];let b=v>=hi?3:v>=lo?2:1;return v+b>99?Math.max(0,99-v):b}
-const finalStat=(base,prog,fixed,prof)=>Math.min(Math.min(base+prog,99)+mgrBoost(Math.min(base+prog,99),prof)+fixed,105);
+function mgrBoost(v,prof){return Math.floor(v*profMult(prof))-v}
+const finalStat=(base,prog,fixed,prof)=>Math.min(Math.floor(Math.min(base+prog,99)*profMult(prof))+fixed,105);
 function groupsFor(pos){return pos==="GK"?["Aerial Strength","GK 1","GK 2","GK 3"]:Object.keys(A.groups).filter(g=>!g.startsWith("GK"))}
 function specialBoosts(){const o={};const add=(stats,g)=>stats.forEach(s=>o[s]=(o[s]||0)+g);
  S.spec.forEach(x=>{if(x.name!=="Không có"&&A.specialDefs[x.name])add(A.specialDefs[x.name],x.grade)});
@@ -191,12 +191,12 @@ function fixedFor(normal){const o={};[S.mgr1,S.mgr2].forEach(m=>{if(m!=="Không 
 function progMap(build){const o={};Object.entries(build).forEach(([g,v])=>(A.groups[g]||[]).forEach(s=>o[s]=(o[s]||0)+(+v)));return o}
 function preciseFor(pos,build,fixed){const prog=progMap(build),pi=POS.indexOf(pos);let total=0;const finals={};
  A.stats.forEach(st=>{const f=finalStat(S.base[st],prog[st]||0,fixed[st]||0,S.prof);finals[st]=f;
-  total+=Math.max(0,f-25)*((A.coef[st]||[])[pi]||0)});
- total+=Math.max(0,S.height-136)*A.heightCoef[pi];
- total+=Math.max(0,Math.floor(59*S.wfa/3+40)-25)*4;
- return{precise:Math.floor(100*Math.max((total+500)/1000,40)+0.5)/100,finals}}
+  total+=(f-25)*((A.coef[st]||[])[pi]||0)});
+ total+=(S.height-136)*A.heightCoef[pi];
+ total+=(Math.floor(59*S.wfa/3+40)-25)*4;
+ return{precise:Math.floor(100*(total+500)/1000+0.5)/100,finals}}
 function bestBuild(pos,points,fixed,minBuild){const pi=POS.indexOf(pos),gn=groupsFor(pos);
- const score=(st,p)=>Math.max(0,finalStat(S.base[st],p,fixed[st]||0,S.prof)-25)*((A.coef[st]||[])[pi]||0);
+ const score=(st,p)=>(finalStat(S.base[st],p,fixed[st]||0,S.prof)-25)*((A.coef[st]||[])[pi]||0);
  const sets=[];const handled=new Set();
  gn.forEach(g=>{if(handled.has(g))return;const opts=[];
   if(pos==="GK"&&g==="Aerial Strength"){
@@ -209,13 +209,13 @@ function bestBuild(pos,points,fixed,minBuild){const pi=POS.indexOf(pos),gn=group
   sets.push(opts)});
  const grouped=new Set(gn.flatMap(g=>A.groups[g]));
  let constant=A.stats.filter(s=>!grouped.has(s)).reduce((t,s)=>t+score(s,0),0);
- constant+=Math.max(0,S.height-136)*A.heightCoef[pi]+Math.max(0,Math.floor(59*S.wfa/3+40)-25)*4;
+ constant+=(S.height-136)*A.heightCoef[pi]+(Math.floor(59*S.wfa/3+40)-25)*4;
  let dp={0:[constant,{}]};
  sets.forEach(opts=>{const nd={};Object.entries(dp).forEach(([u,[sc,b]])=>opts.forEach(([c,os,ob])=>{
    const tu=+u+c;if(tu>points)return;const ts=sc+os;
    if(!nd[tu]||ts>nd[tu][0])nd[tu]=[ts,{...b,...ob}]}));dp=nd});
  const best=Object.values(dp).reduce((a,b)=>b[0]>a[0]?b:a);
- return{precise:Math.floor(100*Math.max((best[0]+500)/1000,40)+0.5)/100,build:best[1]}}
+ return{precise:Math.floor(100*(best[0]+500)/1000+0.5)/100,build:best[1]}}
 function minBuildFor(fixed){const mb={};Object.entries(S.targets).forEach(([st,tgt])=>{if(!tgt)return;
   let need=0;while(need<15&&finalStat(S.base[st],need,fixed[st]||0,S.prof)<tgt)need++;
   for(const[g,gs]of Object.entries(A.groups))if(gs.includes(st)){mb[g]=Math.max(mb[g]||0,Math.min(need,15));break}});return mb}
@@ -433,7 +433,7 @@ function renderInner(){
    <div class="mini-grid">${A.stats.map(st=>`<div class="mini"><span>${st}</span>
     <input type="number" min="1" max="99" value="${S.base[st]}" data-base="${st}"></div>`).join("")}
     <div class="mini"><span>Weak Foot Accuracy</span>
-    <input type="number" min="1" max="4" value="${S.wfa}" id="wfa"></div></div></details>
+    <input type="number" min="0" max="3" value="${S.wfa}" id="wfa"></div></div></details>
   <details><summary>📋 Breakdown chỉ số</summary>
    <table><tr><th>Chỉ số</th><th>Gốc</th><th>Nâng</th><th>Prof.</th><th>Mgr</th><th>Normal</th><th>Special</th><th>Cuối</th></tr>
    ${A.stats.map(st=>{const bp=Math.min(S.base[st]+(prog[st]||0),99);return`<tr><td>${st}</td><td>${S.base[st]}</td>
@@ -463,8 +463,8 @@ function bind(){
    S.edit[i.dataset.edit]=i.value;
    if(i.dataset.edit==="name"&&$("heroName"))$("heroName").textContent=i.value;
    if(i.dataset.edit==="height"){const h=parseInt(i.value);if(h)S.height=h}
-   if(i.dataset.edit==="wfAcc"){const m={low:1,medium:2,high:3,"very high":4};
-     const v=m[String(i.value).trim().toLowerCase()];if(v)S.wfa=v}
+   if(i.dataset.edit==="wfAcc"){const m={low:0,medium:1,high:2,"very high":3};
+     const v=m[String(i.value).trim().toLowerCase()];if(v!==undefined)S.wfa=v}
    scheduleSend()});
  document.querySelectorAll("[data-editnum]").forEach(i=>i.oninput=()=>{
    S.edit[i.dataset.editnum]=+i.value||0;
@@ -532,7 +532,7 @@ function bind(){
  $("bResetAll").onclick=()=>{Object.keys(A.groups).forEach(g=>S.build[g]=0);
    S.prof="90";S.normal="Không có";S.autoNormal=false;
    S.spec=S.spec.map(x=>({...x,name:"Không có",grade:2}));S.single={stat:"Không có",grade:2};
-   S.mgr1="Finishing";S.mgr2="Offensive Awareness";S.height=180;S.level=1;S.wfa=2;
+   S.mgr1="Finishing";S.mgr2="Offensive Awareness";S.height=180;S.level=1;S.wfa=1;
    S.base={...A.defaults};S.manually=false;render()};
  document.querySelectorAll("[data-tq]").forEach(b=>b.onclick=()=>{const v=+b.dataset.tq;
    A.stats.forEach(st=>{const gk=st.startsWith("GK")||st==="Goalkeeping";
@@ -542,7 +542,7 @@ function bind(){
    S.targets[i.dataset.target]=Math.max(0,Math.min(105,+i.value||0));render()});
  document.querySelectorAll("[data-base]").forEach(i=>i.onchange=()=>{
    S.base[i.dataset.base]=Math.max(1,Math.min(99,+i.value||40));render()});
- $("wfa").onchange=e=>{S.wfa=Math.max(1,Math.min(4,+e.target.value||2));render()};
+ $("wfa").onchange=e=>{const v=parseInt(e.target.value);S.wfa=isNaN(v)?1:Math.max(0,Math.min(3,v));render()};
 }
 window.addEventListener("message",e=>{
  if(e.data.type==="streamlit:render"){const newKey=e.data.args.stateKey;

@@ -70,13 +70,13 @@ class EFConstants:
         'Height':              [186, 136, 49, 49, 61, 37, 12, 12, 37, 49, 49, 62, 99],
         'Offensive Awareness': [0, 14, 61, 61, 61, 98, 98, 98, 171, 159, 159, 173, 210],
         'Ball Control':        [13, 27, 86, 86, 122, 171, 171, 171, 196, 159, 159, 210, 123],
-        'Dribbling':           [0, 14, 61, 61, 37, 98, 110, 122, 122, 159, 159, 123, 62],
-        'Tight Possession':    [0, 0, 37, 37, 24, 49, 73, 61, 73, 86, 86, 86, 37],
+        'Dribbling':           [0, 14, 61, 61, 37, 98, 122, 110, 122, 159, 159, 123, 62],
+        'Tight Possession':    [0, 0, 37, 37, 24, 49, 61, 73, 73, 86, 86, 86, 37],
         'Low Pass':            [27, 41, 61, 61, 122, 208, 135, 135, 196, 73, 73, 99, 37],
         'Lofted Pass':         [40, 68, 147, 147, 122, 159, 196, 196, 159, 98, 98, 74, 12],
         'Finishing':           [0, 27, 24, 24, 37, 73, 86, 86, 184, 159, 159, 284, 358],
         'Place Kicking':       [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12], 
-        'Curl':                [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
+        'Curl':                [0, 14, 12, 24, 12, 12, 12, 24, 12, 12, 12, 12, 12],
         'Heading':             [0, 55, 24, 24, 61, 24, 12, 12, 24, 24, 24, 25, 62],
         'Defensive Awareness': [13, 286, 147, 147, 220, 86, 49, 49, 24, 12, 12, 0, 0],
         'Defensive Engagement':[0, 14, 24, 24, 24, 24, 24, 24, 24, 24, 24, 12, 12],
@@ -151,10 +151,12 @@ class EFMath:
                 if key == 'Weak Foot Accuracy':
                     val_calc = math.floor(59 * val / 3 + 40)
                     k += (val_calc - 25) * coef
+                elif key == 'Height':
+                    k += (val - 136) * coef
                 else:
                     k += (val - 25) * coef
-        
-        precise = math.floor(((k + 500) / 1000) * 100) / 100
+
+        precise = math.floor(100 * (k + 500) / 1000 + 0.5) / 100
         return precise
 
 class EFAutoBuild:
@@ -4058,13 +4060,13 @@ _CALC_HEIGHT_COEF = [186, 136, 49, 49, 61, 37, 12, 12, 37, 49, 49, 62, 99]
 _CALC_STAT_COEF = {
     'Offensive Awareness': [0, 14, 61, 61, 61, 98, 98, 98, 171, 159, 159, 173, 210],
     'Ball Control': [13, 27, 86, 86, 122, 171, 171, 171, 196, 159, 159, 210, 123],
-    'Dribbling': [0, 14, 61, 61, 37, 98, 110, 122, 122, 159, 159, 123, 62],
-    'Tight Possession': [0, 0, 37, 37, 24, 49, 73, 61, 73, 86, 86, 86, 37],
+    'Dribbling': [0, 14, 61, 61, 37, 98, 122, 110, 122, 159, 159, 123, 62],
+    'Tight Possession': [0, 0, 37, 37, 24, 49, 61, 73, 73, 86, 86, 86, 37],
     'Low Pass': [27, 41, 61, 61, 122, 208, 135, 135, 196, 73, 73, 99, 37],
     'Lofted Pass': [40, 68, 147, 147, 122, 159, 196, 196, 159, 98, 98, 74, 12],
     'Finishing': [0, 27, 24, 24, 37, 73, 86, 86, 184, 159, 159, 284, 358],
     'Place Kicking': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
-    'Curl': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
+    'Curl': [0, 14, 12, 24, 12, 12, 12, 24, 12, 12, 12, 12, 12],
     'Heading': [0, 55, 24, 24, 61, 24, 12, 12, 24, 24, 24, 25, 62],
     'Defensive Awareness': [13, 286, 147, 147, 220, 86, 49, 49, 24, 12, 12, 0, 0],
     'Defensive Engagement': [0, 14, 24, 24, 24, 24, 24, 24, 24, 24, 24, 12, 12],
@@ -4138,22 +4140,23 @@ def _calc_total_cost(value):
     return sum(_calc_point_cost(i) for i in range(1, value + 1))
 
 
-_CALC_PROF_THRESHOLDS = {'85': (86, 58), '88': (85, 57), '89': (84, 56), '90': (83, 55)}
-
-
-def _calc_manager_boost(value, proficiency='90'):
+def _calc_prof_multiplier(proficiency='90'):
+    # eFHUB-verified manager proficiency model: stat' = floor(stat * mult).
+    # (The old eFootball.Run threshold +1/+2/+3 model was off by +0.15 at 85.)
     if proficiency in (None, 'none', ''):
-        return 0
-    hi, lo = _CALC_PROF_THRESHOLDS.get(str(proficiency), (83, 55))
-    boost = 3 if value >= hi else 2 if value >= lo else 1
-    if value + boost > 99:
-        return max(0, 99 - value)
-    return boost
+        return 1.0
+    p = float(proficiency)
+    if p < 90:
+        return (104 - 38 * (p - 99) ** 2 / 99 ** 2) / 100
+    return (99.253 + 0.0485 * p) / 100
 
 
 def _calc_final_stat(base, prog, fixed_boost, proficiency='90'):
+    # Order: progression (cap 99) -> proficiency multiplier -> fixed boosts
+    # (manager link-up +1s, special/normal boosters), final cap 105.
     base_plus_prog = min(base + prog, 99)
-    return min(base_plus_prog + _calc_manager_boost(base_plus_prog, proficiency) + fixed_boost, 105)
+    boosted = math.floor(base_plus_prog * _calc_prof_multiplier(proficiency))
+    return min(boosted + fixed_boost, 105)
 
 
 def _calc_best_build(base_stats, position, available_points, fixed_boosts, height, weak_foot_acc, proficiency='90', min_build=None):
@@ -4166,7 +4169,7 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
 
     def stat_score(stat, prog):
         final = _calc_final_stat(base_stats[stat], prog, fixed_boosts.get(stat, 0), proficiency)
-        return max(0, final - 25) * _CALC_STAT_COEF[stat][pos_idx]
+        return (final - 25) * _CALC_STAT_COEF[stat][pos_idx]
 
     # Options per group: (cost, score, {group: value}); Jump is shared by
     # Aerial Strength and GK 1, so for GK those two form one supergroup.
@@ -4196,9 +4199,9 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
 
     grouped_stats = {s for g in group_names for s in _CALC_GROUPS[g]}
     constant = sum(stat_score(s, 0) for s in _CALC_ALL_STATS if s not in grouped_stats)
-    constant += max(0, height - 111 - 25) * _CALC_HEIGHT_COEF[pos_idx]
+    constant += (height - 136) * _CALC_HEIGHT_COEF[pos_idx]
     wfa_value = math.floor(59 * weak_foot_acc / 3 + 40)
-    constant += max(0, wfa_value - 25) * 4
+    constant += (wfa_value - 25) * 4
 
     # dp[points_used] = (score, build dict)
     dp = {0: (constant, {})}
@@ -4214,7 +4217,7 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
                     new_dp[total_used] = (total_score, {**build, **opt_build})
         dp = new_dp
     best_score, best_build = max(dp.values(), key=lambda item: item[0])
-    precise = math.floor(100 * max((best_score + 500) / 1000, 40) + 0.5) / 100
+    precise = math.floor(100 * (best_score + 500) / 1000 + 0.5) / 100
     return precise, best_build
 
 
@@ -4229,11 +4232,11 @@ def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, w
     for stat in _CALC_ALL_STATS:
         final = _calc_final_stat(base_stats[stat], prog.get(stat, 0), fixed_boosts.get(stat, 0), proficiency)
         finals[stat] = final
-        total += max(0, final - 25) * _CALC_STAT_COEF[stat][pos_idx]
-    total += max(0, height - 111 - 25) * _CALC_HEIGHT_COEF[pos_idx]
+        total += (final - 25) * _CALC_STAT_COEF[stat][pos_idx]
+    total += (height - 136) * _CALC_HEIGHT_COEF[pos_idx]
     wfa_value = math.floor(59 * weak_foot_acc / 3 + 40)
-    total += max(0, wfa_value - 25) * 4
-    precise = math.floor(100 * max((total + 500) / 1000, 40) + 0.5) / 100
+    total += (wfa_value - 25) * 4
+    precise = math.floor(100 * (total + 500) / 1000 + 0.5) / 100
     return precise, finals
 
 
@@ -4282,8 +4285,8 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
         except (TypeError, ValueError):
             height = 188
 
-        wfa_map = {'low': 1, 'medium': 2, 'high': 3, 'very high': 4}
-        weak_foot_acc = wfa_map.get(str(weak_foot_accuracy or '').strip().lower(), 2)
+        wfa_map = {'low': 0, 'medium': 1, 'high': 2, 'very high': 3}
+        weak_foot_acc = wfa_map.get(str(weak_foot_accuracy or '').strip().lower(), 1)
 
         # Booster taxonomy (verified on real PESDB pages 2026-12-18):
         # - Inherent booster(s) on the card: button[data-booster-toggle=1/2]
