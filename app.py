@@ -5656,10 +5656,28 @@ def main():
                     )
                     st.session_state['random_squad_second_half_swaps'] = second_half_swaps
                     st.session_state['random_squad_second_half_by_slot'] = second_half_by_slot
-                    if len(second_half_swaps) != 5:
-                        st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
-                    else:
-                        st.caption("👆 Chạm 1 lần vào card có badge **H2 ⇄** để xem cầu thủ hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                    caption_col, randomize_col = st.columns([5, 1], vertical_alignment="center")
+                    with caption_col:
+                        if len(second_half_swaps) != 5:
+                            st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
+                        else:
+                            st.caption("👆 Chạm 1 lần vào card có badge **H2 ⇄** để xem cầu thủ hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                    with randomize_col:
+                        st.markdown(
+                            """<style>
+                            .st-key-randomize_corner_btn button {
+                                border-radius: 999px !important;
+                                padding: 0.15rem 0.6rem !important;
+                                min-height: 2rem !important;
+                                font-size: 1.05rem !important;
+                                float: right;
+                            }
+                            </style>""",
+                            unsafe_allow_html=True,
+                        )
+                        if st.button("🎲", key="randomize_corner_btn", help="Randomize lại đội hình"):
+                            st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                            st.rerun()
                     st.session_state['last_built_squad'] = display_squad
 
                 render_pitch_view(display_squad, formation_name=found_name, sort_mode=sort_mode, second_half_by_slot=second_half_by_slot)
