@@ -1063,13 +1063,13 @@ def get_player_positions(row) -> list:
     return positions
 
 
-def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=False, primary_weight=2) -> list:
+def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=False) -> list:
     """Xếp hạng skill xét TẤT CẢ vị trí (gốc + phụ) của cầu thủ.
 
     Mỗi vị trí cho điểm theo hạng trong bảng ưu tiên của vị trí đó
     (hạng 1 = 15 điểm ... hạng cuối = 1 điểm; không có trong bảng = 0).
-    Vị trí gốc nhân `primary_weight`, mỗi vị trí phụ nhân 1, rồi cộng lại:
-    skill hữu ích ở nhiều vị trí sẽ thắng skill chỉ mạnh ở một vị trí phụ.
+    Mọi vị trí sòng phẳng như nhau, cộng điểm lại để tìm skill điểm cao nhất:
+    skill hữu ích ở nhiều vị trí sẽ thắng skill chỉ mạnh ở một vị trí.
     Trả về [{'skill', 'score', 'positions'}] đã xếp hạng, loại skill gốc.
     Bench vẫn luôn có Super Sub ở cuối.
     """
@@ -1084,13 +1084,12 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
     scored = {}
     for position in positions:
         priority = POSITION_SKILLS_PRIORITY[position]
-        weight = primary_weight if position == primary else 1
         for rank, skill in enumerate(priority):
             if normalize_skill_name(skill) in base_normalized:
                 continue
             entry = scored.setdefault(
                 skill, {'skill': skill, 'score': 0, 'positions': [], 'primary_rank': 99})
-            entry['score'] += (len(priority) - rank) * weight
+            entry['score'] += len(priority) - rank
             entry['positions'].append(position)
             if position == primary:
                 entry['primary_rank'] = rank + 1
@@ -5376,7 +5375,7 @@ def main():
                     for position in preview_positions
                 )
                 st.markdown(f"#### 🎯 5 skill cần thêm — xét {positions_label}")
-                st.caption("Điểm cộng từ mọi vị trí: vị trí gốc ×2, mỗi vị trí phụ ×1; hạng càng cao trong bảng ưu tiên của vị trí đó điểm càng lớn.")
+                st.caption("Điểm cộng sòng phẳng từ mọi vị trí, gốc và phụ như nhau; hạng càng cao trong bảng ưu tiên của vị trí đó điểm càng lớn.")
                 for number, entry in enumerate(combined, start=1):
                     if entry['score'] is None:
                         st.markdown(f"**{number}. {entry['skill']}** — bắt buộc cho Bench")
