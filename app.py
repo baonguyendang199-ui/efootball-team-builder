@@ -1452,6 +1452,14 @@ def is_valid_edit_position_formation(positions):
     defenders, midfielders, attackers = _formation_line_counts(positions)
     if not (3 <= defenders <= 5 and 2 <= midfielders <= 6 and 1 <= attackers <= 4):
         return False
+    # Balanced flanks: wide roles always come in left/right pairs, so a shape
+    # never has only one RB/RMF (or only one LB/LMF) covering a side.
+    if counts['LB'] != counts['RB']:
+        return False
+    if counts['LMF'] != counts['RMF']:
+        return False
+    if counts['LWF'] != counts['RWF']:
+        return False
     # A central forward presence (SS/CF) is required; wide-only fronts are not
     # generated. This also keeps every generated shape usable by the builder.
     return counts['SS'] + counts['CF'] >= 1
@@ -5134,7 +5142,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, 2 CF, tối thiểu 1 DMF); Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
+            st.caption(f"🤖 Theo eFootball Mobile: không còn formation thủ công. App tự sinh {len(ALL_FORMATIONS)} hình dạng Edit Position hợp lệ (tối đa 3 CB, 2 CF, tối thiểu 1 DMF); Hai cánh luôn cân bằng LB/RB, LMF/RMF, LWF/RWF; Lock để chọn preset rồi kéo thả vị trí trực tiếp.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5246,6 +5254,8 @@ def main():
                                 problems.append("cần 1–4 tiền đạo")
                             if counts['SS'] + counts['CF'] < 1:
                                 problems.append("cần ít nhất 1 SS/CF")
+                            if counts['LB'] != counts['RB'] or counts['LMF'] != counts['RMF'] or counts['LWF'] != counts['RWF']:
+                                problems.append("hai cánh phải cân bằng LB/RB, LMF/RMF, LWF/RWF")
                             st.warning(
                                 f"Hình dạng {defenders}-{midfielders}-{attackers} chưa hợp lệ: "
                                 + ", ".join(problems or ["vượt giới hạn vị trí"])
