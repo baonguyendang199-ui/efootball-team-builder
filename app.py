@@ -3587,19 +3587,23 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if _show_weak_badge:
             _foot_txt = str(data.get('Foot', '')).strip()
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
-            _wf_acc = str(data.get('Weak Foot Accuracy', '')).strip() or '-'
-            _wf_acc = _wf_acc.replace('Very High', 'V.High')
+            # Numeric 1-4 so the badge fits the card width (65px on phones):
+            # A = Weak Foot Accuracy, U = Weak Foot Usage.
+            _wf_acc_raw = str(data.get('Weak Foot Accuracy', '')).strip().lower()
+            _wf_acc = (4 if 'very high' in _wf_acc_raw else
+                       3 if 'high' in _wf_acc_raw else
+                       2 if 'medium' in _wf_acc_raw else
+                       1 if 'low' in _wf_acc_raw else '-')
             _wf_usage_raw = str(data.get('Weak Foot Usage', '')).strip().lower()
-            _wf_usage = ('Reg' if 'regularly' in _wf_usage_raw else
-                         'Occ' if 'occasionally' in _wf_usage_raw else
-                         'Rare' if 'rarely' in _wf_usage_raw else
-                         'Never' if 'never' in _wf_usage_raw else
-                         str(data.get('Weak Foot Usage', '')).strip() or '-')
+            _wf_usage = (4 if 'regularly' in _wf_usage_raw else
+                         3 if 'occasionally' in _wf_usage_raw else
+                         2 if 'rarely' in _wf_usage_raw else
+                         1 if 'never' in _wf_usage_raw else '-')
             weak_badge_html = (
                 f'<div style="position:absolute; bottom:{_weak_bottom}px; left:50%; transform:translateX(-50%); '
                 'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
                 'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
-                f'z-index:23; white-space:nowrap;">🦶{_foot_short} · WF {_wf_acc} · U {_wf_usage}</div>'
+                f'z-index:23; white-space:nowrap;">🦶{_foot_short}·A{_wf_acc} U{_wf_usage}</div>'
             )
         face_html = f"""
             {weak_badge_html}
