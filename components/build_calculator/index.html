@@ -90,11 +90,6 @@ th:first-child,td:first-child{text-align:left}
 th{color:#93a7c4}
 .targetline{font-size:13px;margin-top:9px;line-height:1.7}
 
-.verdict{border-radius:14px;padding:12px 14px;margin-bottom:12px;border:1px solid}
-.verdict.good{border-color:rgba(46,204,113,.5);border-left:5px solid #2ecc71;background:rgba(46,204,113,.13)}
-.verdict.bad{border-color:rgba(231,76,60,.5);border-left:5px solid #e74c3c;background:rgba(231,76,60,.12)}
-.verdict .vt{font-weight:900;font-size:17px}.verdict.good .vt{color:#2ecc71}.verdict.bad .vt{color:#e74c3c}
-.verdict .vd{font-size:13px;opacity:.88;margin-top:3px}
 .etabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
 .etab{flex:0 0 auto;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:11px;padding:9px 13px;font-weight:900;cursor:pointer;font-size:13px}
 .etab.on{background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;border-color:#38bdf8}
@@ -242,11 +237,6 @@ function initState(){const p=A.payload,scraped=p.specials||[];
  if(S.edit.position)S.pos=S.edit.position}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 function statColor(v){return v>=95?"linear-gradient(90deg,#f59e0b,#facc15)":v>=90?"linear-gradient(90deg,#22c55e,#84cc16)":v>=80?"linear-gradient(90deg,#06b6d4,#22c55e)":v>=70?"linear-gradient(90deg,#3b82f6,#06b6d4)":"linear-gradient(90deg,#64748b,#94a3b8)"}
-function verdictHtml(){const v=A.verdict;if(!v)return"";
- return`<div class="verdict ${v.good?"good":"bad"}" id="verdictBox"><div class="vt">${esc(v.title)}</div><div class="vd">${esc(v.detail)}</div></div>`}
-function updateVerdict(){const el=document.getElementById("verdictBox");const html=verdictHtml();
- if(el&&html)el.outerHTML=html;else if(!el&&html){const r=$("root");r.insertAdjacentHTML("afterbegin",html)}
- else if(el&&!html)el.remove();resize()}
 const GRADS={EPIC:"linear-gradient(135deg,#3a2a05,#8a6d1f 55%,#d4af37)",
  POTW:"linear-gradient(135deg,#2a0a3a,#6d28a8 55%,#a855f7)",
  "NON-EPIC":"linear-gradient(135deg,#0a1f3a,#1d4e89 55%,#3b82f6)"};
@@ -317,7 +307,7 @@ function renderInner(){
    <div class="bstats">${stats.length?esc(stats.join(" · ")):"Chưa chọn booster"}</div></div>`}).join("");
  const craft=A.payload.craft_slot;
  const relevant=A.stats.filter(st=>((st.startsWith("GK")||st==="Goalkeeping")===(S.pos==="GK"))||(S.pos==="GK"&&["Jump","Physical Contact","Speed","Acceleration"].includes(st)));
- $("root").innerHTML=verdictHtml()+`
+ $("root").innerHTML=`
  <div class="hero" style="background:${GRADS[S.edit.cardType]||pl.gradient}"><div class="hero-in">
   <div class="big"><div class="precise">${precise.toFixed(2)}</div><div class="pos">${S.pos}</div>
    <span class="badge">${esc(S.edit.cardType||pl.type)}</span></div>
@@ -565,6 +555,6 @@ window.addEventListener("message",e=>{
  if(e.data.type==="streamlit:render"){const newKey=e.data.args.stateKey;
   A=e.data.args;
   try{if(newKey!==lastKey){lastKey=newKey;initState();render()}
-  else updateVerdict()}catch(err){render()}}});
+  else resize()}catch(err){render()}}});
 send("streamlit:componentReady",{apiVersion:1});
 </script></body></html>

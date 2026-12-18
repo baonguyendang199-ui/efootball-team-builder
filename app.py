@@ -7212,7 +7212,11 @@ def main():
                         f"<div style='font-size:.85rem;opacity:.85;margin-top:3px'>{_frame} · {_detail}</div></div>",
                         unsafe_allow_html=True)
                 _verdict = st.session_state.get('add_pick_verdict')
-                if _verdict and _verdict.get('Player') == data.get('Player'):
+                # With a calculator payload the banner is computed AFTER the
+                # component returns its edit value (same run, placeholder
+                # above), so it never lags one edit and needs no extra
+                # st.rerun(). Only the manual fallback renders it here.
+                if not data.get('Auto Max Payload') and _verdict and _verdict.get('Player') == data.get('Player'):
                     _render_verdict_banner(_verdict)
 
                 # Cảnh báo trùng: chỉ ở chế độ Add (Upgrade vốn để thay thẻ cũ)
@@ -7330,8 +7334,53 @@ def main():
                         'isBench': bool(data.get('Is Bench', False)),
                     }
                     _cur_edit = {**_edit_defaults, **(st.session_state.get(_edit_key) or {})}
-                    # Banner verdict computed from latest edit state, rendered inside component
-                    _comp_verdict = None
+                    _existing_positions = sorted(df['Position'].unique().tolist(),
+                                                 key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
+                    if data.get('Position') and data['Position'] not in _existing_positions:
+                        _existing_positions.insert(0, data['Position'])
+                    _comp_value = build_calculator_component(
+                        player={
+                            'name': data.get('Player') or 'Unknown Player',
+                            'club': data.get('Club') or '-', 'nation': data.get('Nation') or '-',
+                            'league': data.get('League') or '-',
+                            'secondary': data.get('Secondary Positions') or '—',
+                            'type': _type, 'img': _img_url, 'gradient': _grad,
+                            'chips': [f"📏 {data.get('Height') or '-'} cm", f"⚖️ {data.get('Weight') or '-'} kg",
+                                      f"🎂 {data.get('Age') or '-'}", f"🦶 {data.get('Foot') or '-'}",
+                                      f"📈 Form: {data.get('Form') or '-'}"],
+                        },
+                        payload=_payload, coef=_CALC_STAT_COEF, heightCoef=_CALC_HEIGHT_COEF,
+                        groups=_CALC_GROUPS, stats=_CALC_ALL_STATS, defaults=_CALC_DEFAULT_STATS,
+                        boosters=dict(_CALC_NORMAL_BOOSTERS), specialDefs=_special_defs,
+                        craftOptions=_payload.get('craft_options') or [n for n, _ in _CALC_NORMAL_BOOSTERS],
+                        edit=_cur_edit,
+                        editOptions={
+                            'positions': _existing_positions, 'styles': POSITION_STYLES,
+                            'posStyleMap': POSITIONS,
+                            'nations': sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()]),
+                            'clubs': sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()]),
+                            'leagues': sorted([x for x in df['League'].astype(str).unique() if str(x).strip()]),
+                            'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
+                            'boosterTypes': ["None", "National", "Club", "League"],
+                        },
+                        saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
+                        stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
+                        key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
+                        default=None,
+                    )
+                    if isinstance(_comp_value, dict) and isinstance(_comp_value.get('edit'), dict):
+                        st.session_state[_edit_key] = _comp_value['edit']
+                        _cur_edit = {**_edit_defaults, **_comp_value['edit']}
+                        _act = _comp_value.get('action')
+                        _nonce = _comp_value.get('nonce')
+                        if _act in ('save', 'cancel') and _nonce and _nonce != st.session_state.get(_edit_key + '_nonce'):
+                            st.session_state[_edit_key + '_nonce'] = _nonce
+                            _comp_action = _act
+                    # Verdict banner: computed here, AFTER the component
+                    # returned the latest edit, and written into the
+                    # placeholder reserved above the component. The single
+                    # rerun triggered by the component value change is
+                    # therefore enough — no extra st.rerun(), no lag.
                     _orig_frame = (str(data.get('Player', '')).strip(), int(data.get('Rating', 0) or 0),
                                    str(data.get('Position', '')).upper(), str(data.get('Club', '')),
                                    str(data.get('Nation', '')), str(data.get('League', '')),
@@ -7356,70 +7405,7 @@ def main():
                     if _v_obj is None and _verdict and _verdict.get('Player') == data.get('Player'):
                         _v_obj = _verdict
                     if _v_obj:
-                        _v_good = _v_obj['Verdict'] != "⏭️ Bỏ qua"
-                        _v_precise = _v_obj.get('Precise')
-                        _v_shown = f"{_v_precise:.2f}" if _v_precise else _v_obj['Rating']
-                        _v_detail = (" · ".join(f"🎯 {_e}" for _e in (_v_obj.get('Enters') or [])) if _v_good else
-                                     next((_x for _x in _v_obj.get('Reasons', []) if _x.startswith('⛔')),
-                                          _v_obj.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào'))
-                        _comp_verdict = {
-                            'good': _v_good, 'title': f"{_v_obj['Verdict']} — {_v_obj['Score']} điểm",
-                            'detail': ((f"Xét theo thông tin đang chỉnh (rating {_v_shown} · {_v_obj.get('Club', '')} · "
-                                        f"{_v_obj.get('Nation', '')} · {_v_obj.get('League', '')})")
-                                       if _v_edited else f"Rating Auto Max chính xác: {_v_shown}") + f" · {_v_detail}",
-                        }
-                    _existing_positions = sorted(df['Position'].unique().tolist(),
-                                                 key=lambda x: POSITION_ORDER.index(x) if x in POSITION_ORDER else 999)
-                    if data.get('Position') and data['Position'] not in _existing_positions:
-                        _existing_positions.insert(0, data['Position'])
-                    _comp_value = build_calculator_component(
-                        player={
-                            'name': data.get('Player') or 'Unknown Player',
-                            'club': data.get('Club') or '-', 'nation': data.get('Nation') or '-',
-                            'league': data.get('League') or '-',
-                            'secondary': data.get('Secondary Positions') or '—',
-                            'type': _type, 'img': _img_url, 'gradient': _grad,
-                            'chips': [f"📏 {data.get('Height') or '-'} cm", f"⚖️ {data.get('Weight') or '-'} kg",
-                                      f"🎂 {data.get('Age') or '-'}", f"🦶 {data.get('Foot') or '-'}",
-                                      f"📈 Form: {data.get('Form') or '-'}"],
-                        },
-                        payload=_payload, coef=_CALC_STAT_COEF, heightCoef=_CALC_HEIGHT_COEF,
-                        groups=_CALC_GROUPS, stats=_CALC_ALL_STATS, defaults=_CALC_DEFAULT_STATS,
-                        boosters=dict(_CALC_NORMAL_BOOSTERS), specialDefs=_special_defs,
-                        craftOptions=_payload.get('craft_options') or [n for n, _ in _CALC_NORMAL_BOOSTERS],
-                        edit=_cur_edit, verdict=_comp_verdict,
-                        editOptions={
-                            'positions': _existing_positions, 'styles': POSITION_STYLES,
-                            'posStyleMap': POSITIONS,
-                            'nations': sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()]),
-                            'clubs': sorted([x for x in df['Club'].astype(str).unique() if str(x).strip()]),
-                            'leagues': sorted([x for x in df['League'].astype(str).unique() if str(x).strip()]),
-                            'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
-                            'boosterTypes': ["None", "National", "Club", "League"],
-                        },
-                        saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
-                        stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
-                        key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
-                        default=None,
-                    )
-                    if isinstance(_comp_value, dict) and isinstance(_comp_value.get('edit'), dict):
-                        _prev_edit = st.session_state.get(_edit_key)
-                        st.session_state[_edit_key] = _comp_value['edit']
-                        _cur_edit = {**_edit_defaults, **_comp_value['edit']}
-                        _act = _comp_value.get('action')
-                        _nonce = _comp_value.get('nonce')
-                        if _act in ('save', 'cancel') and _nonce and _nonce != st.session_state.get(_edit_key + '_nonce'):
-                            st.session_state[_edit_key + '_nonce'] = _nonce
-                            _comp_action = _act
-                        elif not _act and _prev_edit != _comp_value['edit']:
-                            # Verdict args above were computed from the previous
-                            # edit (component value is only readable after the
-                            # component call), so without a rerun the banner
-                            # lags one edit behind. Rerun once to recompute it
-                            # from the edit just received; on the next pass the
-                            # stored edit equals the component value, so this
-                            # cannot loop.
-                            st.rerun()
+                        _render_verdict_banner(_v_obj, _edited=_v_edited)
                     # Variables for shared verdict/save logic below
                     player_name = _cur_edit['name']; rating = int(_cur_edit['rating'] or 0)
                     player_type = _cur_edit['cardType']; position = _cur_edit['position']
@@ -7615,7 +7601,7 @@ def main():
                                    str(data.get('Position', '')).upper(), str(data.get('Club', '')),
                                    str(data.get('Nation', '')), str(data.get('League', '')),
                                    str(data.get('Player_Type', 'NON-EPIC')))
-                if player_name and _edited_frame != _original_frame:
+                if not _payload and player_name and _edited_frame != _original_frame:
                     try:
                         _live_verdict = evaluate_candidate_pick(
                             {'Player': player_name, 'Rating': int(rating), 'Position': position,
@@ -7623,8 +7609,7 @@ def main():
                              'Player_Type': player_type, 'Form': form_val,
                              'Secondary Positions': secondary_pos},
                             data.get('Player_URL', ''), df, rating_override=int(rating))
-                        if not _payload:
-                            _render_verdict_banner(_live_verdict, _edited=True)
+                        _render_verdict_banner(_live_verdict, _edited=True)
                     except Exception:
                         pass
 
