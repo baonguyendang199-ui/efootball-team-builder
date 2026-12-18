@@ -3246,6 +3246,50 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             fallback_positions.append('CMF')
         coords = _generated_formation_coords(fallback_positions)
 
+    # Cặp CF theo chân thuận: chân trái đứng phải, chân phải đứng trái;
+    # cùng chân thuận thì người có chân thuận trội hơn (chân không thuận yếu hơn)
+    # đứng đúng phía của chân thuận đó.
+    _cf_slots = [i for i, p in enumerate(starters[:11]) if str(p.get('Position', '')).strip().upper() == 'CF']
+    if len(_cf_slots) == 2:
+        _left_slot, _right_slot = sorted(_cf_slots, key=lambda i: coords[i][1])
+        def _foot_of(player):
+            return str((player.get('Data', {}) or {}).get('Foot', '')).strip().lower()
+        def _weak_score(player):
+            data = player.get('Data', {}) or {}
+            def _num(value):
+                text = str(value).strip().lower()
+                for key, num in (('very high', 4), ('regularly', 4), ('high', 3), ('occasionally', 3), ('medium', 2), ('rarely', 2), ('low', 1), ('almost never', 1)):
+                    if key in text:
+                        return num
+                digits = ''.join(ch for ch in text if ch.isdigit())
+                return int(digits) if digits else 2
+            return _num(data.get('Weak Foot Usage', '')) + _num(data.get('Weak Foot Accuracy', ''))
+        _a, _b = starters[_left_slot], starters[_right_slot]
+        _fa, _fb = _foot_of(_a), _foot_of(_b)
+        _swap = False
+        if 'left' in _fa and 'right' in _fb:
+            _swap = True  # left-footed must go right, right-footed left
+        elif _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
+            # Same dominant foot: the more one-footed (better dominant foot)
+            # takes that foot's correct side.
+            _better_is_a = _weak_score(_a) < _weak_score(_b)
+            if 'left' in _fa:
+                _swap = _better_is_a  # better left foot belongs on the right
+            else:
+                _swap = not _better_is_a  # better right foot belongs on the left
+        if _swap:
+            starters[_left_slot], starters[_right_slot] = starters[_right_slot], starters[_left_slot]
+            _flip_a = second_half_by_slot.get(_left_slot)
+            _flip_b = second_half_by_slot.get(_right_slot)
+            if _flip_b is not None:
+                second_half_by_slot[_left_slot] = _flip_b
+            else:
+                second_half_by_slot.pop(_left_slot, None)
+            if _flip_a is not None:
+                second_half_by_slot[_right_slot] = _flip_a
+            else:
+                second_half_by_slot.pop(_right_slot, None)
+
     # Render với tọa độ cứng (đảm bảo đẹp)
     for i, p in enumerate(starters):
         if i < 11:
