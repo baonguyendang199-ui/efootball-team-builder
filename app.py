@@ -7413,7 +7413,9 @@ def main():
                     if _finals:
                         _key_stats = ('<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px">' + ''.join(
                             f'<span style="text-align:center"><span style="display:block;font-size:10px;opacity:.7;font-weight:800">{_lab}</span>'
-                            f'<span style="font-size:19px;font-weight:900">{_finals.get(_st, "-")}</span></span>'
+                            f'<span style="font-size:19px;font-weight:900;color:'
+                            f'{"#00e5e5" if (_finals.get(_st) or 0) >= 90 else "#3dff2e" if (_finals.get(_st) or 0) >= 80 else "#ffd21f" if (_finals.get(_st) or 0) >= 70 else "#ff2b2b"}">'
+                            f'{_finals.get(_st, "-")}</span></span>'
                             for _st, _lab in [('Offensive Awareness', 'OFF'), ('Ball Control', 'DRI'),
                                               ('Finishing', 'FIN'), ('Speed', 'SPD'),
                                               ('Kicking Power', 'POW'), ('Physical Contact', 'PHY')]) + '</div>')
