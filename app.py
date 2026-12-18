@@ -4280,10 +4280,32 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
         wfa_map = {'low': 1, 'medium': 2, 'high': 3, 'very high': 4}
         weak_foot_acc = wfa_map.get(str(weak_foot_accuracy or '').strip().lower(), 2)
 
-        # Card special boosters (same parsing as the calculator scraper)
+        # Booster taxonomy (verified on real PESDB pages 2026-12-18):
+        # - Inherent booster(s) on the card: button[data-booster-toggle=1/2]
+        #   with <strong>Name +grade</strong> and <small>stat list</small>.
+        #   Types: regular group (29 named, 4 stats, grade +2..+6),
+        #   Total Package (all 26 stats, +3), single-stat (grade +6..+8,
+        #   name is a stat name, PESDB aliases: Attacking Awareness,
+        #   Jumping, Set Piece Taking, GK Awareness), and player-specific
+        #   custom/themed sets (arbitrary name + exact stat list).
+        # - Craftable slot: present ONLY when PESDB renders
+        #   select[data-booster-select=N] (slot 2 normally, slot 1 on
+        #   0-booster POTW); its options are the 29 regular boosters +1.
+        #   Cards with 1 inherent booster but no selector (e.g. older
+        #   Messi Fantasista) have NO craft slot. Cards with 2 inherent
+        #   boosters have no craft slot either.
+        _STAT_ALIASES = {'attacking awareness': 'Offensive Awareness',
+                         'offensive awareness': 'Offensive Awareness',
+                         'jumping': 'Jump', 'jump': 'Jump',
+                         'set piece taking': 'Place Kicking',
+                         'place kicking': 'Place Kicking',
+                         'gk awareness': 'Goalkeeping', 'goalkeeping': 'Goalkeeping'}
+        def _canon_stat(x):
+            if x in _CALC_STAT_COEF:
+                return x
+            return _STAT_ALIASES.get(x.strip().lower())
         special_boosts = {}
         specials = []
-        special_count = 0
         all_booster_defs = dict(_CALC_NORMAL_BOOSTERS)
         all_booster_defs['Total Package'] = _CALC_ALL_STATS
         for toggle in ('1', '2'):
@@ -4297,52 +4319,59 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
             grade_match = re.search(r'\+(\d+)', text)
             grade = int(grade_match.group(1)) if grade_match else 2
             name = re.sub(r'\+\d+', '', text).strip()
-            stats = None
-            for def_name, def_stats in all_booster_defs.items():
-                if def_name.lower() == name.lower():
-                    stats = def_stats
-                    break
             small = el.find('small')
             parsed = []
             if small is not None:
-                parsed = [re.sub(r'\+\d+', '', x).strip() for x in small.get_text(strip=True).split(',')]
-                parsed = [x for x in parsed if x]
-            if stats is None:
-                stats = [x for x in parsed if x in _CALC_STAT_COEF]
-            if not stats:
-                continue
-            special_count += 1
-            # Classify like the original import: single-stat booster (name is a
-            # stat, or its stat list has exactly 1 stat) goes to the custom
-            # single-stat slot; otherwise group booster, canonical name matched
-            # exact then fuzzy substring against SPECIAL_BOOSTERS order
-            # (Total Package first, then the 29 normal defs).
-            _single = next((x for x in _CALC_ALL_STATS if x.lower() == name.lower()), None)
-            _is_group_name = any(d.lower() == name.lower()
-                                 for d in ['Total Package'] + [n for n, _ in _CALC_NORMAL_BOOSTERS])
-            if _single is None and len(parsed) == 1 and not _is_group_name:
-                _single = next((x for x in _CALC_ALL_STATS if x.lower() == parsed[0].lower()), None)
-            if _single is not None:
-                specials.append({'name': name, 'grade': grade, 'stats': list(stats),
-                                 'type': 'single', 'stat': _single})
+                for x in small.get_text(strip=True).split(','):
+                    x = re.sub(r'\+\d+', '', x).strip()
+                    cx = _canon_stat(x) if x else None
+                    if cx and cx not in parsed:
+                        parsed.append(cx)
+            _def_name = next((d for d in all_booster_defs if d.lower() == name.lower()), None)
+            _single = _canon_stat(name)
+            if _def_name == 'Total Package':
+                _type, _name, stats = 'total', 'Total Package', parsed or list(_CALC_ALL_STATS)
+            elif _single is not None and (len(parsed) <= 1):
+                _type, _name, stats = 'single', _single, [_single]
+            elif _def_name is not None:
+                _type, _name, stats = 'regular', _def_name, parsed or list(all_booster_defs[_def_name])
+            elif len(parsed) == 1:
+                _type, _name, stats = 'single', parsed[0], parsed
+            elif parsed:
+                # Player-specific custom/themed booster: keep exact stat list
+                _type, _name, stats = 'custom', name, parsed
             else:
-                _canon = next((d for d in ['Total Package'] + [n for n, _ in _CALC_NORMAL_BOOSTERS]
-                               if d.lower() == name.lower()), None)
-                if _canon is None:
-                    _canon = next((d for d in ['Total Package'] + [n for n, _ in _CALC_NORMAL_BOOSTERS]
-                                   if name.lower() in d.lower() or d.lower() in name.lower()), name)
-                specials.append({'name': _canon, 'grade': grade, 'stats': list(stats),
-                                 'type': 'group'})
+                continue
+            specials.append({'name': _name, 'grade': grade, 'stats': list(stats),
+                             'type': _type, 'slot': int(toggle),
+                             'stat': stats[0] if _type == 'single' else None})
             for stat in stats:
                 special_boosts[stat] = special_boosts.get(stat, 0) + grade
+        craft_slot = None
+        craft_options = []
+        _sel = soup.select_one('select[data-booster-select]')
+        if _sel is not None:
+            try:
+                craft_slot = int(_sel.get('data-booster-select'))
+            except (TypeError, ValueError):
+                craft_slot = None
+            for _opt in _sel.find_all('option'):
+                _oname = re.sub(r'\+\d+', '', _opt.get_text(strip=True)).strip()
+                _canon = next((n for n, _ in _CALC_NORMAL_BOOSTERS if n.lower() == _oname.lower()), None)
+                if _canon and _canon not in craft_options:
+                    craft_options.append(_canon)
+            if not craft_options:
+                craft_options = [n for n, _ in _CALC_NORMAL_BOOSTERS]
 
         fixed_boosts = {'Finishing': 1, 'Offensive Awareness': 1}
         for stat, value in special_boosts.items():
             fixed_boosts[stat] = fixed_boosts.get(stat, 0) + value
 
         candidates = [('', fixed_boosts)]
-        if special_count == 1:
+        if craft_slot is not None:
             for booster_name, booster_stats in _CALC_NORMAL_BOOSTERS:
+                if booster_name not in craft_options:
+                    continue
                 boosted = dict(fixed_boosts)
                 for stat in booster_stats:
                     boosted[stat] = boosted.get(stat, 0) + 1
@@ -4357,7 +4386,7 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy=''):
                         'build': build, 'normal_booster': booster_name,
                         'base_stats': base_stats, 'points': available_points,
                         'fixed_boosts': boosts, 'height': height,
-                        'weak_foot_acc': weak_foot_acc, 'position': position, 'specials': specials, 'max_level': max_level}
+                        'weak_foot_acc': weak_foot_acc, 'position': position, 'specials': specials, 'max_level': max_level, 'craft_slot': craft_slot, 'craft_options': craft_options}
         return best
     except Exception:
         return None
@@ -7274,7 +7303,12 @@ def main():
                         _special_defs = {'Total Package': _CALC_ALL_STATS}
                         _special_defs.update(dict(_CALC_NORMAL_BOOSTERS))
                         _scraped = _payload.get('specials') or []
-                        _grp_scraped = [x for x in _scraped if x.get('type', 'group') == 'group']
+                        _grp_scraped = [x for x in _scraped if x.get('type') in ('regular', 'total', 'custom', 'group')]
+                        for _x in _grp_scraped:
+                            if _x['name'] not in _special_defs:
+                                _special_defs[_x['name']] = _x['stats']
+                        _craft_slot = _payload.get('craft_slot')
+                        _craft_options = _payload.get('craft_options') or [n for n, _ in _CALC_NORMAL_BOOSTERS]
                         _single_scraped = next((x for x in _scraped if x.get('type') == 'single'), None)
                         _import_count = len(_scraped)
                         _c1, _c2, _c3, _c4 = st.columns(4)
@@ -7307,11 +7341,13 @@ def main():
                             _def = _sc['name'] if _sc and _sc['name'] in _opts else 'Không có'
                             _c1, _c2 = st.columns([3, 1])
                             with _c1:
-                                _sname = st.selectbox(f"✨ Special Booster {_si + 1}", _opts,
+                                _slot_lab = f"Booster {_sc['slot']}" if _sc and _sc.get('slot') else f"Booster {_si + 1}"
+                                _type_lab = {'regular': 'Regular', 'total': 'Total Package', 'custom': 'Riêng của thẻ'}.get(_sc.get('type'), '') if _sc else ''
+                                _sname = st.selectbox(f"✨ {_slot_lab} có sẵn trên thẻ" + (f" ({_type_lab})" if _type_lab else ''), _opts,
                                                       index=_opts.index(_def), key=f"{_kp}_spec{_si}")
                             with _c2:
                                 _sg0 = int(_sc['grade']) if _sc else 2
-                                _sgrade = st.number_input("Grade", 1, max(4, _sg0), _sg0, key=f"{_kp}_spec{_si}g")
+                                _sgrade = st.number_input("Grade", 1, max(6, _sg0), _sg0, key=f"{_kp}_spec{_si}g")
                             _spec_names.append(_sname)
                             if _sname != 'Không có':
                                 for _st in _special_defs[_sname]:
@@ -7320,28 +7356,33 @@ def main():
                         with _c1:
                             _single_opts = ['Không có'] + _CALC_ALL_STATS
                             _single_def = _single_scraped['stat'] if _single_scraped else 'Không có'
-                            _single_stat = st.selectbox("✨ Booster 1 chỉ số", _single_opts,
+                            _single_stat = st.selectbox("✨ Booster 1 chỉ số (single-stat)", _single_opts,
                                                         index=_single_opts.index(_single_def), key=f"{_kp}_specsingle")
                         with _c2:
                             _sg0 = int(_single_scraped['grade']) if _single_scraped else 2
-                            _single_grade = st.number_input("Grade", 1, max(6, _sg0), _sg0, key=f"{_kp}_specsingleg")
+                            _single_grade = st.number_input("Grade", 1, max(8, _sg0), _sg0, key=f"{_kp}_specsingleg")
                         if _single_stat != 'Không có':
                             _special_boosts[_single_stat] = _special_boosts.get(_single_stat, 0) + int(_single_grade)
                         _active_count = sum(1 for x in _spec_names if x != 'Không có') + (1 if _single_stat != 'Không có' else 0)
+                        _can_craft = _craft_slot is not None and _active_count < 2
+                        if _craft_slot is None:
+                            st.caption("🃏 Thẻ này không có slot craft booster (PESDB không có ô chọn Booster +1).")
+                        else:
+                            st.caption(f"🃏 Slot craft: Booster {_craft_slot} trống — craft được 1 Regular Booster +1 (29 loại).")
                         # Normal booster + AUTO (original: auto ON on import iff exactly
                         # 1 special; count>=2 clears normal+auto and disables both)
-                        _booster_names = ['Không có'] + [n for n, _ in _CALC_NORMAL_BOOSTERS]
+                        _booster_names = ['Không có'] + _craft_options
                         _default_booster = _payload.get('normal_booster') or 'Không có'
                         _c1, _c2 = st.columns([3, 1])
                         with _c1:
-                            _normal = st.selectbox("🃏 Normal Booster (+1)", _booster_names,
+                            _normal = st.selectbox(f"🃏 Booster {_craft_slot or ''} craft (+1)", _booster_names,
                                                    index=_booster_names.index(_default_booster) if _default_booster in _booster_names else 0,
                                                    key=f"{_kp}_normal",
-                                                   disabled=_active_count >= 2 or bool(st.session_state.get(f"{_kp}_autonormal", _import_count == 1)))
+                                                   disabled=not _can_craft or bool(st.session_state.get(f"{_kp}_autonormal", _craft_slot is not None)))
                         with _c2:
-                            _auto_normal = st.checkbox("AUTO tự chọn tốt nhất", value=(_import_count == 1),
-                                                       key=f"{_kp}_autonormal", disabled=_active_count >= 2)
-                        if _active_count >= 2 and (_auto_normal or _normal != 'Không có'):
+                            _auto_normal = st.checkbox("AUTO tự chọn tốt nhất", value=(_craft_slot is not None),
+                                                       key=f"{_kp}_autonormal", disabled=not _can_craft)
+                        if not _can_craft and (_auto_normal or _normal != 'Không có'):
                             st.session_state[f"{_kp}_pending"] = {f"{_kp}_autonormal": False, f"{_kp}_normal": 'Không có'}
                             _auto_normal = False
                             _normal = 'Không có'
@@ -7434,7 +7475,7 @@ def main():
                         _remaining = _points - _used
                         _manually = any(int(_build_now[g]) != int(_payload['build'].get(g, 0)) for g in _groups)
                         def _optimize(respect=False, use_targets=False):
-                            _cands = (['Không có'] + [n for n, _ in _CALC_NORMAL_BOOSTERS]) if (_auto_normal and _active_count < 2) else [_normal]
+                            _cands = (['Không có'] + _craft_options) if (_auto_normal and _can_craft) else [_normal]
                             _best = None
                             for _cand in _cands:
                                 _fx = _fixed_for(_cand)
@@ -7449,7 +7490,7 @@ def main():
                                 if _best is None or _prec > _best[0]:
                                     _best = (_prec, _bld, _cand)
                             _pend = {f"{_kp}_{_g}": int(_best[1].get(_g, 0)) for _g in _groups}
-                            if _auto_normal and _active_count < 2:
+                            if _auto_normal and _can_craft:
                                 _pend[f"{_kp}_normal"] = _best[2]
                             st.session_state[f"{_kp}_pending"] = _pend
                             st.rerun()
