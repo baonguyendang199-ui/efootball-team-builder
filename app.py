@@ -1546,11 +1546,10 @@ FORMATION_COORDS = {
 # ==========================================
 # AUTO FORMATION GENERATOR
 # ==========================================
-# The 26 named formations above remain available in Lock formation. When no
-# formation is locked, Smart/Randomize also use these generated shapes so the
-# app is not constrained to the named list. Generated shapes follow football
-# structure rules: 3/4/5 defenders, a central-midfield base, balanced width,
-# and 1-4 attackers with a central SS/CF presence.
+# Named formations with at least one DMF remain available in Lock formation.
+# When no formation is locked, Smart/Randomize also use generated shapes so
+# the app is not constrained to the named list. Every generated/custom shape
+# has at least one DMF, 3/4/5 defenders, balanced width, and a central SS/CF.
 
 def _generated_formation_coords(positions):
     """Generate pitch coordinates for a generated formation."""
@@ -1568,6 +1567,8 @@ def _generated_formation_coords(positions):
         1: [50],
         2: [35, 65],
         3: [25, 50, 75],
+        4: [20, 40, 60, 80],
+        5: [16, 33, 50, 67, 84],
     }
     for position in positions:
         index = seen[position]
@@ -1592,7 +1593,7 @@ def _build_auto_formations():
 
     for defender_count, defense in defenses.items():
         remaining = 10 - defender_count
-        for dmf in range(3):
+        for dmf in range(1, 3):
             for cmf in range(4):
                 for wide_midfield in range(2):
                     for amf in range(3):
@@ -1640,8 +1641,29 @@ def _build_auto_formations():
 
 
 AUTO_FORMATIONS, AUTO_FORMATION_COORDS = _build_auto_formations()
-ALL_FORMATIONS = {**FORMATIONS, **AUTO_FORMATIONS}
-ALL_FORMATION_COORDS = {**FORMATION_COORDS, **AUTO_FORMATION_COORDS}
+NAMED_FORMATIONS_WITH_DMF = {
+    name: positions for name, positions in FORMATIONS.items() if 'DMF' in positions
+}
+ALL_FORMATIONS = {**NAMED_FORMATIONS_WITH_DMF, **AUTO_FORMATIONS}
+ALL_FORMATION_COORDS = {
+    name: FORMATION_COORDS[name] for name in NAMED_FORMATIONS_WITH_DMF
+}
+ALL_FORMATION_COORDS.update(AUTO_FORMATION_COORDS)
+
+
+def register_custom_formation(positions):
+    """Register a user-built formation so build/render/second-half can use it."""
+    for name, existing_positions in ALL_FORMATIONS.items():
+        if existing_positions == positions:
+            return name
+    defender_count = sum(position in ('LB', 'CB', 'RB') for position in positions)
+    midfield_count = sum(position in ('DMF', 'CMF', 'LMF', 'RMF', 'AMF') for position in positions)
+    attack_count = sum(position in ('LWF', 'RWF', 'SS', 'CF') for position in positions)
+    role_code = '-'.join(positions[1 + defender_count:])
+    name = f"{defender_count}-{midfield_count}-{attack_count} (Custom · {role_code})"
+    ALL_FORMATIONS[name] = positions
+    ALL_FORMATION_COORDS[name] = _generated_formation_coords(positions)
+    return name
 
 # ==========================================
 # CẬP NHẬT LOGIC AUTO BUILD (BƯỚC 1)
@@ -5177,7 +5199,7 @@ def main():
         # TAB 1: AUTO BUILD (REAL-TIME & AUTO FORMATION)
         # =========================================================
         with sq_tab1:
-            st.caption(f"🤖 Không lock thì app tự tùy biến trong {len(ALL_FORMATIONS)} formation ({len(FORMATIONS)} có tên + {len(AUTO_FORMATIONS)} tự sinh). Lock chỉ khi bạn muốn cố định một sơ đồ.")
+            st.caption(f"🤖 Không lock thì app tự tùy biến trong {len(ALL_FORMATIONS)} formation có tối thiểu 1 DMF ({len(NAMED_FORMATIONS_WITH_DMF)} có tên + {len(AUTO_FORMATIONS)} tự sinh). Lock có sẵn hoặc tự tùy biến formation.")
             
             with st.container(border=True):
                 # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -5198,18 +5220,61 @@ def main():
                 with c1:
                     st.markdown("##### 1. Mode")
                     build_mode = st.radio("Choose build type:", ["By Team/League", "By Stats", "🎲 Randomize Squad"], horizontal=True, label_visibility="collapsed")
-                    formation_names = list(FORMATIONS.keys())
+                    formation_names = list(NAMED_FORMATIONS_WITH_DMF.keys())
                     selected_locked_formation = st.selectbox(
                         "🔒 Lock formation:",
-                        ["(Không lock formation)"] + formation_names,
+                        ["(Không lock formation)", "(Tùy biến formation...)"] + formation_names,
                         index=0,
-                        key="squad_lock_formation_select",
+                        key="squad_lock_formation_select_v2",
                     )
-                    lock_formation_enabled = selected_locked_formation != "(Không lock formation)"
+                    custom_formation_selected = selected_locked_formation == "(Tùy biến formation...)"
+                    lock_formation_enabled = selected_locked_formation not in ["(Không lock formation)", "(Tùy biến formation...)"]
                     locked_formation = selected_locked_formation if lock_formation_enabled else None
                 
                 with c2:
                     st.markdown("##### 2. Detailed configuration")
+                    if custom_formation_selected:
+                        st.markdown("**Tùy biến formation**")
+                        custom_defenders = st.selectbox(
+                            "Hàng thủ:", [3, 4, 5], index=1, key="custom_formation_defenders"
+                        )
+                        custom_counts = {}
+                        custom_specs = [
+                            ('DMF', 1, 3, 1), ('CMF', 0, 3, 1), ('LMF', 0, 1, 0), ('RMF', 0, 1, 0),
+                            ('AMF', 0, 3, 1), ('LWF', 0, 1, 1), ('RWF', 0, 1, 1), ('SS', 0, 2, 0),
+                            ('CF', 0, 3, 1),
+                        ]
+                        for row_start in range(0, len(custom_specs), 3):
+                            custom_cols = st.columns(3)
+                            for custom_col, (position, min_value, max_value, default_value) in zip(custom_cols, custom_specs[row_start:row_start + 3]):
+                                with custom_col:
+                                    custom_counts[position] = st.number_input(
+                                        position,
+                                        min_value=min_value,
+                                        max_value=max_value,
+                                        value=default_value,
+                                        step=1,
+                                        key=f"custom_formation_{position.lower()}",
+                                    )
+                        custom_total = custom_defenders + sum(custom_counts.values())
+                        if custom_total == 10:
+                            defense_positions = {
+                                3: ['CB', 'CB', 'CB'],
+                                4: ['LB', 'CB', 'CB', 'RB'],
+                                5: ['LB', 'CB', 'CB', 'CB', 'RB'],
+                            }[custom_defenders]
+                            custom_positions = ['GK'] + defense_positions
+                            for position in ['DMF', 'LMF', 'RMF', 'CMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']:
+                                custom_positions.extend([position] * int(custom_counts[position]))
+                            locked_formation = register_custom_formation(custom_positions)
+                            lock_formation_enabled = True
+                            st.success(f"🔒 Formation tùy biến: **{locked_formation}**")
+                        else:
+                            remaining_slots = 10 - custom_total
+                            if remaining_slots > 0:
+                                st.warning(f"Còn thiếu {remaining_slots} vị trí nữa mới đủ 10 cầu thủ ngoài GK.")
+                            else:
+                                st.warning(f"Đang thừa {-remaining_slots} vị trí; cần đúng 10 cầu thủ ngoài GK.")
                     
                     if build_mode in ["By Team/League", "🎲 Randomize Squad"]:
                         # Giao diện chọn Team
