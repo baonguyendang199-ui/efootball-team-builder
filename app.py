@@ -3285,11 +3285,12 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         elif _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
             # Same dominant foot: the more one-footed (better dominant foot)
             # takes that foot's correct side.
-            _better_is_a = _weak_score(_a) < _weak_score(_b)
-            if 'left' in _fa:
-                _swap = _better_is_a  # better left foot belongs on the right
-            else:
-                _swap = not _better_is_a  # better right foot belongs on the left
+            if _weak_score(_a) != _weak_score(_b):
+                _better_is_a = _weak_score(_a) < _weak_score(_b)
+                if 'left' in _fa:
+                    _swap = _better_is_a  # better left foot belongs on the right
+                else:
+                    _swap = not _better_is_a  # better right foot belongs on the left
         if _swap:
             starters[_left_slot], starters[_right_slot] = starters[_right_slot], starters[_left_slot]
             _flip_a = second_half_by_slot.get(_left_slot)
