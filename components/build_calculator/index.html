@@ -215,6 +215,8 @@ function updateHeroTeam(){const hc=document.getElementById("heroClub");
 function computeVerdict(cand,vd){
  const rows=vd.rows||[],T=vd.targets||{club:[],nation:[],league:[]};
  const rating=Math.floor(+cand.rating||0),pos=String(cand.position||"").toUpperCase();
+ // Total Package: pool comparison at +3 peak, duplicate gate at +1 rating.
+ const poolRating=Math.max(rating,Math.floor(+cand.peakRating||0));
  const club=cand.club||"",nation=cand.nation||"";
  let league=cand.league||"";
  // PESDB trả league chung chung "Other (Europe)" cho một số POTW
@@ -286,13 +288,13 @@ function computeVerdict(cand,vd){
    const seen=new Set();pool=pool.filter(x=>!seen.has(x.r[0])&&seen.add(x.r[0]))}
   const others=pool.filter(x=>String(x.r[0]).toLowerCase()!==nameLow);
   const ratings=others.map(x=>Math.trunc(x.eff)).sort((a,b)=>b-a);
-  const rank=others.filter(x=>x.eff>rating||(x.eff===rating&&
+  const rank=others.filter(x=>x.eff>poolRating||(x.eff===poolRating&&
    (x.r[10]<candEpic||(x.r[10]===candEpic&&x.r[11]>candTc)
     ||(x.r[10]===candEpic&&x.r[11]===candTc&&tcOf(x.r)>candTc)))).length+1;
   const threshold=ratings.length>=23?ratings[22]
    :(ratings.length?Math.min(...ratings):0);
   if(rank<=23){
-   const gain=ratings.length>=23?Math.max(0,rating-threshold):rating-threshold;
+   const gain=ratings.length>=23?Math.max(0,poolRating-threshold):poolRating-threshold;
    let pts=base+Math.min(Math.max(gain,0),10)*2+(rank<=11?10:0);
    const poolCount=new Set(others.map(x=>String(x.r[0]).toLowerCase())).size;
    const compPts={22:30,21:12,20:9,19:6,18:3}[poolCount]||0;
@@ -305,11 +307,11 @@ function computeVerdict(cand,vd){
    if(poolCount===22)reasons.push(`🏁 Lấy thẻ này là đủ build squad 23/23 ${label} ${val} (hiện có 22 cầu thủ) (+30 điểm hoàn thiện)`);
    else if(compPts)reasons.push(`Squad ${label} ${val} hiện có ${poolCount} cầu thủ, lấy thẻ này lên ${poolCount+1}/23 (+${compPts} điểm tiến độ)`);
   }else{
-   const tie=others.filter(x=>x.eff===rating&&
+   const tie=others.filter(x=>x.eff===poolRating&&
     (x.r[10]<candEpic||x.r[11]>candTc||tcOf(x.r)>candTc)).length;
    fails.push([rank,label,val,threshold,tie]);
    reasons.push(`Không chen được vào Top 23 ${label} ${val}: sẽ đứng hạng ${rank}, ngưỡng Top 23 hiện tại là ${threshold}`)}});
- score=squadPoints+(score-rating)+Math.max(0,rating-95);
+ score=squadPoints+(score-rating)+Math.max(0,poolRating-95);
  const sameNorm=rows.filter(r=>normNameJS(r[0])===normNameJS(cand.name||""));
  const exactNorm=sameNorm.filter(r=>String(r[3])===String(club)
   &&String(r[4])===String(nation)&&String(r[5])===String(league));
@@ -350,6 +352,10 @@ function verdictInner(precise){
  const cand={name:e.name,rating:e.rating,position:S.pos,club:e.club,
   nation:e.nation,league:e.league,cardType:e.cardType,form:e.form,
   secondary:e.secondary};
+ const _tp=(S.spec||[]).find(x=>x.name==="Total Package");
+ if(_tp&&_tp.grade<3){const _pi=POS.indexOf(S.pos);
+  const _delta=(3-_tp.grade)*A.stats.reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000;
+  cand.peakRating=Math.floor((precise??S._precise??e.rating)+_delta)}
  if(!String(cand.name||"").trim())return"";
  const v=computeVerdict(cand,vd);
  const good=v.verdict!=="⏭️ Bỏ qua";

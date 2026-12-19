@@ -1193,8 +1193,14 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _base4 = int(rating_override)
         _default_plus = 4
         _rating = _base4
+    # Total Package: stored/build rating is grade +1, but Top23 pool
+    # comparison uses the +3 peak rating (user rule 2026-12-20).
+    _peak_rating = int(_info.get('Auto Max Peak Rating', 0) or 0)
+    _pool_rating = _peak_rating if (_peak_rating and rating_override is None) else _rating
     _score = float(_rating)
     _reasons = []
+    if _pool_rating != _rating:
+        _reasons.append(f"Total Package: build tính +1 (rating {_rating}), so Top 23 tính peak +3 ({_pool_rating})")
     # 1) Nhu cầu vị trí trong kho
     _pos_df = df[df['Position'].astype(str).str.upper() == _pos]
     _depth = len(_pos_df)
@@ -1298,13 +1304,13 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
             + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
             + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
-        _rank = int(((_pool_others['_r'] > _rating)
-                     | ((_pool_others['_r'] == _rating) & ((_pool_others['Epic_Priority'] < _cand_epic)
+        _rank = int(((_pool_others['_r'] > _pool_rating)
+                     | ((_pool_others['_r'] == _pool_rating) & ((_pool_others['Epic_Priority'] < _cand_epic)
                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
         _threshold = _ratings[22] if len(_ratings) >= 23 else (min(_ratings) if _ratings else 0)
         if _rank <= 23:
-            _gain = max(0, _rating - _threshold) if len(_ratings) >= 23 else _rating - _threshold
+            _gain = max(0, _pool_rating - _threshold) if len(_ratings) >= 23 else _pool_rating - _threshold
             _pts = _base + min(max(_gain, 0), 10) * 2 + (10 if _rank <= 11 else 0)
             # Tổng số cầu thủ của target cũng quan trọng: squad đang thiếu
             # người thì thẻ này càng giá trị, đủ 23/23 là bước nhảy lớn nhất
@@ -1327,11 +1333,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             elif _completion_pts:
                 _reasons.append(f"Squad {_label} {_val} hiện có {_pool_count} cầu thủ, lấy thẻ này lên {_pool_count + 1}/23 (+{_completion_pts} điểm tiến độ)")
         else:
-            _tie_above = int(((_pool_others['_r'] == _rating) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
+            _tie_above = int(((_pool_others['_r'] == _pool_rating) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
             _fail4.append((_rank, _label, _val, _threshold, _tie_above))
             _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
     # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
-    _score = _squad_points + (_score - _rating) + max(0, _rating - 95)
+    _score = _squad_points + (_score - _rating) + max(0, _pool_rating - 95)
     # Check trùng: CHỈ chặn khi đã có phiên bản rating bằng/tốt hơn
     # trùng đúng Club+Nation+League (cùng một phiên bản thẻ). Bản
     # khác đội không chặn — nó phục vụ squad mục tiêu khác, cứ xét
@@ -1633,6 +1639,23 @@ def _normalize_booster_type(val: str) -> str:
     return 'None'
 
 
+def _is_total_package(row) -> bool:
+    """Total Package (Squad Link) card? Identified from saved Build JSON.
+    User rule 2026-12-20: build/final stats count booster grade +1 only,
+    but KEEP/SELL comparison rating keeps the +3 peak (e.g. Murilo 100
+    normally, 103 in a Brazilian-league squad = Brazil nation top)."""
+    build = str(row.get('Build', '') or '')
+    return '"specialBooster": "Total Package"' in build or '"specialBooster2": "Total Package"' in build
+
+
+def _peak_booster_rating(row):
+    try:
+        val = int(float(row.get('Booster Rating 11-23', 0) or 0))
+    except (TypeError, ValueError):
+        val = 0
+    return val if val > 0 else int(row.get('Rating', 0) or 0)
+
+
 def apply_national_booster(df: pd.DataFrame) -> pd.DataFrame:
     """
     Compute Effective_Nation_Rating for each player.
@@ -1656,6 +1679,8 @@ def apply_national_booster(df: pd.DataFrame) -> pd.DataFrame:
     nation_depth = df.groupby('Nation')['Player'].nunique()
 
     def _boosted_rating(row):
+        if _is_total_package(row):
+            return _peak_booster_rating(row)
         if row.get('Booster Type', 'None') != 'National':
             return row['Rating']
         depth = int(nation_depth.get(row['Nation'], 0))
@@ -1683,6 +1708,8 @@ def apply_club_league_booster(df: pd.DataFrame) -> pd.DataFrame:
     league_depth = df.groupby(['League', 'Nation'])['Player'].nunique()
 
     def _boosted(row, depth, booster_type):
+        if _is_total_package(row):
+            return _peak_booster_rating(row)
         if row.get('Booster Type', 'None') != booster_type:
             return row['Rating']
         if depth <= 7:
@@ -1816,6 +1843,8 @@ def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.Dat
         return val if val > 0 else base
 
     def _effective_for(row, group_col, depth_map, booster_type):
+        if _is_total_package(row):
+            return _peak_booster_rating(row)
         if str(row.get('Booster Type', 'None')).strip().title() != booster_type:
             return row.get('Rating', 0)
         value = str(row.get(group_col, '')).strip()
@@ -4524,7 +4553,10 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
                 _type, _name, stats = 'custom', name, parsed
             else:
                 continue
-            _eff_grade = 0 if zero_special_boosters else grade
+            # Total Package rule: baseline build/stats at grade +1 only
+            # (Squad Link +3 needs 20-23 league players); peak +3 rating
+            # computed separately below for KEEP/SELL comparison.
+            _eff_grade = 0 if zero_special_boosters else (1 if _type == 'total' else grade)
             specials.append({'name': _name, 'grade': _eff_grade, 'scraped_grade': grade,
                              'stats': list(stats),
                              'type': _type, 'slot': int(toggle),
@@ -4561,6 +4593,7 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
                     boosted[stat] = boosted.get(stat, 0) + 1
                 candidates.append((booster_name, boosted))
 
+        _is_total_package_card = any(sp['type'] == 'total' for sp in specials)
         best = None
         for booster_name, boosts in candidates:
             precise, build = _calc_best_build(
@@ -4571,6 +4604,17 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
                         'base_stats': base_stats, 'points': available_points,
                         'fixed_boosts': boosts, 'height': height,
                         'weak_foot_acc': weak_foot_acc, 'position': position, 'specials': specials, 'max_level': max_level, 'craft_slot': craft_slot, 'craft_options': craft_options}
+        if best is not None and _is_total_package_card and not zero_special_boosters:
+            # Peak (+3) Auto Max for KEEP/SELL comparison only.
+            _peak = None
+            for booster_name, boosts in candidates:
+                _pb = {st: boosts.get(st, 0) + 2 for st in _CALC_ALL_STATS}
+                _pp, _ = _calc_best_build(base_stats, position, available_points, _pb, height, weak_foot_acc)
+                if _peak is None or _pp > _peak:
+                    _peak = _pp
+            best['peak_precise'] = _peak
+            best['peak_rating'] = int(math.floor(_peak))
+            best['is_total_package'] = True
         return best
     except Exception:
         return None
@@ -5262,6 +5306,10 @@ def extract_full_player_info(player_url: str) -> dict:
                     f"{_g} {_v}" for _g, _v in _auto_max['build'].items() if _v)
                 info['Auto Max Booster'] = _auto_max['normal_booster']
                 info['Auto Max Payload'] = _auto_max
+                if _auto_max.get('is_total_package'):
+                    info['Total Package'] = True
+                    info['Auto Max Peak Rating'] = _auto_max.get('peak_rating')
+                    info['Auto Max Peak Precise'] = _auto_max.get('peak_precise')
 
             if info.get('Player') or info.get('Rating') or info.get('Club') or info.get('League'):
                 return info
