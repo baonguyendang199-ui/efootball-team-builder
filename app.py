@@ -1769,6 +1769,11 @@ def apply_squad_national_boosters(squad, nation_build=False, filter_col=None):
     for p in squad:
         if p.get('Player') and p['Player'] != '---':
             data = p.get('Data', {})
+            if _is_total_package(data):
+                # Always compared at +3 peak in category/target context,
+                # even if current squad has few from that league.
+                p['Rating'] = _peak_booster_rating(data)
+                continue
             booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
             if booster_type == 'None':
                 continue
@@ -2162,6 +2167,8 @@ def _get_player_boosted_rating(player_dict, nation_depth, club_depth, league_dep
     """
     data = player_dict.get('Data', {})
     base_rating = int(data.get('Rating', 0))
+    if _is_total_package(data):
+        return _peak_booster_rating(data)
     booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
     
     if booster_type == 'None':
@@ -2963,7 +2970,8 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     # Start from each card's base rating. Booster ratings depend on the 23 players
     # that are actually selected, so collection-wide effective ratings are not a
     # valid objective for the first squad build.
-    pool_df['_build_rating'] = pool_df['Rating']
+    pool_df['_build_rating'] = pool_df.apply(
+        lambda r: _peak_booster_rating(r) if _is_total_package(r) else r['Rating'], axis=1)
 
     if sort_mode == 'random':
         # Randomize both which card is kept for duplicate names and player priority.
@@ -3258,6 +3266,8 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         return val if val > 0 else base
 
     def _refresh_build_rating(row, nation_depth, club_depth, league_depth):
+        if _is_total_package(row):
+            return _peak_booster_rating(row)
         booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
         if booster_type == 'National':
             depth = nation_depth.get(str(row.get('Nation', '')).strip(), 0)
