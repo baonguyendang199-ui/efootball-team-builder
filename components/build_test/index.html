@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<style>
+*{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:transparent;color:#eef2f7}
+.wrap{max-width:980px;margin:0 auto;padding:2px}
+.panel{background:linear-gradient(160deg,#101827,#0b1120);border:1px solid #26334d;border-radius:18px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.35);margin-bottom:12px}
+.sec{font-size:12px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;text-transform:uppercase;margin:16px 0 9px}
+.sec:first-child{margin-top:0}
+.hero{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.hero img{width:84px;height:105px;object-fit:contain;border-radius:11px;background:rgba(255,255,255,.07)}
+.name{font-size:23px;font-weight:950;line-height:1.15}
+.sub{opacity:.85;font-size:13px;margin-top:3px}
+.exp{display:inline-block;background:#7c2d12;border:1px solid #f59e0b;color:#fcd34d;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:900;margin-bottom:8px}
+.scores{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.score{flex:1;min-width:130px;background:#131e33;border:1px solid #26334d;border-radius:14px;padding:10px 12px;text-align:center}
+.score b{display:block;font-size:30px;line-height:1.1}
+.score span{font-size:10px;font-weight:900;letter-spacing:1.2px;color:#93a7c4;text-transform:uppercase}
+.score small{display:block;opacity:.75;font-size:11px;margin-top:2px}
+.posrow{display:flex;gap:6px;overflow-x:auto;padding-bottom:5px}
+.poschip{flex:0 0 auto;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:11px;padding:7px 10px;cursor:pointer;text-align:center;min-width:58px}
+.poschip b{display:block;font-size:13px}.poschip span{font-size:11px;opacity:.75}
+.poschip.on{background:#f59e0b;color:#1a1205;border-color:#f59e0b}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:640px){.grid2{grid-template-columns:1fr}}
+.slider-row{background:#131e33;border:1px solid #26334d;border-radius:12px;padding:9px 11px}
+.slider-row .lab{display:flex;justify-content:space-between;font-size:13px;font-weight:800}
+.slider-row .lab .val{color:#f59e0b;font-size:16px}
+.slider-row .aff{font-size:11px;opacity:.75;margin-top:2px;line-height:1.5}
+input[type=range]{width:100%;accent-color:#f59e0b;height:28px}
+select,input[type=number]{background:#162136;color:#eef2f7;border:1px solid #33445f;border-radius:9px;padding:7px 8px;font-size:13px;max-width:100%}
+label.f{display:block;font-size:11px;font-weight:900;letter-spacing:.8px;color:#93a7c4;text-transform:uppercase;margin-bottom:4px}
+.btn{border:1px solid #33445f;background:#162136;color:#eef2f7;border-radius:11px;padding:9px 13px;font-weight:900;cursor:pointer;font-size:13px}
+.btn.primary{background:#f59e0b;color:#1a1205;border-color:#f59e0b}
+.btn.green{background:#14532d;border-color:#22c55e;color:#bbf7d0}
+.btn:active{transform:scale(.98)}
+.seg{display:flex;gap:5px;flex-wrap:wrap}
+.seg button{flex:1;min-width:52px;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:10px;padding:8px 4px;font-weight:900;cursor:pointer}
+.seg button.on{background:#f59e0b;color:#1a1205;border-color:#f59e0b}
+.statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media(max-width:760px){.statgrid{grid-template-columns:1fr}}
+.ghead{font-size:11px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;margin-bottom:7px}
+.srow{display:flex;align-items:center;gap:7px;font-size:12.5px;padding:2.5px 0}
+.srow .sn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .bar{flex:0 0 64px;height:7px;background:#1e2a42;border-radius:99px;overflow:hidden}
+.srow .bar i{display:block;height:100%;border-radius:99px}
+.srow .sv{flex:0 0 30px;text-align:center;font-weight:950;border-radius:7px;color:#0b1120;padding:1px 0}
+.srow .th{flex:0 0 auto;font-size:10px;font-weight:800}
+.badge{display:inline-block;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900}
+.b-hit{background:#14532d;color:#86efac;border:1px solid #22c55e}
+.b-next{background:#1e2a42;color:#93c5fd;border:1px solid #33445f}
+.b-cap{background:#7c2d12;color:#fdba74;border:1px solid #f59e0b}
+.check{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;border-bottom:1px dashed #26334d}
+.warn{background:#2a1a08;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.65}
+.ok{background:#0c2417;border:1px solid #22c55e;border-radius:12px;padding:10px 12px;font-size:13px}
+.cmp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:760px){.cmp{grid-template-columns:1fr}}
+.cmpcard{background:#131e33;border:1px solid #26334d;border-radius:14px;padding:12px}
+.cmpcard h4{margin:0 0 6px;font-size:14px}
+.cmpcard .code{font-family:ui-monospace,monospace;font-size:12px;background:#0d1626;border-radius:8px;padding:6px 8px;word-break:break-all}
+.cmpcard table{width:100%;font-size:12.5px;border-collapse:collapse;margin:8px 0}
+.cmpcard td{padding:2px 0}.cmpcard td:last-child{text-align:right;font-weight:900}
+table.mgr{width:100%;border-collapse:collapse;font-size:12.5px;text-align:center}
+table.mgr th,table.mgr td{border:1px solid #26334d;padding:6px 4px}
+table.mgr th{background:#162136;color:#93a7c4}
+table.mgr tr.on td{background:#3a2a08;color:#fcd34d;font-weight:900}
+.note{font-size:12px;opacity:.8;line-height:1.6}
+.flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style></head>
+<body><div class="wrap" id="root"></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let A=null,S=null,cmpTimer=null;
+
+const POSITIONS=['GK','CB','LB','RB','DMF','CMF','LMF','RMF','AMF','LWF','RWF','SS','CF'];
+const STAT_GROUPS={
+ 'ATTACKING':['Offensive Awareness','Ball Control','Dribbling','Tight Possession','Low Pass','Lofted Pass','Finishing','Heading','Place Kicking','Curl'],
+ 'DEFENDING':['Defensive Awareness','Defensive Engagement','Tackling','Aggression','Goalkeeping','GK Catching','GK Parrying','GK Reflexes','GK Reach'],
+ 'ATHLETICISM':['Speed','Acceleration','Kicking Power','Jump','Physical Contact','Balance','Stamina']};
+const THRESHOLDS={
+ 'Speed':[60,90],'Acceleration':[60,90],'Offensive Awareness':[86,90,93],
+ 'Defensive Awareness':[65,75,90],'Finishing':[60,90],'Low Pass':[60,90],'Lofted Pass':[60,90],
+ 'Heading':[86,90],'Curl':[60,90,99],'Balance':[83,89,94],'Physical Contact':[85],
+ 'Aggression':[95],'Goalkeeping':[90,91,99],'GK Catching':[81,90,91,96,99,100],
+ 'GK Parrying':[90,91],'GK Reflexes':[90,91,100],'GK Reach':[90,91,100],'Jump':[85]};
+const THRESHOLD_STATS=new Set(['Speed','Acceleration','Offensive Awareness','Defensive Awareness','Finishing','Low Pass','Lofted Pass','Heading','Curl','Goalkeeping','GK Catching','GK Parrying','GK Reflexes','GK Reach']);
+const AWARENESS=new Set(['Offensive Awareness','Defensive Awareness','Defensive Engagement','Goalkeeping']);
+const ATHLETIC=new Set(['Speed','Acceleration','Kicking Power','Jump','Physical Contact','Balance','Stamina']);
+// Position gameplay weights (report §3 key stats; 3=core,2=important,1=support)
+const POS_WEIGHTS={
+ GK:{'Goalkeeping':3,'GK Reflexes':3,'GK Reach':3,'GK Catching':2,'GK Parrying':2,'Jump':1,'Low Pass':1,'Lofted Pass':1},
+ CB:{'Defensive Awareness':3,'Tackling':3,'Speed':2.5,'Acceleration':2,'Physical Contact':2,'Jump':1.5,'Heading':1.5,'Defensive Engagement':1,'Aggression':1,'Low Pass':1,'Stamina':1},
+ LB:{'Speed':3,'Acceleration':3,'Stamina':2.5,'Defensive Awareness':2,'Tackling':2,'Lofted Pass':2,'Ball Control':1,'Dribbling':1,'Low Pass':1,'Physical Contact':1},
+ RB:{'Speed':3,'Acceleration':3,'Stamina':2.5,'Defensive Awareness':2,'Tackling':2,'Lofted Pass':2,'Ball Control':1,'Dribbling':1,'Low Pass':1,'Physical Contact':1},
+ DMF:{'Defensive Awareness':3,'Tackling':3,'Physical Contact':2,'Defensive Engagement':1.5,'Aggression':1,'Low Pass':2,'Speed':1.5,'Acceleration':1.5,'Stamina':2,'Ball Control':1},
+ CMF:{'Low Pass':3,'Ball Control':2.5,'Tight Possession':2.5,'Stamina':2.5,'Defensive Awareness':1.5,'Tackling':1.5,'Lofted Pass':2,'Speed':1,'Acceleration':1,'Dribbling':1.5,'Physical Contact':1},
+ LMF:{'Speed':3,'Acceleration':3,'Lofted Pass':2.5,'Stamina':2.5,'Ball Control':2,'Dribbling':2,'Low Pass':1.5,'Defensive Awareness':1,'Tackling':1,'Curl':1},
+ RMF:{'Speed':3,'Acceleration':3,'Lofted Pass':2.5,'Stamina':2.5,'Ball Control':2,'Dribbling':2,'Low Pass':1.5,'Defensive Awareness':1,'Tackling':1,'Curl':1},
+ AMF:{'Ball Control':3,'Low Pass':3,'Tight Possession':2.5,'Dribbling':2.5,'Finishing':2,'Kicking Power':1.5,'Offensive Awareness':2,'Acceleration':1.5,'Balance':1.5,'Lofted Pass':1.5,'Curl':1},
+ LWF:{'Speed':3,'Acceleration':3,'Ball Control':2.5,'Dribbling':2.5,'Tight Possession':2.5,'Finishing':2,'Curl':1.5,'Low Pass':1,'Lofted Pass':1,'Balance':1.5,'Offensive Awareness':1.5},
+ RWF:{'Speed':3,'Acceleration':3,'Ball Control':2.5,'Dribbling':2.5,'Tight Possession':2.5,'Finishing':2,'Curl':1.5,'Low Pass':1,'Lofted Pass':1,'Balance':1.5,'Offensive Awareness':1.5},
+ SS:{'Finishing':3,'Ball Control':2.5,'Tight Possession':2.5,'Offensive Awareness':2.5,'Low Pass':2,'Acceleration':2,'Balance':1.5,'Dribbling':2,'Speed':1.5,'Kicking Power':1},
+ CF:{'Finishing':3,'Offensive Awareness':3,'Acceleration':2.5,'Speed':2.5,'Ball Control':2,'Tight Possession':2,'Balance':1.5,'Kicking Power':1.5,'Physical Contact':1.5,'Heading':1,'Jump':1,'Dribbling':1}};
+// Target presets good -> elite (report §3, opinion ranges)
+const POS_TARGETS={
+ GK:[['Goalkeeping',90,95],['GK Reflexes',90,95],['GK Reach',90,95],['GK Catching',88,93],['GK Parrying',88,93]],
+ CB:[['Defensive Awareness',90,95],['Tackling',90,95],['Speed',90,91],['Acceleration',82,88],['Physical Contact',88,91],['Jump',85,90]],
+ LB:[['Speed',90,95],['Acceleration',90,95],['Stamina',90,95],['Defensive Awareness',85,90],['Tackling',85,90],['Lofted Pass',85,90]],
+ RB:[['Speed',90,95],['Acceleration',90,95],['Stamina',90,95],['Defensive Awareness',85,90],['Tackling',85,90],['Lofted Pass',85,90]],
+ DMF:[['Defensive Awareness',90,95],['Tackling',90,95],['Physical Contact',86,91],['Low Pass',85,90],['Stamina',88,93],['Speed',85,90]],
+ CMF:[['Low Pass',90,93],['Ball Control',90,93],['Tight Possession',90,93],['Stamina',90,95],['Lofted Pass',87,92],['Defensive Awareness',82,88]],
+ LMF:[['Speed',90,95],['Acceleration',90,95],['Lofted Pass',88,92],['Stamina',90,95],['Dribbling',88,93],['Ball Control',88,93]],
+ RMF:[['Speed',90,95],['Acceleration',90,95],['Lofted Pass',88,92],['Stamina',90,95],['Dribbling',88,93],['Ball Control',88,93]],
+ AMF:[['Ball Control',90,95],['Low Pass',90,95],['Tight Possession',90,95],['Dribbling',90,95],['Finishing',88,93],['Offensive Awareness',88,93]],
+ LWF:[['Speed',93,96],['Acceleration',93,96],['Ball Control',90,95],['Dribbling',90,95],['Tight Possession',90,95],['Finishing',88,93]],
+ RWF:[['Speed',93,96],['Acceleration',93,96],['Ball Control',90,95],['Dribbling',90,95],['Tight Possession',90,95],['Finishing',88,93]],
+ SS:[['Finishing',90,95],['Ball Control',90,95],['Tight Possession',90,95],['Offensive Awareness',90,95],['Low Pass',88,93],['Acceleration',90,95]],
+ CF:[['Finishing',90,95],['Offensive Awareness',90,95],['Acceleration',90,95],['Speed',90,95],['Ball Control',90,93],['Tight Possession',90,93]]};
+const PROF_TH={'85':[61,91],'88':[56,84],'89':[55,83],'90':[54,82]};
+const COND_LABELS={'-2':'⬇⬇ Tệ','-1':'↘ Giảm','0':'➡ Ngang','1':'↗ Tốt','2':'⬆ Đỉnh'};
+const WF_PENALTY=[{pass:-15,stun:-25,curl:-24,trap:-7,drib:-20},{pass:-11,stun:-17,curl:-17,trap:-4,drib:-13},{pass:-7,stun:-10,curl:-10,trap:-2,drib:-6},{pass:-3,stun:-3,curl:-3,trap:0,drib:0}];
+const WF_NAMES=['Low','Medium','High','Very High'];
+
+function profBoost(v,prof){if(!prof||prof==='none')return 0;const t=PROF_TH[prof];return v<=t[0]?1:v<=t[1]?2:3;}
+function condPoints(stat,cond){
+  if(cond===0||stat==='Aggression')return 0;
+  if(AWARENESS.has(stat))return {'2':3,'1':2,'-1':-2,'-2':-4}[cond];
+  if(cond>0)return cond===2?2:1;
+  if(ATHLETIC.has(stat))return cond===-1?-7:-11;
+  return cond===-1?-4:-8;
+}
+function finalStat(base,prog,fixed,prof,cond,stat){
+  const bp=Math.max(40,Math.min(99,base+prog+condPoints(stat,cond)));
+  const boosted=Math.min(99,bp+profBoost(bp,prof));
+  return Math.min(120,boosted+fixed);
+}
+function utility(stat,v){
+  let u;
+  if(stat==='Aggression'){u=Math.min(v,95)*0.85;}
+  else if(stat==='Physical Contact'){u=v*0.88+(v>=85?3:0);}
+  else if(stat==='Balance'){u=v<=60?v*0.55:v<=90?33+(v-60)*1.2:69+(v-90)*0.55;u+=(v>=83?2:0)+(v>=89?3:0)+(v>=94?3:0);}
+  else if(THRESHOLD_STATS.has(stat)){
+    u=v<=60?v*0.55:v<=90?33+(v-60)*1.25:70.5+(v-90)*0.55;
+    if(v>=90)u+=4;
+    if(stat.startsWith('GK')||stat==='Goalkeeping'){u+=(v>=91?2:0)+(v>=99?4:0);}
+  }else{ // no magic threshold: near-linear, mild diminishing >95
+    u=v<=95?v*0.9:85.5+(v-95)*0.5;
+  }
+  return u;
+}
+function statColor(v){return v>=90?'#00e5e5':v>=80?'#3dff2e':v>=70?'#ffd21f':'#ff2b2b';}
+function pointCost(v){return v<=4?1:v<=8?2:v<=12?3:v<=16?4:v<=20?5:6;}
+function totalCost(v){let s=0;for(let i=1;i<=v;i++)s+=pointCost(i);return s;}
+function groupNames(pos){return pos==='GK'?['Aerial Strength','GK 1','GK 2','GK 3']:Object.keys(A.groups).filter(g=>!g.startsWith('GK'));}
+function buildCost(build,pos){return groupNames(pos).reduce((s,g)=>s+totalCost(build[g]||0),0);}
+function fixedBoosts(craftName){
+  const fb={};
+  const add=(s,v)=>{fb[s]=(fb[s]||0)+v;};
+  S.specials.forEach(sp=>sp.stats.forEach(s=>add(s,sp.grade)));
+  if(craftName&&(A.boosters[craftName]||[]).length)A.boosters[craftName].forEach(s=>add(s,1));
+  [S.mgr1,S.mgr2].forEach(s=>{if(s)add(s,1);});
+  return fb;
+}
+function finalsFor(build,craftName,pos,prof,cond){
+  const prog={};
+  Object.entries(build).forEach(([g,v])=>(A.groups[g]||[]).forEach(s=>prog[s]=(prog[s]||0)+v));
+  const fb=fixedBoosts(craftName),finals={};
+  A.stats.forEach(s=>finals[s]=finalStat(A.payload.base_stats[s],prog[s]||0,fb[s]||0,prof,cond,s));
+  return finals;
+}
+function preciseOf(finals,pos){
+  const i=POSITIONS.indexOf(pos);let t=0;
+  A.stats.forEach(s=>t+=(finals[s]-25)*(A.coef[s][i]||0));
+  t+=(S.height-136)*A.heightCoef[i];
+  t+=(Math.floor(59*A.payload.weak_foot_acc/3+40)-25)*4;
+  return (t+500)/1000;
+}
+function gameplayOf(finals,pos){
+  const w=POS_WEIGHTS[pos];let num=0,den=0;
+  A.stats.forEach(s=>{const wt=w[s]||0.15;num+=wt*utility(s,finals[s]);den+=wt;});
+  return num/den;
+}
+function evaluate(build,craftName,pos){
+  const finals=finalsFor(build,craftName,pos,S.prof,S.cond);
+  return {build:{...build},craft:craftName,finals,precise:preciseOf(finals,pos),gameplay:gameplayOf(finals,pos),cost:buildCost(build,pos)};
+}
+// Exact DP optimizer; mode: precise | gameplay | balanced
+function optimize(mode,pos,craftName){
+  const i=POSITIONS.indexOf(pos),fb=fixedBoosts(craftName),w=POS_WEIGHTS[pos];
+  const den=A.stats.reduce((s,st)=>s+(w[st]||0.15),0);
+  const statScore=(stat,prog)=>{
+    const f=finalStat(A.payload.base_stats[stat],prog,fb[stat]||0,S.prof,S.cond,stat);
+    if(mode==='precise')return (f-25)*(A.coef[stat][i]||0)/1000;
+    const g=(w[stat]||0.15)*utility(stat,f)/den;
+    if(mode==='gameplay')return g;
+    return (f-25)*(A.coef[stat][i]||0)/1000+g; // balanced: precise + gameplay scales
+  };
+  const names=groupNames(pos),optionSets=[],handled=new Set();
+  for(const g of names){
+    if(handled.has(g))continue;
+    if(pos==='GK'&&g==='Aerial Strength'){
+      const opts=[];
+      for(let a=0;a<=15;a++)for(let k=0;k<=15;k++){
+        let sc=A.groups['Aerial Strength'].filter(s=>s!=='Jump').reduce((s,st)=>s+statScore(st,a),0)
+          +statScore('Goalkeeping',k)+statScore('Jump',a+k);
+        opts.push({cost:totalCost(a)+totalCost(k),score:sc,build:{'Aerial Strength':a,'GK 1':k}});
+      }
+      optionSets.push(opts);handled.add('Aerial Strength');handled.add('GK 1');
+    }else{
+      const opts=[];
+      for(let v=0;v<=15;v++)opts.push({cost:totalCost(v),score:A.groups[g].reduce((s,st)=>s+statScore(st,v),0),build:{[g]:v}});
+      optionSets.push(opts);handled.add(g);
+    }
+  }
+  const grouped=new Set(names.flatMap(g=>A.groups[g]));
+  let constant=A.stats.filter(s=>!grouped.has(s)).reduce((s,st)=>s+statScore(st,0),0);
+  if(mode!=='gameplay'){
+    constant+=((S.height-136)*A.heightCoef[i]+(Math.floor(59*A.payload.weak_foot_acc/3+40)-25)*4+500)/1000;
+  }
+  let dp=new Map([[0,{score:constant,build:{}}]]);
+  for(const opts of optionSets){
+    const nd=new Map();
+    for(const [used,cur] of dp)for(const o of opts){
+      const tu=used+o.cost;if(tu>A.payload.points)continue;
+      const ts=cur.score+o.score;
+      if(!nd.has(tu)||ts>nd.get(tu).score)nd.set(tu,{score:ts,build:{...cur.build,...o.build}});
+    }
+    dp=nd;
+  }
+  let best=null;
+  for(const v of dp.values())if(!best||v.score>best.score)best=v;
+  return evaluate(best.build,craftName,pos);
+}
+function optimizeMode(mode,pos){
+  const candidates=(A.payload.craft_slot!=null&&S.autoCraft)?A.craftOptions:[S.craft];
+  let best=null;
+  for(const c of candidates){
+    const r=optimize(mode,pos,c);
+    const key=mode==='precise'?r.precise:mode==='gameplay'?r.gameplay:r.precise+r.gameplay;
+    if(!best||key>best.key)best={...r,key};
+  }
+  return best;
+}
+function buildCode(build,craft){
+  const order=['Shooting','Passing','Dribbling','Dexterity','Lower Body Strength','Aerial Strength','Defending','GK 1','GK 2','GK 3'];
+  const nums=order.filter(g=>g in build||!g.startsWith('GK')).map(g=>build[g]||0);
+  while(nums.length>7&&nums[nums.length-1]===0)nums.pop();
+  return nums.join('-')+(craft?' Booster: '+craft:'');
+}
+
+function thresholdBadge(stat,v){
+  const th=THRESHOLDS[stat];if(!th)return '';
+  const hit=[...th].reverse().find(t=>v>=t);
+  const next=th.find(t=>v<t);
+  let out='';
+  if(hit!=null)out+=`<span class="badge ${stat==='Aggression'&&hit>=95?'b-cap':'b-hit'}">✓ mốc ${hit}</span> `;
+  if(next!=null)out+=`<span class="badge b-next">→ ${next} còn ${next-v}</span>`;
+  return out;
+}
+function warnings(cur){
+  const out=[],f=cur.finals,unused=A.payload.points-cur.cost;
+  if(unused>0)out.push(`Còn <b>${unused} điểm</b> chưa dùng.`);
+  if(cur.cost>A.payload.points)out.push(`Vượt <b>${cur.cost-A.payload.points} điểm</b> so với ngân sách.`);
+  if(f['Aggression']>95)out.push(`Aggression <b>${f['Aggression']} &gt; 95</b>: bán kính tìm mục tiêu đã chạm giới hạn ở 95, điểm thừa gần như phí.`);
+  const prog={};
+  Object.entries(S.build).forEach(([g,v])=>(A.groups[g]||[]).forEach(s=>prog[s]=(prog[s]||0)+v));
+  const overflow=A.stats.filter(s=>A.payload.base_stats[s]+(prog[s]||0)+condPoints(s,S.cond)>99);
+  if(overflow.length)out.push(`Tràn trần 99 trước booster: <b>${overflow.join(', ')}</b> — progression/mũi tên vượt 99 bị cắt, cân nhắc giảm nhóm tương ứng.`);
+  const keyMiss=(POS_TARGETS[S.pos]||[]).filter(([s,good])=>f[s]<good);
+  const over=['Ball Control','Dribbling','Tight Possession','Tackling','Defensive Engagement']
+    .filter(s=>f[s]>=97);
+  if(over.length&&keyMiss.length)out.push(`<b>${over.join(', ')}</b> đã ≥97 (stat không có mốc thần thánh, lợi ích/điểm thấp) trong khi stat chủ lực <b>${keyMiss.map(x=>x[0]).join(', ')}</b> chưa chạm mốc tốt — cân nhắc chuyển điểm.`);
+  if(['CB','LB','RB','DMF'].includes(S.pos)&&f['Balance']>94)out.push(`Balance <b>${f['Balance']}</b> ở hậu vệ: Balance không giúp phòng ngự/xoay người, chỉ ích khi có bóng.`);
+  if(S.pos==='GK'&&f['GK Reach']>91)out.push(`GK Reach <b>${f['GK Reach']}</b>: eFHUB claim v6.2 bonus block của Reach bị cắt nửa (99 như 72 cũ) [chưa retest độc lập] — đừng dồn quá tay.`);
+  if(f['Physical Contact']>=85)out.push(`Physical Contact <b>${f['Physical Contact']} ≥ 85</b>: mốc mở off-ball screen đặc biệt (cần Target Man + ≥185cm) [decompile].`);
+  return out;
+}
+function renderControls(){
+  const p=A.payload,pl=A.player;
+  const posChips=POSITIONS.map(pos=>{
+    const pr=preciseOf(finalsFor(S.build,S.craft,pos,S.prof,S.cond),pos);
+    return `<button class="poschip ${pos===S.pos?'on':''}" data-pos="${pos}"><b>${pos}</b><span>${pr.toFixed(2)}</span></button>`;
+  }).join('');
+  const sliders=groupNames(S.pos).map(g=>`
+    <div class="slider-row">
+      <div class="lab"><span>${esc(g)}</span><span class="val" id="gv-${esc(g)}">${S.build[g]||0}</span></div>
+      <input type="range" min="0" max="15" step="1" value="${S.build[g]||0}" data-group="${esc(g)}">
+      <div class="aff" id="ga-${esc(g)}"></div>
+    </div>`).join('');
+  const statOpts=sel=>['',...A.stats].map(s=>`<option value="${esc(s)}" ${s===sel?'selected':''}>${s||'— Không —'}</option>`).join('');
+  const craftOpts=['',...A.craftOptions].map(c=>`<option value="${esc(c)}" ${c===S.craft?'selected':''}>${c?esc(c)+' +1':'— Không gắn —'}</option>`).join('');
+  const specials=S.specials.length?S.specials.map((sp,idx)=>`
+    <div class="flex" style="justify-content:space-between;border-bottom:1px dashed #26334d;padding:5px 0">
+      <span style="font-size:13px"><b>${esc(sp.name)}</b> <span style="opacity:.7">(${esc(sp.type)}) ${esc(sp.stats.join(', '))}</span></span>
+      <span>+<input type="number" min="0" max="8" value="${sp.grade}" data-special="${idx}" style="width:58px"></span>
+    </div>`).join(''):'<div class="note">Thẻ không có booster cố định.</div>';
+  $('root').innerHTML=`
+  <div class="panel">
+    <span class="exp">🧪 THỬ NGHIỆM · threshold theo eFHUB/Amadeusz [decompile-claimed, chưa test hết]</span>
+    <div class="hero">
+      ${pl.img?`<img src="${esc(pl.img)}" alt="">`:''}
+      <div style="flex:1;min-width:200px">
+        <div class="name">${esc(pl.name)}</div>
+        <div class="sub">${esc(pl.club)} · ${esc(pl.nation)} · ${esc(pl.league)} · ${esc(pl.type)}</div>
+        <div class="sub">Lv.${p.max_level} · ${A.payload.points} điểm · Weak Foot Accuracy: <b>${WF_NAMES[p.weak_foot_acc]}</b>${A.storedRating?` · Rating trong kho: <b>${A.storedRating}</b>`:''}</div>
+      </div>
+    </div>
+    <div class="scores">
+      <div class="score"><span>Precise OVR</span><b id="sc-precise">–</b><small id="sc-precise-sub"></small></div>
+      <div class="score"><span>Gameplay Score 🧪</span><b id="sc-gameplay">–</b><small>utility theo threshold, không phải OVR</small></div>
+      <div class="score"><span>Điểm đã dùng</span><b id="sc-points">–</b><small id="sc-code"></small></div>
+    </div>
+    <div class="note" style="margin-top:8px">Precise = rating game (trọng số OVR). Gameplay Score = điểm hữu dụng theo mốc cơ chế 60/90, giảm dần trên 90, stat không mốc tính tuyến tính — build tối ưu hai chỉ số này thường khác nhau.</div>
+  </div>
+  <div class="panel">
+    <div class="sec">Vị trí (precise theo build hiện tại)</div>
+    <div class="posrow" id="posrow">${posChips}</div>
+    <div class="sec">Progression</div>
+    <div class="grid2" id="sliders">${sliders}</div>
+    <div class="sec">Booster & Manager</div>
+    ${specials}
+    <div class="grid2" style="margin-top:10px">
+      <div><label class="f">Craft booster ${p.craft_slot!=null?'(slot '+p.craft_slot+')':'(thẻ không có slot)'}</label>
+        <select id="craft" ${p.craft_slot==null?'disabled':''} style="width:100%">${craftOpts}</select>
+        <label style="font-size:13px;display:block;margin-top:6px"><input type="checkbox" id="autocraft" ${S.autoCraft?'checked':''} ${p.craft_slot==null?'disabled':''}> AUTO — optimizer tự chọn craft tốt nhất</label></div>
+      <div><label class="f">Manager proficiency</label>
+        <div class="seg" id="profseg">${['none','85','88','89','90'].map(x=>`<button data-prof="${x}" class="${S.prof===x?'on':''}">${x==='none'?'OFF':x}</button>`).join('')}</div>
+        <div class="grid2" style="margin-top:8px">
+          <div><label class="f">Manager boost 1</label><select id="mgr1" style="width:100%">${statOpts(S.mgr1)}</select></div>
+          <div><label class="f">Manager boost 2</label><select id="mgr2" style="width:100%">${statOpts(S.mgr2)}</select></div>
+        </div></div>
+      <div><label class="f">Mũi tên phong độ (condition)</label>
+        <select id="cond" style="width:100%">${Object.entries(COND_LABELS).map(([v,l])=>`<option value="${v}" ${String(S.cond)===v?'selected':''}>${l}</option>`).join('')}</select>
+        <div class="note">Điểm cố định theo nhóm stat, áp trước trần 99/manager. Aggression không đổi.</div></div>
+      <div><label class="f">Chiều cao (cm)</label>
+        <input type="number" id="height" value="${S.height}" min="150" max="220" style="width:100%"></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="sec">⚖️ So 3 build tối ưu</div>
+    <div class="cmp" id="compare"><div class="note">Đang tính…</div></div>
+  </div>
+  <div class="panel">
+    <div class="sec">📊 Chỉ số cuối + mốc threshold</div>
+    <div class="statgrid" id="finalstats"></div>
+    <div class="sec">🎯 Target preset ${esc(S.pos)} (tốt → elite, ý kiến meta)</div>
+    <div id="checklist"></div>
+    <div class="sec">⚠️ Cảnh báo lãng phí</div>
+    <div id="warnings"></div>
+  </div>
+  <div class="panel">
+    <div class="sec">🔬 Phân tích phụ</div>
+    <div id="extras"></div>
+    <div class="sec">Manager proficiency — bảng ngưỡng (eFHUB verified)</div>
+    <table class="mgr"><tr><th>Proficiency</th><th>+1 khi stat</th><th>+2 khi stat</th><th>+3 khi stat</th></tr>
+    ${Object.entries(PROF_TH).map(([p,t])=>`<tr class="${S.prof===p?'on':''}"><td>${p}</td><td>≤ ${t[0]}</td><td>${t[0]+1}–${t[1]}</td><td>≥ ${t[1]+1}</td></tr>`).join('')}
+    </table>
+    <div class="note" style="margin-top:6px">Áp lên stat sau progression+mũi tên, trần 99, booster cộng sau.</div>
+    <div class="flex" style="margin-top:14px">
+      <button class="btn primary" id="btn-copy">📋 Copy build code</button>
+      ${A.playerId?'<button class="btn green" id="btn-save">💾 Save Build vào sheet</button>':'<span class="note">Thẻ chưa có trong kho — chỉ copy code được.</span>'}
+      <span id="save-msg" style="font-size:13px"></span>
+    </div>
+  </div>`;
+  bindControls();
+}
+function bindControls(){
+  document.querySelectorAll('[data-pos]').forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;renderControls();update();});
+  document.querySelectorAll('input[data-group]').forEach(inp=>{
+    inp.oninput=()=>{
+      const g=inp.dataset.group,v=parseInt(inp.value);
+      const trial={...S.build,[g]:v};
+      if(buildCost(trial,S.pos)>A.payload.points&&v>(S.build[g]||0)){inp.value=S.build[g]||0;return;}
+      S.build=trial;$('gv-'+g).textContent=v;update();
+    };
+  });
+  document.querySelectorAll('input[data-special]').forEach(inp=>{
+    inp.oninput=()=>{S.specials[parseInt(inp.dataset.special)].grade=Math.max(0,Math.min(8,parseInt(inp.value)||0));update();};
+  });
+  const craft=$('craft');if(craft)craft.onchange=()=>{S.craft=craft.value;update();};
+  const ac=$('autocraft');if(ac)ac.onchange=()=>{S.autoCraft=ac.checked;update();};
+  document.querySelectorAll('[data-prof]').forEach(b=>b.onclick=()=>{S.prof=b.dataset.prof;renderControls();update();});
+  $('mgr1').onchange=e=>{S.mgr1=e.target.value;update();};
+  $('mgr2').onchange=e=>{S.mgr2=e.target.value;update();};
+  $('cond').onchange=e=>{S.cond=parseInt(e.target.value);update();};
+  $('height').oninput=e=>{S.height=parseInt(e.target.value)||S.height;update();};
+  $('btn-copy').onclick=()=>{
+    const code=buildCode(S.build,S.craft);
+    const done=()=>{$('save-msg').textContent='Đã copy: '+code;};
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(code).then(done).catch(()=>{fallbackCopy(code);done();});
+    else{fallbackCopy(code);done();}
+  };
+  const bs=$('btn-save');if(bs)bs.onclick=saveBuild;
+}
+function fallbackCopy(text){
+  const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
+  ta.select();try{document.execCommand('copy');}catch(e){}ta.remove();
+}
+function saveBuild(){
+  const cur=evaluate(S.build,S.craft,S.pos);
+  if(A.storedRating&&cur.precise<A.storedRating&&!S.saveArmed){
+    S.saveArmed=true;
+    $('save-msg').innerHTML=`⚠️ Precise ${cur.precise.toFixed(2)} thấp hơn rating trong kho ${A.storedRating}. Bấm Save lần nữa nếu vẫn lưu.`;
+    return;
+  }
+  S.saveArmed=false;
+  const sp=S.specials;
+  const build={
+    v:1,progression:{...S.build},normalBooster:S.craft,autoNormalBooster:S.autoCraft,
+    specialBooster:sp[0]?sp[0].name:'',specialBoosterGrade:sp[0]?sp[0].grade:0,
+    specialBooster2:sp[1]?sp[1].name:'',specialBoosterGrade2:sp[1]?sp[1].grade:0,
+    specialBooster3Stat:'',specialBoosterGrade3:0,
+    proficiency:S.prof,managerBoostStat1:S.mgr1,managerBoostStat2:S.mgr2,
+    position:S.pos,level:A.payload.max_level,height:S.height,customMaxPoints:null,
+    weakFootAccuracy:A.payload.weak_foot_acc,targetStats:{},
+    precise:cur.precise,gameplayScore:cur.gameplay,condition:S.cond,experimental:'build-test',
+    code:buildCode(S.build,S.craft),savedAt:new Date().toISOString()};
+  window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setComponentValue',
+    value:{saveBuild:{playerId:A.playerId,build},nonce:Date.now()+'-'+Math.random()}},'*');
+  $('save-msg').textContent='💾 Đã gửi lệnh lưu build…';
+}
+function update(){
+  const cur=evaluate(S.build,S.craft,S.pos);
+  $('sc-precise').textContent=cur.precise.toFixed(2);
+  $('sc-precise-sub').textContent='rating '+Math.floor(cur.precise)+(A.storedRating?` · kho ${A.storedRating}`:'');
+  $('sc-gameplay').textContent=cur.gameplay.toFixed(1);
+  $('sc-points').textContent=cur.cost+'/'+A.payload.points;
+  $('sc-points').style.color=cur.cost>A.payload.points?'#ff2b2b':'';
+  $('sc-code').textContent=buildCode(S.build,S.craft);
+  groupNames(S.pos).forEach(g=>{
+    const el=$('ga-'+g);if(!el)return;
+    el.innerHTML=A.groups[g].map(s=>`${esc(s)} <b style="color:${statColor(cur.finals[s])}">${cur.finals[s]}</b>`).join(' · ');
+  });
+  $('finalstats').innerHTML=Object.entries(STAT_GROUPS).map(([gname,stats])=>`
+    <div><div class="ghead">${gname}</div>${stats.map(s=>{
+      const v=cur.finals[s],c=statColor(v);
+      return `<div class="srow"><span class="sn" style="color:${c}">${esc(s)}</span>
+        <span class="bar"><i style="width:${Math.min(100,v)}%;background:${c}"></i></span>
+        <span class="sv" style="background:${c}">${v}</span>
+        <span class="th">${thresholdBadge(s,v)}</span></div>`;
+    }).join('')}</div>`).join('');
+  $('checklist').innerHTML=(POS_TARGETS[S.pos]||[]).map(([s,good,elite])=>{
+    const v=cur.finals[s];
+    const st=v>=elite?'<span class="badge b-hit">★ ELITE</span>':v>=good?'<span class="badge b-hit">✓ TỐT</span>':`<span class="badge b-next">còn ${good-v} tới tốt</span>`;
+    return `<div class="check"><span>${esc(s)} <span style="opacity:.7">(${good} → ${elite})</span></span><span><b style="color:${statColor(v)}">${v}</b> ${st}</span></div>`;
+  }).join('');
+  const w=warnings(cur);
+  $('warnings').innerHTML=w.length?`<div class="warn">${w.map(x=>'• '+x).join('<br>')}</div>`:'<div class="ok">✓ Không thấy lãng phí rõ ràng.</div>';
+  const f=cur.finals,effAcc=(f['Acceleration']+f['Defensive Awareness'])/2;
+  const wf=WF_PENALTY[A.payload.weak_foot_acc];
+  $('extras').innerHTML=`
+    <div class="check"><span>Effective Acceleration hậu vệ (Acc+DA)/2</span><b>${effAcc.toFixed(1)}</b></div>
+    <div class="check"><span>Chân yếu ${WF_NAMES[A.payload.weak_foot_acc]}: penalty chuyền/sút thường</span><b>${wf.pass}</b></div>
+    <div class="check"><span>Chân yếu: stunning shot / curl / trap / dribble</span><b>${wf.stun} / ${wf.curl} / ${wf.trap} / ${wf.drib}</b></div>
+    <div class="check"><span>Mốc 90 đã chạm (stat chủ lực vị trí)</span><b>${(POS_TARGETS[S.pos]||[]).filter(([s])=>f[s]>=90).length}/${(POS_TARGETS[S.pos]||[]).length}</b></div>`;
+  clearTimeout(cmpTimer);
+  cmpTimer=setTimeout(renderCompare,120);
+  resize();
+}
+function renderCompare(){
+  const modes=[['precise','🏆 Auto Max','tối đa Precise OVR'],['gameplay','🎯 Threshold Build','tối đa Gameplay Score'],['balanced','⚖️ Balanced','Precise + Gameplay']];
+  const results=modes.map(([m])=>optimizeMode(m,S.pos));
+  const keyStats=(POS_TARGETS[S.pos]||[]).map(x=>x[0]);
+  $('compare').innerHTML=modes.map(([m,title,desc],idx)=>{
+    const r=results[idx];
+    return `<div class="cmpcard"><h4>${title}</h4><div class="note">${desc}</div>
+      <table><tr><td>Precise</td><td>${r.precise.toFixed(2)} (${Math.floor(r.precise)})</td></tr>
+      <tr><td>Gameplay</td><td>${r.gameplay.toFixed(1)}</td></tr>
+      <tr><td>Điểm dùng</td><td>${r.cost}/${A.payload.points}</td></tr>
+      ${keyStats.map(s=>`<tr><td>${esc(s)}</td><td style="color:${statColor(r.finals[s])}">${r.finals[s]}</td></tr>`).join('')}
+      </table>
+      <div class="code">${esc(buildCode(r.build,r.craft))}</div>
+      <button class="btn primary" style="width:100%;margin-top:9px" data-apply="${idx}">Áp dụng build này</button></div>`;
+  }).join('');
+  document.querySelectorAll('[data-apply]').forEach(b=>b.onclick=()=>{
+    const r=results[parseInt(b.dataset.apply)];
+    S.build={...r.build};if(r.craft)S.craft=r.craft;
+    renderControls();update();
+    window.scrollTo({top:0,behavior:'smooth'});
+  });
+  resize();
+}
+function resize(){
+  const h=Math.max(600,document.documentElement.scrollHeight);
+  window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setFrameHeight',height:h},'*');
+}
+function init(args){
+  A=args;
+  const p=A.payload,saved=A.savedBuild||null;
+  S={
+    pos:(saved&&saved.position)||p.position||A.player.position||'CF',
+    build:{...(saved&&saved.progression?saved.progression:p.build)},
+    craft:saved&&typeof saved.normalBooster==='string'?saved.normalBooster:(p.normal_booster||''),
+    autoCraft:saved?!!saved.autoNormalBooster:p.craft_slot!=null,
+    prof:saved&&saved.proficiency?saved.proficiency:'90',
+    mgr1:saved&&saved.managerBoostStat1?saved.managerBoostStat1:'Finishing',
+    mgr2:saved&&saved.managerBoostStat2?saved.managerBoostStat2:'Offensive Awareness',
+    cond:0,height:p.height||188,saveArmed:false,
+    specials:(p.specials||[]).map(sp=>({...sp,stats:[...sp.stats]})),
+  };
+  if(saved){
+    if(S.specials[0]&&saved.specialBoosterGrade!=null)S.specials[0].grade=parseInt(saved.specialBoosterGrade)||0;
+    if(S.specials[1]&&saved.specialBoosterGrade2!=null)S.specials[1].grade=parseInt(saved.specialBoosterGrade2)||0;
+  }
+  groupNames(S.pos).forEach(g=>{if(S.build[g]==null)S.build[g]=0;});
+  renderControls();update();
+}
+window.addEventListener('message',e=>{
+  const d=e.data;
+  if(d&&d.type==='streamlit:render'&&d.args&&d.args.payload){
+    try{init(d.args);}catch(err){
+      $('root').innerHTML='<div class="panel" style="border-color:#ff2b2b">Lỗi Build Test: '+esc(err.message)+'</div>';resize();
+    }
+  }
+});
+window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:componentReady',apiVersion:1},'*');
+</script></body></html>

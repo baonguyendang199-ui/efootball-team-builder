@@ -41,6 +41,12 @@ build_calculator_component = st.components.v1.declare_component(
     path=str(Path(__file__).resolve().parent / "components" / "build_calculator"),
 )
 
+# Experimental threshold/gameplay build lab (eFHUB x Amadeusz research)
+build_test_component = st.components.v1.declare_component(
+    "build_test",
+    path=str(Path(__file__).resolve().parent / "components" / "build_test"),
+)
+
 st.set_page_config(
     page_title="Efootball Team Builder",
     page_icon="⚽",
@@ -5305,7 +5311,7 @@ def main():
         # 3. Menu điều hướng
         main_menu = st.radio(
             "📑 Navigation",
-            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🧮 Build Calculator"],
+            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🧮 Build Calculator", "🧪 Build Test"],
             index=0
         )
 
@@ -5333,6 +5339,9 @@ def main():
 
         elif main_menu == "🧮 Build Calculator":
             st.session_state.current_tab = "calculator"
+
+        elif main_menu == "🧪 Build Test":
+            st.session_state.current_tab = "buildtest"
 
 
         # Tools removed
@@ -8014,6 +8023,109 @@ def main():
                             except Exception as e:
                                 st.error(f"❌ Error saving: {e}")
             
+
+    elif current_tab == 'buildtest':
+        # 🧪 Build Test: phòng thí nghiệm threshold/gameplay (eFHUB x
+        # Amadeusz research 19/12/2026). Không đụng logic các tab khác;
+        # lưu build dùng chung cột Build + apply_saved_build như calculator.
+        st.subheader("🧪 Build Test — tối ưu theo threshold")
+        st.caption("Thử nghiệm: Gameplay Score theo mốc cơ chế 60/90 (decompile-claimed, "
+                   "chưa test hết) đặt cạnh Precise OVR. Build đã lưu mở lại tự nạp.")
+        _bt_source = st.radio("Nguồn cầu thủ", ["👥 Trong kho", "🔗 Dán link PESDB"],
+                              horizontal=True, key="bt_source")
+        _bt_url, _bt_row = '', None
+        if _bt_source == "👥 Trong kho":
+            _bt_df = df[df['Player URL'].astype(str).str.strip() != ''].copy()
+            _bt_df = _bt_df.sort_values('Rating', ascending=False)
+            _bt_labels = [
+                f"{r['Player']} · {int(r['Rating'] or 0)} · {r['Position']} · {r['Club']}"
+                for _, r in _bt_df.iterrows()]
+            _bt_pick = st.selectbox("Chọn cầu thủ", _bt_labels, key="bt_pick")
+            if _bt_pick:
+                _bt_row = _bt_df.iloc[_bt_labels.index(_bt_pick)]
+                _bt_url = str(_bt_row.get('Player URL', '')).strip()
+        else:
+            _bt_url = st.text_input("Link PESDB", key="bt_url",
+                                    placeholder="https://pesdb.net/efootball/players/...")
+        if st.button("🔬 Nạp cầu thủ vào Build Test", use_container_width=True):
+            if not _bt_url:
+                st.warning("Chưa có link/cầu thủ để nạp.")
+            else:
+                with st.spinner("Đang lấy dữ liệu PESDB..."):
+                    _bt_info = extract_full_player_info(_bt_url)
+                if not _bt_info.get('Auto Max Payload'):
+                    st.error("Không lấy được base stats/build từ PESDB cho thẻ này.")
+                else:
+                    _bt_pid = extract_pesdb_player_id(_bt_url)
+                    _bt_match = None
+                    if _bt_row is not None:
+                        _bt_match = _bt_row
+                    elif _bt_pid and 'Player ID' in df.columns:
+                        _m = df[df['Player ID'].astype(str).str.strip() == _bt_pid]
+                        if not _m.empty:
+                            _bt_match = _m.iloc[0]
+                    _bt_saved = None
+                    if _bt_match is not None:
+                        try:
+                            _bt_saved = json.loads(str(_bt_match.get('Build', '') or ''))
+                            if not isinstance(_bt_saved, dict):
+                                _bt_saved = None
+                        except Exception:
+                            _bt_saved = None
+                    st.session_state['bt_data'] = {
+                        'info': {k: _bt_info.get(k, '') for k in
+                                 ('Player', 'Club', 'Nation', 'League', 'Position',
+                                  'Player_Type', 'Height', 'Weak Foot Accuracy')},
+                        'payload': _bt_info['Auto Max Payload'],
+                        'playerId': str(_bt_match.get('Player ID', '')).strip()
+                                    if _bt_match is not None else '',
+                        'storedRating': int(_bt_match.get('Rating', 0) or 0)
+                                        if _bt_match is not None else 0,
+                        'savedBuild': _bt_saved,
+                        'img': make_pesdb_player_image_url(_bt_pid),
+                    }
+        _bt_data = st.session_state.get('bt_data')
+        if _bt_data:
+            _bt_payload = _bt_data['payload']
+            _bt_special_defs = {'Total Package': _CALC_ALL_STATS}
+            _bt_special_defs.update(dict(_CALC_NORMAL_BOOSTERS))
+            _bt_value = build_test_component(
+                player={
+                    'name': _bt_data['info'].get('Player') or 'Unknown Player',
+                    'club': _bt_data['info'].get('Club') or '-',
+                    'nation': _bt_data['info'].get('Nation') or '-',
+                    'league': _bt_data['info'].get('League') or '-',
+                    'position': _bt_data['info'].get('Position') or '',
+                    'type': str(_bt_data['info'].get('Player_Type') or 'NON-EPIC').upper(),
+                    'img': _bt_data.get('img') or '',
+                },
+                payload=_bt_payload, coef=_CALC_STAT_COEF,
+                heightCoef=_CALC_HEIGHT_COEF, groups=_CALC_GROUPS,
+                stats=_CALC_ALL_STATS, boosters=dict(_CALC_NORMAL_BOOSTERS),
+                craftOptions=_bt_payload.get('craft_options')
+                             or [n for n, _ in _CALC_NORMAL_BOOSTERS],
+                playerId=_bt_data.get('playerId') or '',
+                storedRating=_bt_data.get('storedRating') or 0,
+                savedBuild=_bt_data.get('savedBuild'),
+                key="build_test", default=None,
+            )
+            if isinstance(_bt_value, dict) and isinstance(_bt_value.get('saveBuild'), dict):
+                _bt_nonce = _bt_value.get('nonce')
+                if _bt_nonce != st.session_state.get('buildtest_save_nonce'):
+                    st.session_state.buildtest_save_nonce = _bt_nonce
+                    _bt_sb = _bt_value['saveBuild']
+                    _bt_new_df, _bt_name = apply_saved_build(
+                        df, _bt_sb.get('playerId'), _bt_sb.get('build'))
+                    if _bt_new_df is None:
+                        st.toast("⚠️ Không tìm thấy cầu thủ này trong kho để lưu build.")
+                    elif save_data_to_gsheet(_bt_new_df):
+                        st.toast(f"💾 Đã lưu build cho {_bt_name} vào sheet.")
+                        st.cache_data.clear()
+                        st.rerun()
+                    else:
+                        st.toast("⚠️ Lưu build thất bại, thử lại sau.")
+        else:
+            st.info("Chọn cầu thủ trong kho hoặc dán link PESDB rồi bấm Nạp.")
 
     elif current_tab == 'calculator':
         _calculator_players = [
