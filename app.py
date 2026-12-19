@@ -4300,24 +4300,24 @@ def _calc_total_cost(value):
     return sum(_calc_point_cost(i) for i in range(1, value + 1))
 
 
-def _calc_prof_multiplier(proficiency='90'):
-    # eFHUB-verified manager proficiency model: stat' = floor(stat * mult).
-    # (The old eFootball.Run threshold +1/+2/+3 model was off by +0.15 at 85.)
+# eFHUB-verified manager proficiency thresholds (19 Dec 2026): boost depends
+# on base+progression stat value. (lo, hi): +1 if stat<=lo, +2 if lo<stat<=hi,
+# +3 if stat>hi. Result capped at 99 before boosters.
+_CALC_PROF_THRESHOLDS = {'85': (61, 91), '88': (56, 84), '89': (55, 83), '90': (54, 82)}
+
+
+def _calc_prof_boost(value, proficiency='90'):
     if proficiency in (None, 'none', ''):
-        return 1.0
-    p = float(proficiency)
-    if p < 90:
-        return (104 - 38 * (p - 99) ** 2 / 99 ** 2) / 100
-    return (99.253 + 0.0485 * p) / 100
+        return 0
+    lo, hi = _CALC_PROF_THRESHOLDS[str(proficiency)]
+    return 1 if value <= lo else 2 if value <= hi else 3
 
 
 def _calc_final_stat(base, prog, fixed_boost, proficiency='90'):
-    # Order (eFHUB/game): progression (cap 99) -> proficiency multiplier
-    # (capped at 99, manager gain cannot lift a stat past 99) -> fixed
-    # boosts (manager link-up +1s, special/normal boosters, never
-    # multiplied), final cap 120.
+    # Order (eFHUB/game): progression (cap 99) -> proficiency threshold boost
+    # (capped at 99) -> fixed boosts (manager link-up +1s, boosters), cap 120.
     base_plus_prog = min(base + prog, 99)
-    boosted = min(99, math.floor(base_plus_prog * _calc_prof_multiplier(proficiency)))
+    boosted = min(99, base_plus_prog + _calc_prof_boost(base_plus_prog, proficiency))
     return min(boosted + fixed_boost, 120)
 
 

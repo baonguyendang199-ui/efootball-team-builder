@@ -377,11 +377,11 @@ function verdictInner(precise){
 }
 function updateVerdict(){const el=document.getElementById("verdictBox");
  if(el)el.innerHTML=verdictInner()}
-const profMult=p=>{if(!p||p==="none")return 1;const v=+p;return v<90?(104-38*(v-99)**2/99**2)/100:(99.253+0.0485*v)/100};
+const PROF_TH={"85":[61,91],"88":[56,84],"89":[55,83],"90":[54,82]};const profBoost=(v,p)=>{if(!p||p==="none")return 0;const t=PROF_TH[p];return v<=t[0]?1:v<=t[1]?2:3};
 const pointCost=v=>v<=4?1:v<=8?2:v<=12?3:v<=16?4:v<=20?5:6;
 const totalCost=v=>{let t=0;for(let i=1;i<=v;i++)t+=pointCost(i);return t};
-function mgrBoost(v,prof){return Math.min(99,Math.floor(v*profMult(prof)))-v}
-const finalStat=(base,prog,fixed,prof)=>Math.min(Math.min(99,Math.floor(Math.min(base+prog,99)*profMult(prof)))+fixed,120);
+function mgrBoost(v,prof){return Math.min(99,v+profBoost(v,prof))-v}
+const finalStat=(base,prog,fixed,prof)=>{const b=Math.min(base+prog,99);return Math.min(Math.min(99,b+profBoost(b,prof))+fixed,120)};
 function groupsFor(pos){return pos==="GK"?["Aerial Strength","GK 1","GK 2","GK 3"]:Object.keys(A.groups).filter(g=>!g.startsWith("GK"))}
 function specialBoosts(){const o={};const add=(stats,g)=>stats.forEach(s=>o[s]=(o[s]||0)+g);
  S.spec.forEach(x=>{if(x.name!=="Không có"&&A.specialDefs[x.name])add(A.specialDefs[x.name],x.grade)});
