@@ -76,7 +76,7 @@ class EFConstants:
         'Lofted Pass':         [40, 68, 147, 147, 122, 159, 196, 196, 159, 98, 98, 74, 12],
         'Finishing':           [0, 27, 24, 24, 37, 73, 86, 86, 184, 159, 159, 284, 358],
         'Place Kicking':       [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12], 
-        'Curl':                [0, 14, 12, 24, 12, 12, 12, 24, 12, 12, 12, 12, 12],
+        'Curl':                [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
         'Heading':             [0, 55, 24, 24, 61, 24, 12, 12, 24, 24, 24, 25, 62],
         'Defensive Awareness': [13, 286, 147, 147, 220, 86, 49, 49, 24, 12, 12, 0, 0],
         'Defensive Engagement':[0, 14, 24, 24, 24, 24, 24, 24, 24, 24, 24, 12, 12],
@@ -4219,7 +4219,9 @@ def auto_update_target_lists(df):
 # Position order: GK CB LB RB DMF CMF LMF RMF AMF LWF RWF SS CF.
 # Mirrored-pair asymmetries verified vs eFHUB 19 Dec 2026 (Iniesta LMF):
 # Dribbling LMF110/RMF122, Tight Possession LMF73/RMF61,
-# Curl LB24/RB12 and LMF24/RMF12. LWF/RWF tables identical.
+# Curl 24 at LB/RB/LMF/RMF (RB verified Di Lorenzo/Arnold vs eFHUB
+# 19 Dec 2026: RB Curl12 understated precise by (Curl-25)*12/1000).
+# LWF/RWF tables identical.
 _CALC_HEIGHT_COEF = [186, 136, 49, 49, 61, 37, 12, 12, 37, 49, 49, 62, 99]
 _CALC_STAT_COEF = {
     'Offensive Awareness': [0, 14, 61, 61, 61, 98, 98, 98, 171, 159, 159, 173, 210],
@@ -4230,7 +4232,7 @@ _CALC_STAT_COEF = {
     'Lofted Pass': [40, 68, 147, 147, 122, 159, 196, 196, 159, 98, 98, 74, 12],
     'Finishing': [0, 27, 24, 24, 37, 73, 86, 86, 184, 159, 159, 284, 358],
     'Place Kicking': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
-    'Curl': [0, 14, 24, 12, 12, 12, 24, 12, 12, 12, 12, 12, 12],
+    'Curl': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
     'Heading': [0, 55, 24, 24, 61, 24, 12, 12, 24, 24, 24, 25, 62],
     'Defensive Awareness': [13, 286, 147, 147, 220, 86, 49, 49, 24, 12, 12, 0, 0],
     'Defensive Engagement': [0, 14, 24, 24, 24, 24, 24, 24, 24, 24, 24, 12, 12],
