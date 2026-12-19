@@ -4216,17 +4216,21 @@ def auto_update_target_lists(df):
 # Finishing/Offensive Awareness +1, card special boosters at their grade,
 # and an auto-picked Normal Booster +1 only when the card has exactly one
 # special booster. Build allocation is solved exactly (DP) for max precise OVR.
+# Position order: GK CB LB RB DMF CMF LMF RMF AMF LWF RWF SS CF.
+# Mirrored-pair asymmetries verified vs eFHUB 19 Dec 2026 (Iniesta LMF):
+# Dribbling LMF110/RMF122, Tight Possession LMF73/RMF61,
+# Curl LB24/RB12 and LMF24/RMF12. LWF/RWF tables identical.
 _CALC_HEIGHT_COEF = [186, 136, 49, 49, 61, 37, 12, 12, 37, 49, 49, 62, 99]
 _CALC_STAT_COEF = {
     'Offensive Awareness': [0, 14, 61, 61, 61, 98, 98, 98, 171, 159, 159, 173, 210],
     'Ball Control': [13, 27, 86, 86, 122, 171, 171, 171, 196, 159, 159, 210, 123],
-    'Dribbling': [0, 14, 61, 61, 37, 98, 122, 110, 122, 159, 159, 123, 62],
-    'Tight Possession': [0, 0, 37, 37, 24, 49, 61, 73, 73, 86, 86, 86, 37],
+    'Dribbling': [0, 14, 61, 61, 37, 98, 110, 122, 122, 159, 159, 123, 62],
+    'Tight Possession': [0, 0, 37, 37, 24, 49, 73, 61, 73, 86, 86, 86, 37],
     'Low Pass': [27, 41, 61, 61, 122, 208, 135, 135, 196, 73, 73, 99, 37],
     'Lofted Pass': [40, 68, 147, 147, 122, 159, 196, 196, 159, 98, 98, 74, 12],
     'Finishing': [0, 27, 24, 24, 37, 73, 86, 86, 184, 159, 159, 284, 358],
     'Place Kicking': [0, 14, 24, 24, 12, 12, 24, 24, 12, 12, 12, 12, 12],
-    'Curl': [0, 14, 12, 24, 12, 12, 12, 24, 12, 12, 12, 12, 12],
+    'Curl': [0, 14, 24, 12, 12, 12, 24, 12, 12, 12, 12, 12, 12],
     'Heading': [0, 55, 24, 24, 61, 24, 12, 12, 24, 24, 24, 25, 62],
     'Defensive Awareness': [13, 286, 147, 147, 220, 86, 49, 49, 24, 12, 12, 0, 0],
     'Defensive Engagement': [0, 14, 24, 24, 24, 24, 24, 24, 24, 24, 24, 12, 12],
