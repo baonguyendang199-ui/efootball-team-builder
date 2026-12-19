@@ -8072,6 +8072,8 @@ def main():
                                 _bt_saved = None
                         except Exception:
                             _bt_saved = None
+                    st.session_state['bt_load_id'] = (
+                        st.session_state.get('bt_load_id', 0) + 1)
                     st.session_state['bt_data'] = {
                         'info': {k: _bt_info.get(k, '') for k in
                                  ('Player', 'Club', 'Nation', 'League', 'Position',
@@ -8107,6 +8109,7 @@ def main():
                 playerId=_bt_data.get('playerId') or '',
                 storedRating=_bt_data.get('storedRating') or 0,
                 savedBuild=_bt_data.get('savedBuild'),
+                loadId=st.session_state.get('bt_load_id', 0),
                 key="build_test", default=None,
             )
             if isinstance(_bt_value, dict) and isinstance(_bt_value.get('saveBuild'), dict):

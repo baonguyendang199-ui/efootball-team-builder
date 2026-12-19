@@ -5,30 +5,66 @@
 *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:transparent;color:#eef2f7}
 .wrap{max-width:980px;margin:0 auto;padding:2px}
-.panel{background:linear-gradient(160deg,#101827,#0b1120);border:1px solid #26334d;border-radius:18px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.35);margin-bottom:12px}
-.sec{font-size:12px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;text-transform:uppercase;margin:16px 0 9px}
+.panel{background:linear-gradient(160deg,#101827,#0b1120);border:1px solid #26334d;border-radius:18px;padding:12px;box-shadow:0 10px 28px rgba(0,0,0,.35);margin-bottom:10px}
+.sec{font-size:11px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;text-transform:uppercase;margin:14px 0 8px}
 .sec:first-child{margin-top:0}
-.hero{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-.hero img{width:84px;height:105px;object-fit:contain;border-radius:11px;background:rgba(255,255,255,.07)}
-.name{font-size:23px;font-weight:950;line-height:1.15}
-.sub{opacity:.85;font-size:13px;margin-top:3px}
-.exp{display:inline-block;background:#7c2d12;border:1px solid #f59e0b;color:#fcd34d;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:900;margin-bottom:8px}
-.scores{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
-.score{flex:1;min-width:130px;background:#131e33;border:1px solid #26334d;border-radius:14px;padding:10px 12px;text-align:center}
-.score b{display:block;font-size:30px;line-height:1.1}
-.score span{font-size:10px;font-weight:900;letter-spacing:1.2px;color:#93a7c4;text-transform:uppercase}
-.score small{display:block;opacity:.75;font-size:11px;margin-top:2px}
-.posrow{display:flex;gap:6px;overflow-x:auto;padding-bottom:5px}
-.poschip{flex:0 0 auto;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:11px;padding:7px 10px;cursor:pointer;text-align:center;min-width:58px}
-.poschip b{display:block;font-size:13px}.poschip span{font-size:11px;opacity:.75}
-.poschip.on{background:#f59e0b;color:#1a1205;border-color:#f59e0b}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* HERO */
+.hero{position:relative;overflow:hidden;border-radius:20px;padding:14px;margin-bottom:10px;
+ background:radial-gradient(120% 160% at 85% -20%,rgba(245,158,11,.45),transparent 55%),
+ radial-gradient(90% 140% at -10% 110%,rgba(0,229,229,.28),transparent 55%),
+ linear-gradient(150deg,#16263f,#0b1120 70%);
+ border:1px solid #33445f;box-shadow:0 14px 34px rgba(0,0,0,.45)}
+.hero-top{display:flex;gap:12px;align-items:center}
+.hero img{width:76px;height:95px;object-fit:contain;border-radius:12px;background:rgba(255,255,255,.08);filter:drop-shadow(0 8px 14px rgba(0,0,0,.5))}
+.hero .name{font-size:22px;font-weight:950;line-height:1.1;letter-spacing:.2px}
+.hero .sub{opacity:.85;font-size:12.5px;margin-top:3px}
+.exp{display:inline-block;background:rgba(124,45,18,.85);border:1px solid #f59e0b;color:#fcd34d;border-radius:999px;padding:2px 9px;font-size:10px;font-weight:900;margin-bottom:7px}
+.posbadge{display:inline-block;background:#f59e0b;color:#1a1205;font-weight:950;border-radius:8px;padding:2px 9px;font-size:13px;vertical-align:2px;margin-left:6px}
+.hero-scores{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:8px;margin-top:12px}
+.hscore{background:rgba(10,16,30,.62);border:1px solid rgba(147,167,196,.35);border-radius:14px;padding:8px 6px;text-align:center;backdrop-filter:blur(3px)}
+.hscore b{display:block;font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums}
+.hscore span{font-size:9.5px;font-weight:900;letter-spacing:1.1px;color:#aebfd9;text-transform:uppercase}
+.hscore small{display:block;opacity:.8;font-size:10.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hscore.main b{color:#fbbf24;font-size:36px}
+.hscore.gp b{color:#00e5e5}
+.gpbar{height:6px;background:#1e2a42;border-radius:99px;overflow:hidden;margin:5px 8px 2px}
+.gpbar i{display:block;height:100%;background:linear-gradient(90deg,#0ea5b7,#00e5e5);border-radius:99px;transition:width .25s}
+.hero-code{margin-top:9px;font-family:ui-monospace,monospace;font-size:12px;background:rgba(10,16,30,.62);border:1px dashed rgba(147,167,196,.4);border-radius:10px;padding:6px 9px;display:flex;justify-content:space-between;gap:8px}
+.hero-code span:last-child{opacity:.75;font-family:inherit}
+/* ACTION BAR */
+.actionbar{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr 1fr 1fr 1.1fr;gap:7px;
+ background:rgba(11,17,32,.92);border:1px solid #33445f;border-radius:16px;padding:8px;margin-bottom:10px;
+ box-shadow:0 10px 24px rgba(0,0,0,.45);backdrop-filter:blur(6px)}
+.abtn{border:1px solid #33445f;background:#162136;color:#eef2f7;border-radius:12px;padding:9px 2px;font-weight:950;cursor:pointer;font-size:13px;line-height:1.25}
+.abtn small{display:block;font-size:9.5px;font-weight:800;opacity:.75;letter-spacing:.4px}
+.abtn:active{transform:scale(.97)}
+.abtn.max{background:linear-gradient(160deg,#fbbf24,#f59e0b);color:#1a1205;border-color:#f59e0b}
+.abtn.thr{background:linear-gradient(160deg,#0e7490,#155e75);border-color:#00e5e5;color:#cffafe}
+.abtn.bal{background:linear-gradient(160deg,#33445f,#1e2a42)}
+.abtn.save{background:linear-gradient(160deg,#16a34a,#14532d);border-color:#22c55e;color:#dcfce7}
+.save-msg{font-size:12.5px;margin:-4px 2px 10px;min-height:0}
+.save-msg:empty{display:none}
+/* POSITION CHIPS */
+.posrow{display:flex;gap:6px;overflow-x:auto;padding:2px 1px 6px;scrollbar-width:none}
+.posrow::-webkit-scrollbar{display:none}
+.poschip{flex:0 0 auto;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:12px;padding:7px 10px;cursor:pointer;text-align:center;min-width:56px}
+.poschip b{display:block;font-size:13px}.poschip span{font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
+.poschip.on{background:linear-gradient(160deg,#fbbf24,#f59e0b);color:#1a1205;border-color:#f59e0b;box-shadow:0 4px 14px rgba(245,158,11,.4)}
+/* SLIDERS */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 @media(max-width:640px){.grid2{grid-template-columns:1fr}}
-.slider-row{background:#131e33;border:1px solid #26334d;border-radius:12px;padding:9px 11px}
-.slider-row .lab{display:flex;justify-content:space-between;font-size:13px;font-weight:800}
-.slider-row .lab .val{color:#f59e0b;font-size:16px}
-.slider-row .aff{font-size:11px;opacity:.75;margin-top:2px;line-height:1.5}
-input[type=range]{width:100%;accent-color:#f59e0b;height:28px}
+.slider-row{background:linear-gradient(160deg,#141f36,#101827);border:1px solid #26334d;border-radius:14px;padding:9px 11px 7px}
+.slider-row .lab{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:850}
+.slider-row .lab .val{background:#f59e0b;color:#1a1205;font-size:15px;font-weight:950;min-width:32px;text-align:center;border-radius:9px;padding:1px 0}
+.slider-row .aff{font-size:11px;opacity:.8;margin-top:1px;line-height:1.55}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:9px;border-radius:99px;
+ background:linear-gradient(90deg,#f59e0b var(--p,0%),#1e2a42 var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-8.5px;border-radius:50%;
+ background:radial-gradient(circle at 35% 30%,#fde68a,#f59e0b 65%);border:2px solid #fff3;box-shadow:0 3px 10px rgba(0,0,0,.55)}
+input[type=range]::-moz-range-track{height:9px;border-radius:99px;background:#1e2a42}
+input[type=range]::-moz-range-progress{height:9px;border-radius:99px;background:#f59e0b}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#f59e0b;border:2px solid #fff3}
 select,input[type=number]{background:#162136;color:#eef2f7;border:1px solid #33445f;border-radius:9px;padding:7px 8px;font-size:13px;max-width:100%}
 label.f{display:block;font-size:11px;font-weight:900;letter-spacing:.8px;color:#93a7c4;text-transform:uppercase;margin-bottom:4px}
 .btn{border:1px solid #33445f;background:#162136;color:#eef2f7;border-radius:11px;padding:9px 13px;font-weight:900;cursor:pointer;font-size:13px}
@@ -38,14 +74,17 @@ label.f{display:block;font-size:11px;font-weight:900;letter-spacing:.8px;color:#
 .seg{display:flex;gap:5px;flex-wrap:wrap}
 .seg button{flex:1;min-width:52px;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:10px;padding:8px 4px;font-weight:900;cursor:pointer}
 .seg button.on{background:#f59e0b;color:#1a1205;border-color:#f59e0b}
+/* FINAL STATS */
 .statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-@media(max-width:760px){.statgrid{grid-template-columns:1fr}}
-.ghead{font-size:11px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;margin-bottom:7px}
+@media(max-width:760px){.statgrid{grid-template-columns:1fr;gap:8px}}
+.ghead{font-size:11px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;margin-bottom:6px}
 .srow{display:flex;align-items:center;gap:7px;font-size:12.5px;padding:2.5px 0}
-.srow .sn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.srow .bar{flex:0 0 64px;height:7px;background:#1e2a42;border-radius:99px;overflow:hidden}
-.srow .bar i{display:block;height:100%;border-radius:99px}
-.srow .sv{flex:0 0 30px;text-align:center;font-weight:950;border-radius:7px;color:#0b1120;padding:1px 0}
+.srow .sn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}
+.srow .bar{position:relative;flex:0 0 74px;height:9px;background:#1e2a42;border-radius:99px}
+.srow .bar i{position:absolute;left:0;top:0;height:100%;border-radius:99px;transition:width .2s}
+.srow .bar .tick{position:absolute;top:-2.5px;width:2px;height:14px;background:#eef2f7;border-radius:2px;opacity:.85}
+.srow .bar .tick.t90{background:#fbbf24;box-shadow:0 0 5px #f59e0b}
+.srow .sv{flex:0 0 32px;text-align:center;font-weight:950;border-radius:7px;color:#0b1120;padding:1px 0;font-variant-numeric:tabular-nums}
 .srow .th{flex:0 0 auto;font-size:10px;font-weight:800}
 .badge{display:inline-block;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900}
 .b-hit{background:#14532d;color:#86efac;border:1px solid #22c55e}
@@ -54,10 +93,25 @@ label.f{display:block;font-size:11px;font-weight:900;letter-spacing:.8px;color:#
 .check{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;border-bottom:1px dashed #26334d}
 .warn{background:#2a1a08;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.65}
 .ok{background:#0c2417;border:1px solid #22c55e;border-radius:12px;padding:10px 12px;font-size:13px}
+/* COLLAPSIBLE */
+details.fold{background:linear-gradient(160deg,#101827,#0b1120);border:1px solid #26334d;border-radius:16px;margin-bottom:10px;overflow:hidden}
+details.fold>summary{list-style:none;cursor:pointer;padding:12px 14px;font-size:13px;font-weight:950;letter-spacing:.6px;
+ display:flex;justify-content:space-between;align-items:center;user-select:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary .chev{transition:transform .2s;opacity:.7}
+details.fold[open]>summary .chev{transform:rotate(180deg)}
+details.fold .foldbody{padding:0 14px 13px}
+.sum-badge{background:#7c2d12;border:1px solid #f59e0b;color:#fdba74;border-radius:999px;padding:1px 9px;font-size:11px}
+.sum-badge.good{background:#14532d;border-color:#22c55e;color:#86efac}
+/* COMPARE */
 .cmp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-@media(max-width:760px){.cmp{grid-template-columns:1fr}}
-.cmpcard{background:#131e33;border:1px solid #26334d;border-radius:14px;padding:12px}
-.cmpcard h4{margin:0 0 6px;font-size:14px}
+@media(max-width:760px){.cmp{display:flex;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+ .cmpcard{flex:0 0 82%;scroll-snap-align:start}}
+.cmpcard{background:linear-gradient(165deg,#16263f,#101827);border:1px solid #33445f;border-radius:16px;padding:12px}
+.cmpcard h4{margin:0 0 2px;font-size:15px}
+.cmpcard .big{display:flex;gap:12px;margin:7px 0}
+.cmpcard .big div b{display:block;font-size:23px;line-height:1.1;font-variant-numeric:tabular-nums}
+.cmpcard .big div span{font-size:9.5px;font-weight:900;letter-spacing:1px;color:#93a7c4;text-transform:uppercase}
 .cmpcard .code{font-family:ui-monospace,monospace;font-size:12px;background:#0d1626;border-radius:8px;padding:6px 8px;word-break:break-all}
 .cmpcard table{width:100%;font-size:12.5px;border-collapse:collapse;margin:8px 0}
 .cmpcard td{padding:2px 0}.cmpcard td:last-child{text-align:right;font-weight:900}
@@ -73,7 +127,7 @@ table.mgr tr.on td{background:#3a2a08;color:#fcd34d;font-weight:900}
 "use strict";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let A=null,S=null,cmpTimer=null;
+let A=null,S=null,cmpTimer=null,lastLoadId=null;
 
 const POSITIONS=['GK','CB','LB','RB','DMF','CMF','LMF','RMF','AMF','LWF','RWF','SS','CF'];
 const STAT_GROUPS={
@@ -133,7 +187,7 @@ function condPoints(stat,cond){
   return cond===-1?-4:-8;
 }
 function finalStat(base,prog,fixed,prof,cond,stat){
-  const bp=Math.max(40,Math.min(99,base+prog+condPoints(stat,cond)));
+  const bp=Math.min(99,base+prog+condPoints(stat,cond));
   const boosted=Math.min(99,bp+profBoost(bp,prof));
   return Math.min(120,boosted+fixed);
 }
@@ -160,6 +214,7 @@ function fixedBoosts(craftName){
   const fb={};
   const add=(s,v)=>{fb[s]=(fb[s]||0)+v;};
   S.specials.forEach(sp=>sp.stats.forEach(s=>add(s,sp.grade)));
+  if(S.singleStat)add(S.singleStat,S.singleGrade||0);
   if(craftName&&(A.boosters[craftName]||[]).length)A.boosters[craftName].forEach(s=>add(s,1));
   [S.mgr1,S.mgr2].forEach(s=>{if(s)add(s,1);});
   return fb;
@@ -278,16 +333,25 @@ function warnings(cur){
   if(f['Physical Contact']>=85)out.push(`Physical Contact <b>${f['Physical Contact']} ≥ 85</b>: mốc mở off-ball screen đặc biệt (cần Target Man + ≥185cm) [decompile].`);
   return out;
 }
+function actionBarHTML(){
+  return `<div class="actionbar">
+    <button class="abtn max" data-mode="precise">🏆 Auto Max<small>PRECISE</small></button>
+    <button class="abtn thr" data-mode="gameplay">🎯 Threshold<small>GAMEPLAY</small></button>
+    <button class="abtn bal" data-mode="balanced">⚖️ Balanced<small>CẢ HAI</small></button>
+    ${A.playerId?'<button class="abtn save" data-save="1">💾 Save Build<small>VÀO SHEET</small></button>'
+      :'<button class="abtn save" data-copy="1">📋 Copy code<small>CHƯA CÓ TRONG KHO</small></button>'}
+  </div><div class="save-msg"></div>`;
+}
 function renderControls(){
   const p=A.payload,pl=A.player;
   const posChips=POSITIONS.map(pos=>{
     const pr=preciseOf(finalsFor(S.build,S.craft,pos,S.prof,S.cond),pos);
-    return `<button class="poschip ${pos===S.pos?'on':''}" data-pos="${pos}"><b>${pos}</b><span>${pr.toFixed(2)}</span></button>`;
+    return `<button class="poschip ${pos===S.pos?'on':''}" data-pos="${pos}"><b>${pos}</b><span data-pospr="${pos}">${pr.toFixed(2)}</span></button>`;
   }).join('');
   const sliders=groupNames(S.pos).map(g=>`
     <div class="slider-row">
       <div class="lab"><span>${esc(g)}</span><span class="val" id="gv-${esc(g)}">${S.build[g]||0}</span></div>
-      <input type="range" min="0" max="15" step="1" value="${S.build[g]||0}" data-group="${esc(g)}">
+      <input type="range" min="0" max="15" step="1" value="${S.build[g]||0}" data-group="${esc(g)}" style="--p:${(S.build[g]||0)/15*100}%">
       <div class="aff" id="ga-${esc(g)}"></div>
     </div>`).join('');
   const statOpts=sel=>['',...A.stats].map(s=>`<option value="${esc(s)}" ${s===sel?'selected':''}>${s||'— Không —'}</option>`).join('');
@@ -297,31 +361,51 @@ function renderControls(){
       <span style="font-size:13px"><b>${esc(sp.name)}</b> <span style="opacity:.7">(${esc(sp.type)}) ${esc(sp.stats.join(', '))}</span></span>
       <span>+<input type="number" min="0" max="8" value="${sp.grade}" data-special="${idx}" style="width:58px"></span>
     </div>`).join(''):'<div class="note">Thẻ không có booster cố định.</div>';
+  const singleRow=S.singleStat?`<div class="flex" style="justify-content:space-between;border-bottom:1px dashed #26334d;padding:5px 0"><span style="font-size:13px"><b>${esc(S.singleStat)}</b> <span style="opacity:.7">(single-stat từ build đã lưu)</span></span><span>+${S.singleGrade||0}</span></div>`:'';
   $('root').innerHTML=`
-  <div class="panel">
-    <span class="exp">🧪 THỬ NGHIỆM · threshold theo eFHUB/Amadeusz [decompile-claimed, chưa test hết]</span>
-    <div class="hero">
+  <div class="hero">
+    <span class="exp">🧪 THỬ NGHIỆM · threshold eFHUB/Amadeusz [decompile, chưa test hết]</span>
+    <div class="hero-top">
       ${pl.img?`<img src="${esc(pl.img)}" alt="">`:''}
-      <div style="flex:1;min-width:200px">
-        <div class="name">${esc(pl.name)}</div>
+      <div style="flex:1;min-width:0">
+        <div class="name">${esc(pl.name)}<span class="posbadge" id="hero-pos">${esc(S.pos)}</span></div>
         <div class="sub">${esc(pl.club)} · ${esc(pl.nation)} · ${esc(pl.league)} · ${esc(pl.type)}</div>
-        <div class="sub">Lv.${p.max_level} · ${A.payload.points} điểm · Weak Foot Accuracy: <b>${WF_NAMES[p.weak_foot_acc]}</b>${A.storedRating?` · Rating trong kho: <b>${A.storedRating}</b>`:''}</div>
+        <div class="sub">Lv.${p.max_level} · Weak Foot: <b>${WF_NAMES[p.weak_foot_acc]}</b>${A.storedRating?` · Rating kho: <b>${A.storedRating}</b>`:''}</div>
       </div>
     </div>
-    <div class="scores">
-      <div class="score"><span>Precise OVR</span><b id="sc-precise">–</b><small id="sc-precise-sub"></small></div>
-      <div class="score"><span>Gameplay Score 🧪</span><b id="sc-gameplay">–</b><small>utility theo threshold, không phải OVR</small></div>
-      <div class="score"><span>Điểm đã dùng</span><b id="sc-points">–</b><small id="sc-code"></small></div>
+    <div class="hero-scores">
+      <div class="hscore main"><span>Precise OVR</span><b id="sc-precise">–</b><small id="sc-precise-sub"></small></div>
+      <div class="hscore gp"><span>Gameplay 🧪</span><b id="sc-gameplay">–</b><div class="gpbar"><i id="gp-fill" style="width:0%"></i></div></div>
+      <div class="hscore"><span>Điểm dùng</span><b id="sc-points">–</b><small id="sc-points-sub"></small></div>
     </div>
-    <div class="note" style="margin-top:8px">Precise = rating game (trọng số OVR). Gameplay Score = điểm hữu dụng theo mốc cơ chế 60/90, giảm dần trên 90, stat không mốc tính tuyến tính — build tối ưu hai chỉ số này thường khác nhau.</div>
+    <div class="hero-code"><span id="sc-code"></span><span id="sc-craft"></span></div>
+  </div>
+  ${actionBarHTML()}
+  <div class="panel">
+    <div class="posrow" id="posrow">${posChips}</div>
+    <div class="grid2" id="sliders">${sliders}</div>
   </div>
   <div class="panel">
-    <div class="sec">Vị trí (precise theo build hiện tại)</div>
-    <div class="posrow" id="posrow">${posChips}</div>
-    <div class="sec">Progression</div>
-    <div class="grid2" id="sliders">${sliders}</div>
-    <div class="sec">Booster & Manager</div>
-    ${specials}
+    <div class="sec">📊 Chỉ số cuối · vạch trắng 60 · vạch vàng 90</div>
+    <div class="statgrid" id="finalstats"></div>
+  </div>
+  <details class="fold" id="fold-compare">
+    <summary><span>⚖️ So 3 build tối ưu</span><span class="chev">▾</span></summary>
+    <div class="foldbody"><div class="cmp" id="compare"><div class="note">Đang tính…</div></div></div>
+  </details>
+  <details class="fold" id="fold-target">
+    <summary><span>🎯 Target ${esc(S.pos)} tốt → elite</span><span><span class="sum-badge" id="target-badge"></span> <span class="chev">▾</span></span></summary>
+    <div class="foldbody"><div id="checklist"></div>
+    <div class="note" style="margin-top:6px">Khoảng tốt→elite là ý kiến meta từ báo cáo, không phải mốc cơ chế cứng.</div></div>
+  </details>
+  <details class="fold" id="fold-warn">
+    <summary><span>⚠️ Cảnh báo lãng phí</span><span><span class="sum-badge" id="warn-badge"></span> <span class="chev">▾</span></span></summary>
+    <div class="foldbody"><div id="warnings"></div></div>
+  </details>
+  <details class="fold" id="fold-settings">
+    <summary><span>🎛️ Booster · Manager · Phong độ</span><span class="chev">▾</span></summary>
+    <div class="foldbody">
+    ${specials}${singleRow}
     <div class="grid2" style="margin-top:10px">
       <div><label class="f">Craft booster ${p.craft_slot!=null?'(slot '+p.craft_slot+')':'(thẻ không có slot)'}</label>
         <select id="craft" ${p.craft_slot==null?'disabled':''} style="width:100%">${craftOpts}</select>
@@ -337,34 +421,20 @@ function renderControls(){
         <div class="note">Điểm cố định theo nhóm stat, áp trước trần 99/manager. Aggression không đổi.</div></div>
       <div><label class="f">Chiều cao (cm)</label>
         <input type="number" id="height" value="${S.height}" min="150" max="220" style="width:100%"></div>
-    </div>
-  </div>
-  <div class="panel">
-    <div class="sec">⚖️ So 3 build tối ưu</div>
-    <div class="cmp" id="compare"><div class="note">Đang tính…</div></div>
-  </div>
-  <div class="panel">
-    <div class="sec">📊 Chỉ số cuối + mốc threshold</div>
-    <div class="statgrid" id="finalstats"></div>
-    <div class="sec">🎯 Target preset ${esc(S.pos)} (tốt → elite, ý kiến meta)</div>
-    <div id="checklist"></div>
-    <div class="sec">⚠️ Cảnh báo lãng phí</div>
-    <div id="warnings"></div>
-  </div>
-  <div class="panel">
-    <div class="sec">🔬 Phân tích phụ</div>
+    </div></div>
+  </details>
+  <details class="fold" id="fold-extras">
+    <summary><span>🔬 Phân tích phụ · bảng ngưỡng manager</span><span class="chev">▾</span></summary>
+    <div class="foldbody">
     <div id="extras"></div>
     <div class="sec">Manager proficiency — bảng ngưỡng (eFHUB verified)</div>
     <table class="mgr"><tr><th>Proficiency</th><th>+1 khi stat</th><th>+2 khi stat</th><th>+3 khi stat</th></tr>
-    ${Object.entries(PROF_TH).map(([p,t])=>`<tr class="${S.prof===p?'on':''}"><td>${p}</td><td>≤ ${t[0]}</td><td>${t[0]+1}–${t[1]}</td><td>≥ ${t[1]+1}</td></tr>`).join('')}
+    ${Object.entries(PROF_TH).map(([p2,t])=>`<tr class="${S.prof===p2?'on':''}"><td>${p2}</td><td>≤ ${t[0]}</td><td>${t[0]+1}–${t[1]}</td><td>≥ ${t[1]+1}</td></tr>`).join('')}
     </table>
-    <div class="note" style="margin-top:6px">Áp lên stat sau progression+mũi tên, trần 99, booster cộng sau.</div>
-    <div class="flex" style="margin-top:14px">
-      <button class="btn primary" id="btn-copy">📋 Copy build code</button>
-      ${A.playerId?'<button class="btn green" id="btn-save">💾 Save Build vào sheet</button>':'<span class="note">Thẻ chưa có trong kho — chỉ copy code được.</span>'}
-      <span id="save-msg" style="font-size:13px"></span>
+    <div class="note" style="margin-top:6px">Áp lên stat sau progression+mũi tên, trần 99, booster cộng sau. Precise = rating game; Gameplay = utility theo mốc 60/90, giảm dần trên 90.</div>
     </div>
-  </div>`;
+  </details>
+  ${actionBarHTML()}`;
   bindControls();
 }
 function bindControls(){
@@ -374,7 +444,7 @@ function bindControls(){
       const g=inp.dataset.group,v=parseInt(inp.value);
       const trial={...S.build,[g]:v};
       if(buildCost(trial,S.pos)>A.payload.points&&v>(S.build[g]||0)){inp.value=S.build[g]||0;return;}
-      S.build=trial;$('gv-'+g).textContent=v;update();
+      S.build=trial;$('gv-'+g).textContent=v;inp.style.setProperty('--p',(v/15*100)+'%');update();
     };
   });
   document.querySelectorAll('input[data-special]').forEach(inp=>{
@@ -387,13 +457,22 @@ function bindControls(){
   $('mgr2').onchange=e=>{S.mgr2=e.target.value;update();};
   $('cond').onchange=e=>{S.cond=parseInt(e.target.value);update();};
   $('height').oninput=e=>{S.height=parseInt(e.target.value)||S.height;update();};
-  $('btn-copy').onclick=()=>{
-    const code=buildCode(S.build,S.craft);
-    const done=()=>{$('save-msg').textContent='Đã copy: '+code;};
-    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(code).then(done).catch(()=>{fallbackCopy(code);done();});
-    else{fallbackCopy(code);done();}
-  };
-  const bs=$('btn-save');if(bs)bs.onclick=saveBuild;
+  document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+    const r=optimizeMode(b.dataset.mode,S.pos);
+    S.build={...r.build};if(r.craft)S.craft=r.craft;
+    renderControls();update();
+    window.scrollTo({top:0,behavior:'smooth'});
+  });
+  document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=copyCode);
+  document.querySelectorAll('[data-save]').forEach(b=>b.onclick=saveBuild);
+  document.querySelectorAll('details.fold').forEach(d=>d.addEventListener('toggle',resize));
+}
+function setMsg(html){document.querySelectorAll('.save-msg').forEach(el=>el.innerHTML=html);resize();}
+function copyCode(){
+  const code=buildCode(S.build,S.craft);
+  const done=()=>setMsg('📋 Đã copy: '+esc(code));
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(code).then(done).catch(()=>{fallbackCopy(code);done();});
+  else{fallbackCopy(code);done();}
 }
 function fallbackCopy(text){
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
@@ -403,7 +482,7 @@ function saveBuild(){
   const cur=evaluate(S.build,S.craft,S.pos);
   if(A.storedRating&&cur.precise<A.storedRating&&!S.saveArmed){
     S.saveArmed=true;
-    $('save-msg').innerHTML=`⚠️ Precise ${cur.precise.toFixed(2)} thấp hơn rating trong kho ${A.storedRating}. Bấm Save lần nữa nếu vẫn lưu.`;
+    setMsg(`⚠️ Precise ${cur.precise.toFixed(2)} thấp hơn rating trong kho ${A.storedRating}. Bấm Save lần nữa nếu vẫn lưu.`);
     return;
   }
   S.saveArmed=false;
@@ -412,15 +491,15 @@ function saveBuild(){
     v:1,progression:{...S.build},normalBooster:S.craft,autoNormalBooster:S.autoCraft,
     specialBooster:sp[0]?sp[0].name:'',specialBoosterGrade:sp[0]?sp[0].grade:0,
     specialBooster2:sp[1]?sp[1].name:'',specialBoosterGrade2:sp[1]?sp[1].grade:0,
-    specialBooster3Stat:'',specialBoosterGrade3:0,
+    specialBooster3Stat:S.singleStat||'',specialBoosterGrade3:S.singleGrade||0,
     proficiency:S.prof,managerBoostStat1:S.mgr1,managerBoostStat2:S.mgr2,
     position:S.pos,level:A.payload.max_level,height:S.height,customMaxPoints:null,
-    weakFootAccuracy:A.payload.weak_foot_acc,targetStats:{},
+    weakFootAccuracy:A.payload.weak_foot_acc,targetStats:S.targetStats||{},
     precise:cur.precise,gameplayScore:cur.gameplay,condition:S.cond,experimental:'build-test',
     code:buildCode(S.build,S.craft),savedAt:new Date().toISOString()};
   window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setComponentValue',
     value:{saveBuild:{playerId:A.playerId,build},nonce:Date.now()+'-'+Math.random()}},'*');
-  $('save-msg').textContent='💾 Đã gửi lệnh lưu build…';
+  setMsg('💾 Đã gửi lệnh lưu build…');
 }
 function update(){
   const cur=evaluate(S.build,S.craft,S.pos);
@@ -429,7 +508,14 @@ function update(){
   $('sc-gameplay').textContent=cur.gameplay.toFixed(1);
   $('sc-points').textContent=cur.cost+'/'+A.payload.points;
   $('sc-points').style.color=cur.cost>A.payload.points?'#ff2b2b':'';
+  $('sc-points-sub').textContent=cur.cost>A.payload.points?'vượt ngân sách!':'còn '+(A.payload.points-cur.cost)+' điểm';
+  $('gp-fill').style.width=Math.max(0,Math.min(100,cur.gameplay))+'%';
   $('sc-code').textContent=buildCode(S.build,S.craft);
+  $('sc-craft').textContent=S.craft?('Booster: '+S.craft+' +1'):'';
+  POSITIONS.forEach(pos=>{
+    const el=document.querySelector('[data-pospr="'+pos+'"]');
+    if(el)el.textContent=preciseOf(finalsFor(S.build,S.craft,pos,S.prof,S.cond),pos).toFixed(2);
+  });
   groupNames(S.pos).forEach(g=>{
     const el=$('ga-'+g);if(!el)return;
     el.innerHTML=A.groups[g].map(s=>`${esc(s)} <b style="color:${statColor(cur.finals[s])}">${cur.finals[s]}</b>`).join(' · ');
@@ -437,8 +523,9 @@ function update(){
   $('finalstats').innerHTML=Object.entries(STAT_GROUPS).map(([gname,stats])=>`
     <div><div class="ghead">${gname}</div>${stats.map(s=>{
       const v=cur.finals[s],c=statColor(v);
+      const ticks=(THRESHOLDS[s]||[]).filter(t=>t<100).map(t=>`<span class="tick ${t>=90?'t90':''}" style="left:${t}%"></span>`).join('');
       return `<div class="srow"><span class="sn" style="color:${c}">${esc(s)}</span>
-        <span class="bar"><i style="width:${Math.min(100,v)}%;background:${c}"></i></span>
+        <span class="bar"><i style="width:${Math.min(100,v)}%;background:${c}"></i>${ticks}</span>
         <span class="sv" style="background:${c}">${v}</span>
         <span class="th">${thresholdBadge(s,v)}</span></div>`;
     }).join('')}</div>`).join('');
@@ -449,6 +536,9 @@ function update(){
   }).join('');
   const w=warnings(cur);
   $('warnings').innerHTML=w.length?`<div class="warn">${w.map(x=>'• '+x).join('<br>')}</div>`:'<div class="ok">✓ Không thấy lãng phí rõ ràng.</div>';
+  const wb=$('warn-badge');if(wb){wb.textContent=w.length?w.length+' cảnh báo':'✓ sạch';wb.className='sum-badge'+(w.length?'':' good');}
+  const tg=POS_TARGETS[S.pos]||[],hit=tg.filter(([s2,good])=>cur.finals[s2]>=good).length;
+  const tb=$('target-badge');if(tb){tb.textContent=hit+'/'+tg.length+' đạt tốt';tb.className='sum-badge'+(hit===tg.length?' good':'');}
   const f=cur.finals,effAcc=(f['Acceleration']+f['Defensive Awareness'])/2;
   const wf=WF_PENALTY[A.payload.weak_foot_acc];
   $('extras').innerHTML=`
@@ -467,9 +557,10 @@ function renderCompare(){
   $('compare').innerHTML=modes.map(([m,title,desc],idx)=>{
     const r=results[idx];
     return `<div class="cmpcard"><h4>${title}</h4><div class="note">${desc}</div>
-      <table><tr><td>Precise</td><td>${r.precise.toFixed(2)} (${Math.floor(r.precise)})</td></tr>
-      <tr><td>Gameplay</td><td>${r.gameplay.toFixed(1)}</td></tr>
-      <tr><td>Điểm dùng</td><td>${r.cost}/${A.payload.points}</td></tr>
+      <div class="big"><div><span>Precise</span><b style="color:#fbbf24">${r.precise.toFixed(2)}</b></div>
+      <div><span>Gameplay</span><b style="color:#00e5e5">${r.gameplay.toFixed(1)}</b></div>
+      <div><span>Rating</span><b>${Math.floor(r.precise)}</b></div></div>
+      <table><tr><td>Điểm dùng</td><td>${r.cost}/${A.payload.points}</td></tr>
       ${keyStats.map(s=>`<tr><td>${esc(s)}</td><td style="color:${statColor(r.finals[s])}">${r.finals[s]}</td></tr>`).join('')}
       </table>
       <div class="code">${esc(buildCode(r.build,r.craft))}</div>
@@ -499,6 +590,9 @@ function init(args){
     mgr1:saved&&saved.managerBoostStat1?saved.managerBoostStat1:'Finishing',
     mgr2:saved&&saved.managerBoostStat2?saved.managerBoostStat2:'Offensive Awareness',
     cond:0,height:p.height||188,saveArmed:false,
+    singleStat:(saved&&saved.specialBooster3Stat)||'',
+    singleGrade:(saved&&parseInt(saved.specialBoosterGrade3))||0,
+    targetStats:(saved&&saved.targetStats&&typeof saved.targetStats==='object')?saved.targetStats:{},
     specials:(p.specials||[]).map(sp=>({...sp,stats:[...sp.stats]})),
   };
   if(saved){
@@ -511,6 +605,11 @@ function init(args){
 window.addEventListener('message',e=>{
   const d=e.data;
   if(d&&d.type==='streamlit:render'&&d.args&&d.args.payload){
+    // Streamlit re-renders on every rerun (incl. right after Save Build);
+    // only re-init when the user actually loads a player again, otherwise
+    // keep current edits instead of reverting to the stale saved build.
+    if(S&&d.args.loadId!=null&&d.args.loadId===lastLoadId){A=d.args;resize();return;}
+    lastLoadId=d.args.loadId!=null?d.args.loadId:null;
     try{init(d.args);}catch(err){
       $('root').innerHTML='<div class="panel" style="border-color:#ff2b2b">Lỗi Build Test: '+esc(err.message)+'</div>';resize();
     }
