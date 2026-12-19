@@ -4312,11 +4312,13 @@ def _calc_prof_multiplier(proficiency='90'):
 
 
 def _calc_final_stat(base, prog, fixed_boost, proficiency='90'):
-    # Order: progression (cap 99) -> proficiency multiplier -> fixed boosts
-    # (manager link-up +1s, special/normal boosters), final cap 105.
+    # Order (eFHUB/game): progression (cap 99) -> proficiency multiplier
+    # (capped at 99, manager gain cannot lift a stat past 99) -> fixed
+    # boosts (manager link-up +1s, special/normal boosters, never
+    # multiplied), final cap 120.
     base_plus_prog = min(base + prog, 99)
-    boosted = math.floor(base_plus_prog * _calc_prof_multiplier(proficiency))
-    return min(boosted + fixed_boost, 105)
+    boosted = min(99, math.floor(base_plus_prog * _calc_prof_multiplier(proficiency)))
+    return min(boosted + fixed_boost, 120)
 
 
 def _calc_best_build(base_stats, position, available_points, fixed_boosts, height, weak_foot_acc, proficiency='90', min_build=None):
@@ -4377,7 +4379,7 @@ def _calc_best_build(base_stats, position, available_points, fixed_boosts, heigh
                     new_dp[total_used] = (total_score, {**build, **opt_build})
         dp = new_dp
     best_score, best_build = max(dp.values(), key=lambda item: item[0])
-    precise = math.floor(100 * (best_score + 500) / 1000 + 0.5) / 100
+    precise = (best_score + 500) / 1000
     return precise, best_build
 
 
@@ -4396,7 +4398,7 @@ def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, w
     total += (height - 136) * _CALC_HEIGHT_COEF[pos_idx]
     wfa_value = math.floor(59 * weak_foot_acc / 3 + 40)
     total += (wfa_value - 25) * 4
-    precise = math.floor(100 * (total + 500) / 1000 + 0.5) / 100
+    precise = (total + 500) / 1000
     return precise, finals
 
 

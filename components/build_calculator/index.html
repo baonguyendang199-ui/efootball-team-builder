@@ -380,8 +380,8 @@ function updateVerdict(){const el=document.getElementById("verdictBox");
 const profMult=p=>{if(!p||p==="none")return 1;const v=+p;return v<90?(104-38*(v-99)**2/99**2)/100:(99.253+0.0485*v)/100};
 const pointCost=v=>v<=4?1:v<=8?2:v<=12?3:v<=16?4:v<=20?5:6;
 const totalCost=v=>{let t=0;for(let i=1;i<=v;i++)t+=pointCost(i);return t};
-function mgrBoost(v,prof){return Math.floor(v*profMult(prof))-v}
-const finalStat=(base,prog,fixed,prof)=>Math.min(Math.floor(Math.min(base+prog,99)*profMult(prof))+fixed,105);
+function mgrBoost(v,prof){return Math.min(99,Math.floor(v*profMult(prof)))-v}
+const finalStat=(base,prog,fixed,prof)=>Math.min(Math.min(99,Math.floor(Math.min(base+prog,99)*profMult(prof)))+fixed,120);
 function groupsFor(pos){return pos==="GK"?["Aerial Strength","GK 1","GK 2","GK 3"]:Object.keys(A.groups).filter(g=>!g.startsWith("GK"))}
 function specialBoosts(){const o={};const add=(stats,g)=>stats.forEach(s=>o[s]=(o[s]||0)+g);
  S.spec.forEach(x=>{if(x.name!=="Không có"&&A.specialDefs[x.name])add(A.specialDefs[x.name],x.grade)});
@@ -397,7 +397,7 @@ function preciseFor(pos,build,fixed){const prog=progMap(build),pi=POS.indexOf(po
   total+=(f-25)*((A.coef[st]||[])[pi]||0)});
  total+=(S.height-136)*A.heightCoef[pi];
  total+=(Math.floor(59*S.wfa/3+40)-25)*4;
- return{precise:Math.floor(100*(total+500)/1000+0.5)/100,finals}}
+ return{precise:(total+500)/1000,finals}}
 function bestBuild(pos,points,fixed,minBuild){const pi=POS.indexOf(pos),gn=groupsFor(pos);
  const score=(st,p)=>(finalStat(S.base[st],p,fixed[st]||0,S.prof)-25)*((A.coef[st]||[])[pi]||0);
  const sets=[];const handled=new Set();
@@ -418,7 +418,7 @@ function bestBuild(pos,points,fixed,minBuild){const pi=POS.indexOf(pos),gn=group
    const tu=+u+c;if(tu>points)return;const ts=sc+os;
    if(!nd[tu]||ts>nd[tu][0])nd[tu]=[ts,{...b,...ob}]}));dp=nd});
  const best=Object.values(dp).reduce((a,b)=>b[0]>a[0]?b:a);
- return{precise:Math.floor(100*(best[0]+500)/1000+0.5)/100,build:best[1]}}
+ return{precise:(best[0]+500)/1000,build:best[1]}}
 function minBuildFor(fixed){const mb={};Object.entries(S.targets).forEach(([st,tgt])=>{if(!tgt)return;
   let need=0;while(need<15&&finalStat(S.base[st],need,fixed[st]||0,S.prof)<tgt)need++;
   for(const[g,gs]of Object.entries(A.groups))if(gs.includes(st)){mb[g]=Math.max(mb[g]||0,Math.min(need,15));break}});return mb}
@@ -638,7 +638,7 @@ function renderInner(){
    <div class="mini-grid">${relevant.map(st=>`<div class="mini" style="flex-direction:column;align-items:stretch">
      <span style="display:flex;justify-content:space-between"><span>${st}</span>
      ${S.targets[st]?`<button data-tdel="${st}" style="background:none;border:0;color:#f87171;cursor:pointer;font-weight:950">✕</button>`:""}</span>
-     <span style="display:flex;gap:6px;align-items:center"><input type="number" min="0" max="105" value="${S.targets[st]||""}" placeholder="--" data-target="${st}">
+     <span style="display:flex;gap:6px;align-items:center"><input type="number" min="0" max="120" value="${S.targets[st]||""}" placeholder="--" data-target="${st}">
      <span class="tpresets">${[85,90,95].map(v=>`<button data-tone="${st}|${v}" class="${S.targets[st]===v?"on":""}">${v}</button>`).join("")}</span></span>
     </div>`).join("")}</div>`
    :hasTargets?`<div style="margin-top:9px">${Object.entries(S.targets).filter(([,v])=>v>0).slice(0,16).map(([st,v])=>
@@ -788,7 +788,7 @@ function bind(){
      if((gk&&S.pos==="GK")||(!gk&&S.pos!=="GK"))S.targets[st]=v});render()});
  $("tClear").onclick=()=>{A.stats.forEach(st=>S.targets[st]=0);render()};
  document.querySelectorAll("[data-target]").forEach(i=>i.oninput=()=>{
-   if(i.value===""||+i.value<0||+i.value>105)return;
+   if(i.value===""||+i.value<0||+i.value>120)return;
    S.targets[i.dataset.target]=+i.value;renderKeepFocus(i)});
  document.querySelectorAll("[data-base]").forEach(i=>i.oninput=()=>{
    const v=+i.value;if(!v||v<1||v>99)return;
