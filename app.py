@@ -4458,6 +4458,12 @@ def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, w
     return precise, finals
 
 
+# Single-booster POTD squad-link Highlight cards (same-nationality
+# count), identified by PESDB player ID: Pedro Porro, Joaquin Seys.
+# Grade alone cannot distinguish them from normal single +3 cards.
+_SQUAD_LINK_SINGLE_IDS = {'105854569403412', '105855106317534'}
+
+
 def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zero_special_boosters=False):
     """Auto Max rating from a PESDB player page, mirroring the calculator.
 
@@ -4586,8 +4592,11 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
         # - Two inherent boosters where booster 2 is a regular +3
         #   (Spain/Japan selection Show Time, Big Time Rodrigo 4+3):
         #   booster 2 is the squad-link one, booster 1 stays fixed.
-        # - Single regular +3 on a non-POTW card (Highlight Porro/Seys):
-        #   squad-link. Normal POTW single +3 stays form booster (+0).
+        # - Single-booster squad-link Highlight cards are NOT detectable
+        #   from grade alone (normal cards also carry single regular +3),
+        #   so only explicit known card IDs count (Porro/Seys). Normal
+        #   single +3 stays a fixed booster at scraped grade; normal
+        #   POTW single +3 stays form booster (+0).
         # Baseline build/stats count squad-link grade +1 only (like
         # Total Package); peak +3 rating computed below for Top-23
         # ranking comparison in every pool.
@@ -4599,10 +4608,12 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
               and specials[1]['scraped_grade'] == 3
               and specials[0]['scraped_grade'] >= 3):
             _squad_idx = 1
-        elif (len(specials) == 1 and specials[0]['type'] == 'regular'
-              and specials[0]['scraped_grade'] == 3
-              and not zero_special_boosters):
-            _squad_idx = 0
+        elif len(specials) == 1 and not zero_special_boosters:
+            _canon = soup.select_one('link[rel="canonical"]')
+            _pid_match = re.search(r'-(\d+)(?:[/?#]|$)',
+                                   (_canon.get('href') or '') if _canon else '')
+            if _pid_match and _pid_match.group(1) in _SQUAD_LINK_SINGLE_IDS:
+                _squad_idx = 0
         for _i, _sp in enumerate(specials):
             _sp['squad_link'] = (_i == _squad_idx)
             if _sp['squad_link']:
