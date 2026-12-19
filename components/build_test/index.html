@@ -32,7 +32,7 @@ body{margin:0;background:transparent;color:#eef2f7}
 .hero-code{margin-top:9px;font-family:ui-monospace,monospace;font-size:12px;background:rgba(10,16,30,.62);border:1px dashed rgba(147,167,196,.4);border-radius:10px;padding:6px 9px;display:flex;justify-content:space-between;gap:8px}
 .hero-code span:last-child{opacity:.75;font-family:inherit}
 /* ACTION BAR */
-.actionbar{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr 1fr 1fr 1.1fr;gap:7px;
+.actionbar{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;
  background:rgba(11,17,32,.92);border:1px solid #33445f;border-radius:16px;padding:8px;margin-bottom:10px;
  box-shadow:0 10px 24px rgba(0,0,0,.45);backdrop-filter:blur(6px)}
 .abtn{border:1px solid #33445f;background:#162136;color:#eef2f7;border-radius:12px;padding:9px 2px;font-weight:950;cursor:pointer;font-size:13px;line-height:1.25}
@@ -42,6 +42,7 @@ body{margin:0;background:transparent;color:#eef2f7}
 .abtn.thr{background:linear-gradient(160deg,#0e7490,#155e75);border-color:#00e5e5;color:#cffafe}
 .abtn.bal{background:linear-gradient(160deg,#33445f,#1e2a42)}
 .abtn.save{background:linear-gradient(160deg,#16a34a,#14532d);border-color:#22c55e;color:#dcfce7}
+.abtn.maxovr{grid-column:span 2;background:linear-gradient(160deg,#a21caf,#6d28d9);border-color:#e879f9;color:#fae8ff;box-shadow:0 4px 16px rgba(168,85,247,.35)}
 .save-msg{font-size:12.5px;margin:-4px 2px 10px;min-height:0}
 .save-msg:empty{display:none}
 /* POSITION CHIPS */
@@ -104,7 +105,8 @@ details.fold .foldbody{padding:0 14px 13px}
 .sum-badge{background:#7c2d12;border:1px solid #f59e0b;color:#fdba74;border-radius:999px;padding:1px 9px;font-size:11px}
 .sum-badge.good{background:#14532d;border-color:#22c55e;color:#86efac}
 /* COMPARE */
-.cmp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cmp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.cmpcard.maxovr{border-color:#e879f9;box-shadow:0 0 0 1px rgba(232,121,249,.35),0 8px 22px rgba(109,40,217,.35)}
 @media(max-width:760px){.cmp{display:flex;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
  .cmpcard{flex:0 0 82%;scroll-snap-align:start}}
 .cmpcard{background:linear-gradient(165deg,#16263f,#101827);border:1px solid #33445f;border-radius:16px;padding:12px}
@@ -238,9 +240,20 @@ function gameplayOf(finals,pos){
   A.stats.forEach(s=>{const wt=w[s]||0.15;num+=wt*utility(s,finals[s]);den+=wt;});
   return num/den;
 }
+function count90(finals){return A.stats.filter(s=>finals[s]>=90).length;}
+function keyCount90(finals,pos){return (POS_TARGETS[pos]||[]).filter(([s])=>finals[s]>=90).length;}
+// 💎 Max OVR + Stats objective: weighted 90+ stats first (core stats count
+// far more than irrelevant ones), Gameplay Score as the continuous
+// tie-breaker (its utility already rewards pushing past 90, diminishing).
+// Additive per stat so the DP below stays exact.
+function maxOvrBonus(stat,f,pos){
+  const w=POS_WEIGHTS[pos][stat]||0.15;
+  return f>=90?3*w:0;
+}
 function evaluate(build,craftName,pos){
   const finals=finalsFor(build,craftName,pos,S.prof,S.cond);
-  return {build:{...build},craft:craftName,finals,precise:preciseOf(finals,pos),gameplay:gameplayOf(finals,pos),cost:buildCost(build,pos)};
+  return {build:{...build},craft:craftName,finals,precise:preciseOf(finals,pos),gameplay:gameplayOf(finals,pos),
+    cost:buildCost(build,pos),count90:count90(finals),keyCount90:keyCount90(finals,pos)};
 }
 // Exact DP optimizer; mode: precise | gameplay | balanced
 function optimize(mode,pos,craftName){
@@ -289,14 +302,129 @@ function optimize(mode,pos,craftName){
   for(const v of dp.values())if(!best||v.score>best.score)best=v;
   return evaluate(best.build,craftName,pos);
 }
+// 💎 Max OVR + Stats: exact Pareto DP over progression groups.
+// State = points spent -> frontier of (precise, objective) pairs that are not
+// dominated on both axes. Constraint: precise >= targetRating, where
+// targetRating = floor(Auto Max precise) under identical settings, so the
+// in-game integer rating is kept at its maximum while the fractional precise
+// surplus (e.g. 100.89 -> 100.12) is spent on more/better 90+ stats.
+// Pruning: drop states that cannot reach the target even with the best
+// remaining groups, and cap precise at the level beyond which extra precise
+// no longer helps feasibility (only objective matters past that point).
+function optimizeMaxOvr(pos,craftName,targetRating){
+  const i=POSITIONS.indexOf(pos),fb=fixedBoosts(craftName),w=POS_WEIGHTS[pos];
+  const den=A.stats.reduce((s,st)=>s+(w[st]||0.15),0);
+  const statParts=(stat,prog)=>{
+    const f=finalStat(A.payload.base_stats[stat],prog,fb[stat]||0,S.prof,S.cond,stat);
+    return {precise:(f-25)*(A.coef[stat][i]||0)/1000,
+      objective:(w[stat]||0.15)*utility(stat,f)/den+maxOvrBonus(stat,f,pos)};
+  };
+  const names=groupNames(pos),optionSets=[],handled=new Set();
+  const sumParts=list=>list.reduce((a,p)=>({precise:a.precise+p.precise,objective:a.objective+p.objective}),{precise:0,objective:0});
+  for(const g of names){
+    if(handled.has(g))continue;
+    if(pos==='GK'&&g==='Aerial Strength'){
+      const opts=[];
+      for(let a=0;a<=15;a++)for(let k=0;k<=15;k++){
+        const parts=sumParts([...A.groups['Aerial Strength'].filter(s=>s!=='Jump').map(st=>statParts(st,a)),
+          statParts('Goalkeeping',k),statParts('Jump',a+k)]);
+        opts.push({cost:totalCost(a)+totalCost(k),...parts,build:{'Aerial Strength':a,'GK 1':k}});
+      }
+      optionSets.push(opts);handled.add('Aerial Strength');handled.add('GK 1');
+    }else{
+      const opts=[];
+      for(let v=0;v<=15;v++){
+        const parts=sumParts(A.groups[g].map(st=>statParts(st,v)));
+        opts.push({cost:totalCost(v),...parts,build:{[g]:v}});
+      }
+      optionSets.push(opts);handled.add(g);
+    }
+  }
+  const grouped=new Set(names.flatMap(g=>A.groups[g]));
+  const constant=sumParts(A.stats.filter(s=>!grouped.has(s)).map(st=>statParts(st,0)));
+  constant.precise+=((S.height-136)*A.heightCoef[i]
+    +(Math.floor(59*A.payload.weak_foot_acc/3+40)-25)*4+500)/1000;
+  // Suffix min/max precise still available after each group, for pruning.
+  const suffixMin=new Array(optionSets.length+1).fill(0),suffixMax=new Array(optionSets.length+1).fill(0);
+  for(let g=optionSets.length-1;g>=0;g--){
+    suffixMin[g]=suffixMin[g+1]+Math.min(...optionSets[g].map(o=>o.precise));
+    suffixMax[g]=suffixMax[g+1]+Math.max(...optionSets[g].map(o=>o.precise));
+  }
+  const prune=(cands,cap)=>{
+    // Effective precise is capped: past cap, feasibility is already
+    // guaranteed whatever the remaining groups add, so only objective counts.
+    const withEff=cands.map(c=>({...c,eff:Math.min(c.precise,cap)}));
+    withEff.sort((a,b)=>b.eff-a.eff||b.objective-a.objective||b.precise-a.precise);
+    const kept=[];let bestObj=-Infinity;
+    for(const c of withEff){
+      if(c.objective>bestObj+1e-9){kept.push(c);bestObj=c.objective;}
+    }
+    return kept;
+  };
+  let dp=new Map([[0,[{precise:constant.precise,objective:constant.objective,build:{}}]]]);
+  optionSets.forEach((opts,g)=>{
+    const cap=targetRating-suffixMin[g+1]; // precise past this is surplus
+    const nd=new Map();
+    for(const [used,frontier] of dp)for(const cur of frontier)for(const o of opts){
+      const tu=used+o.cost;if(tu>A.payload.points)continue;
+      const precise=cur.precise+o.precise;
+      if(precise+suffixMax[g+1]<targetRating-1e-9)continue; // cannot reach rating
+      if(!nd.has(tu))nd.set(tu,[]);
+      nd.get(tu).push({precise,objective:cur.objective+o.objective,build:{...cur.build,...o.build}});
+    }
+    dp=new Map([...nd.entries()].map(([cost,cands])=>[cost,prune(cands,cap)]));
+  });
+  let best=null;
+  for(const frontier of dp.values())for(const c of frontier){
+    if(c.precise<targetRating-1e-9)continue;
+    if(!best||c.objective>best.objective+1e-9
+      ||(Math.abs(c.objective-best.objective)<=1e-9&&c.precise>best.precise))best=c;
+  }
+  if(!best)return null;
+  const r=evaluate(best.build,craftName,pos);
+  // Safety: never hand back a build below the target integer rating.
+  return r.precise>=targetRating-1e-9?{...r,objective:best.objective,targetRating}:null;
+}
+let optCache={};
+function optSignature(pos){
+  return JSON.stringify([pos,S.prof,S.cond,S.height,S.craft,S.autoCraft,S.mgr1,S.mgr2,
+    S.specials.map(sp=>[sp.name,sp.grade]),S.singleStat,S.singleGrade]);
+}
 function optimizeMode(mode,pos){
+  const sig=mode+'|'+optSignature(pos);
+  if(optCache[sig])return optCache[sig];
   const candidates=(A.payload.craft_slot!=null&&S.autoCraft)?A.craftOptions:[S.craft];
   let best=null;
-  for(const c of candidates){
-    const r=optimize(mode,pos,c);
-    const key=mode==='precise'?r.precise:mode==='gameplay'?r.gameplay:r.precise+r.gameplay;
-    if(!best||key>best.key)best={...r,key};
+  if(mode==='maxovr'){
+    // Reference: best Auto Max precise across the same craft candidates;
+    // keep its integer rating, spend only the fractional surplus.
+    let autoMax=null;
+    for(const c of candidates){
+      const r=optimize('precise',pos,c);
+      if(!autoMax||r.precise>autoMax.precise)autoMax=r;
+    }
+    const targetRating=Math.floor(autoMax.precise+1e-9);
+    for(const c of candidates){
+      const r=optimizeMaxOvr(pos,c,targetRating);
+      if(r&&(!best||r.objective>best.objective+1e-9
+        ||(Math.abs(r.objective-best.objective)<=1e-9&&r.precise>best.precise)))best=r;
+    }
+    if(!best)best={...autoMax,targetRating}; // Auto Max itself always qualifies
+    // Never sacrifice precise for nothing visible: if the winner gains no
+    // 90+ stat and no Gameplay over Auto Max (or loses 90+ stats without a
+    // Gameplay gain), keep the Auto Max build itself.
+    if((best.count90<=autoMax.count90&&best.gameplay<autoMax.gameplay-1e-9)
+      ||(best.count90<autoMax.count90&&best.gameplay<=autoMax.gameplay+1e-9))best={...autoMax,targetRating};
+    best={...best,autoMaxPrecise:autoMax.precise,autoMaxCount90:autoMax.count90,
+      autoMaxGameplay:autoMax.gameplay,targetRating};
+  }else{
+    for(const c of candidates){
+      const r=optimize(mode,pos,c);
+      const key=mode==='precise'?r.precise:mode==='gameplay'?r.gameplay:r.precise+r.gameplay;
+      if(!best||key>best.key)best={...r,key};
+    }
   }
+  optCache[sig]=best;
   return best;
 }
 function buildCode(build,craft){
@@ -338,6 +466,7 @@ function actionBarHTML(){
     <button class="abtn max" data-mode="precise">🏆 Auto Max<small>PRECISE</small></button>
     <button class="abtn thr" data-mode="gameplay">🎯 Threshold<small>GAMEPLAY</small></button>
     <button class="abtn bal" data-mode="balanced">⚖️ Balanced<small>CẢ HAI</small></button>
+    <button class="abtn maxovr" data-mode="maxovr">💎 Max OVR + Stats<small>GIỮ RATING NGUYÊN · NHIỀU STAT 90+</small></button>
     ${A.playerId?'<button class="abtn save" data-save="1">💾 Save Build<small>VÀO SHEET</small></button>'
       :'<button class="abtn save" data-copy="1">📋 Copy code<small>CHƯA CÓ TRONG KHO</small></button>'}
   </div><div class="save-msg"></div>`;
@@ -375,7 +504,7 @@ function renderControls(){
     </div>
     <div class="hero-scores">
       <div class="hscore main"><span>Precise OVR</span><b id="sc-precise">–</b><small id="sc-precise-sub"></small></div>
-      <div class="hscore gp"><span>Gameplay 🧪</span><b id="sc-gameplay">–</b><div class="gpbar"><i id="gp-fill" style="width:0%"></i></div></div>
+      <div class="hscore gp"><span>Gameplay 🧪</span><b id="sc-gameplay">–</b><div class="gpbar"><i id="gp-fill" style="width:0%"></i></div><small id="sc-count90"></small></div>
       <div class="hscore"><span>Điểm dùng</span><b id="sc-points">–</b><small id="sc-points-sub"></small></div>
     </div>
     <div class="hero-code"><span id="sc-code"></span><span id="sc-craft"></span></div>
@@ -390,7 +519,7 @@ function renderControls(){
     <div class="statgrid" id="finalstats"></div>
   </div>
   <details class="fold" id="fold-compare">
-    <summary><span>⚖️ So 3 build tối ưu</span><span class="chev">▾</span></summary>
+    <summary><span>⚖️ So 4 build tối ưu</span><span class="chev">▾</span></summary>
     <div class="foldbody"><div class="cmp" id="compare"><div class="note">Đang tính…</div></div></div>
   </details>
   <details class="fold" id="fold-target">
@@ -459,7 +588,7 @@ function bindControls(){
   $('height').oninput=e=>{S.height=parseInt(e.target.value)||S.height;update();};
   document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
     const r=optimizeMode(b.dataset.mode,S.pos);
-    S.build={...r.build};if(r.craft)S.craft=r.craft;
+    S.build={...r.build};if(r.craft)S.craft=r.craft;S.lastMode=b.dataset.mode;
     renderControls();update();
     window.scrollTo({top:0,behavior:'smooth'});
   });
@@ -495,7 +624,9 @@ function saveBuild(){
     proficiency:S.prof,managerBoostStat1:S.mgr1,managerBoostStat2:S.mgr2,
     position:S.pos,level:A.payload.max_level,height:S.height,customMaxPoints:null,
     weakFootAccuracy:A.payload.weak_foot_acc,targetStats:S.targetStats||{},
-    precise:cur.precise,gameplayScore:cur.gameplay,condition:S.cond,experimental:'build-test',
+    precise:cur.precise,gameplayScore:cur.gameplay,condition:S.cond,
+    stats90:cur.count90,buildMode:S.lastMode||'manual',
+    experimental:'build-test'+(S.lastMode?':'+S.lastMode:''),
     code:buildCode(S.build,S.craft),savedAt:new Date().toISOString()};
   window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setComponentValue',
     value:{saveBuild:{playerId:A.playerId,build},nonce:Date.now()+'-'+Math.random()}},'*');
@@ -506,6 +637,7 @@ function update(){
   $('sc-precise').textContent=cur.precise.toFixed(2);
   $('sc-precise-sub').textContent='rating '+Math.floor(cur.precise)+(A.storedRating?` · kho ${A.storedRating}`:'');
   $('sc-gameplay').textContent=cur.gameplay.toFixed(1);
+  $('sc-count90').textContent='💎 '+cur.count90+' stat ≥90 · chủ lực '+cur.keyCount90+'/'+(POS_TARGETS[S.pos]||[]).length;
   $('sc-points').textContent=cur.cost+'/'+A.payload.points;
   $('sc-points').style.color=cur.cost>A.payload.points?'#ff2b2b':'';
   $('sc-points-sub').textContent=cur.cost>A.payload.points?'vượt ngân sách!':'còn '+(A.payload.points-cur.cost)+' điểm';
@@ -545,30 +677,42 @@ function update(){
     <div class="check"><span>Effective Acceleration hậu vệ (Acc+DA)/2</span><b>${effAcc.toFixed(1)}</b></div>
     <div class="check"><span>Chân yếu ${WF_NAMES[A.payload.weak_foot_acc]}: penalty chuyền/sút thường</span><b>${wf.pass}</b></div>
     <div class="check"><span>Chân yếu: stunning shot / curl / trap / dribble</span><b>${wf.stun} / ${wf.curl} / ${wf.trap} / ${wf.drib}</b></div>
-    <div class="check"><span>Mốc 90 đã chạm (stat chủ lực vị trí)</span><b>${(POS_TARGETS[S.pos]||[]).filter(([s])=>f[s]>=90).length}/${(POS_TARGETS[S.pos]||[]).length}</b></div>`;
+    <div class="check"><span>💎 Stat ≥90 toàn bộ / chủ lực vị trí</span><b>${cur.count90} / ${cur.keyCount90}/${(POS_TARGETS[S.pos]||[]).length}</b></div>`;
   clearTimeout(cmpTimer);
   cmpTimer=setTimeout(renderCompare,120);
   resize();
 }
 function renderCompare(){
-  const modes=[['precise','🏆 Auto Max','tối đa Precise OVR'],['gameplay','🎯 Threshold Build','tối đa Gameplay Score'],['balanced','⚖️ Balanced','Precise + Gameplay']];
+  const modes=[['precise','🏆 Auto Max','tối đa Precise OVR'],
+    ['gameplay','🎯 Threshold Build','tối đa Gameplay Score'],
+    ['balanced','⚖️ Balanced','Precise + Gameplay'],
+    ['maxovr','💎 Max OVR + Stats','giữ rating nguyên tối đa, tiêu phần precise lẻ để lấy thêm stat 90+']];
   const results=modes.map(([m])=>optimizeMode(m,S.pos));
+  const auto=results[0];
   const keyStats=(POS_TARGETS[S.pos]||[]).map(x=>x[0]);
+  const signed=(v,d=0)=>(v>0?'+':'')+v.toFixed(d);
   $('compare').innerHTML=modes.map(([m,title,desc],idx)=>{
     const r=results[idx];
-    return `<div class="cmpcard"><h4>${title}</h4><div class="note">${desc}</div>
+    const extra=m==='maxovr'?`
+      <tr><td>Rating giữ nguyên</td><td>${Math.floor(r.precise)} = Auto Max ✓</td></tr>
+      <tr><td>Precise hy sinh</td><td>${signed(r.precise-auto.precise,2)}</td></tr>
+      <tr><td>Stat 90+ thêm</td><td>${signed(r.count90-auto.count90)}</td></tr>
+      <tr><td>Gameplay so Auto Max</td><td>${signed(r.gameplay-auto.gameplay,1)}</td></tr>`:'';
+    return `<div class="cmpcard ${m==='maxovr'?'maxovr':''}"><h4>${title}</h4><div class="note">${desc}</div>
       <div class="big"><div><span>Precise</span><b style="color:#fbbf24">${r.precise.toFixed(2)}</b></div>
       <div><span>Gameplay</span><b style="color:#00e5e5">${r.gameplay.toFixed(1)}</b></div>
       <div><span>Rating</span><b>${Math.floor(r.precise)}</b></div></div>
       <table><tr><td>Điểm dùng</td><td>${r.cost}/${A.payload.points}</td></tr>
+      <tr><td>💎 Stat ≥90</td><td>${r.count90} (chủ lực ${r.keyCount90}/${keyStats.length})</td></tr>
+      ${extra}
       ${keyStats.map(s=>`<tr><td>${esc(s)}</td><td style="color:${statColor(r.finals[s])}">${r.finals[s]}</td></tr>`).join('')}
       </table>
       <div class="code">${esc(buildCode(r.build,r.craft))}</div>
       <button class="btn primary" style="width:100%;margin-top:9px" data-apply="${idx}">Áp dụng build này</button></div>`;
   }).join('');
   document.querySelectorAll('[data-apply]').forEach(b=>b.onclick=()=>{
-    const r=results[parseInt(b.dataset.apply)];
-    S.build={...r.build};if(r.craft)S.craft=r.craft;
+    const idx=parseInt(b.dataset.apply),r=results[idx];
+    S.build={...r.build};if(r.craft)S.craft=r.craft;S.lastMode=modes[idx][0];
     renderControls();update();
     window.scrollTo({top:0,behavior:'smooth'});
   });
@@ -579,7 +723,7 @@ function resize(){
   window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setFrameHeight',height:h},'*');
 }
 function init(args){
-  A=args;
+  A=args;optCache={}; // new player: cached optimizer results are invalid
   const p=A.payload,saved=A.savedBuild||null;
   S={
     pos:(saved&&saved.position)||p.position||A.player.position||'CF',

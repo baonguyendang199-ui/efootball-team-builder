@@ -8030,7 +8030,9 @@ def main():
         # lưu build dùng chung cột Build + apply_saved_build như calculator.
         st.subheader("🧪 Build Test — tối ưu theo threshold")
         st.caption("Thử nghiệm: Gameplay Score theo mốc cơ chế 60/90 (decompile-claimed, "
-                   "chưa test hết) đặt cạnh Precise OVR. Build đã lưu mở lại tự nạp.")
+                   "chưa test hết) đặt cạnh Precise OVR. 💎 Max OVR + Stats giữ rating "
+                   "nguyên tối đa, tiêu phần precise lẻ để lấy thêm stat 90+. "
+                   "Build đã lưu mở lại tự nạp.")
         _bt_source = st.radio("Nguồn cầu thủ", ["👥 Trong kho", "🔗 Dán link PESDB"],
                               horizontal=True, key="bt_source")
         _bt_url, _bt_row = '', None
