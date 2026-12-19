@@ -31,6 +31,23 @@ body{margin:0;background:transparent;color:#eef2f7}
 .gpbar i{display:block;height:100%;background:linear-gradient(90deg,#0ea5b7,#00e5e5);border-radius:99px;transition:width .25s}
 .hero-code{margin-top:9px;font-family:ui-monospace,monospace;font-size:12px;background:rgba(10,16,30,.62);border:1px dashed rgba(147,167,196,.4);border-radius:10px;padding:6px 9px;display:flex;justify-content:space-between;gap:8px}
 .hero-code span:last-child{opacity:.75;font-family:inherit}
+/* BOOSTER BAR (always visible) */
+.boosterbar{background:linear-gradient(160deg,#1a1430,#101827);border:1px solid #7c3aed;border-radius:16px;padding:9px 11px;margin-bottom:10px;box-shadow:0 8px 22px rgba(0,0,0,.4)}
+.boosterbar .bhead{font-size:11px;font-weight:950;letter-spacing:1.4px;color:#c4b5fd;text-transform:uppercase;margin-bottom:7px}
+.bgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+@media(max-width:640px){.bgrid{grid-template-columns:1fr}}
+.bchip{background:rgba(124,58,237,.14);border:1px solid rgba(167,139,250,.55);border-radius:12px;padding:7px 9px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.bchip .bn{font-size:13.5px;font-weight:900}
+.bchip .bs{font-size:10.5px;opacity:.75;line-height:1.35;margin-top:1px}
+.bchip .bg{flex:0 0 auto;font-weight:950;color:#e9d5ff}
+.bchip input[type=number]{width:52px;padding:5px 6px;text-align:center;font-weight:900}
+.bcraft{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.6)}
+.bcraft select{width:100%;margin-top:4px}
+.bmgr{grid-column:1/-1;background:rgba(0,229,229,.08);border-color:rgba(0,229,229,.45);font-size:12.5px}
+.hero-boosters{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.hbchip{background:rgba(124,58,237,.35);border:1px solid rgba(196,181,253,.7);color:#ede9fe;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:900}
+.hbchip.craft{background:rgba(245,158,11,.3);border-color:rgba(251,191,36,.8);color:#fef3c7}
+.hbchip.mgr{background:rgba(0,229,229,.18);border-color:rgba(0,229,229,.6);color:#cffafe}
 /* ACTION BAR */
 .actionbar{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;
  background:rgba(11,17,32,.92);border:1px solid #33445f;border-radius:16px;padding:8px;margin-bottom:10px;
@@ -486,11 +503,11 @@ function renderControls(){
   const statOpts=sel=>['',...A.stats].map(s=>`<option value="${esc(s)}" ${s===sel?'selected':''}>${s||'— Không —'}</option>`).join('');
   const craftOpts=['',...A.craftOptions].map(c=>`<option value="${esc(c)}" ${c===S.craft?'selected':''}>${c?esc(c)+' +1':'— Không gắn —'}</option>`).join('');
   const specials=S.specials.length?S.specials.map((sp,idx)=>`
-    <div class="flex" style="justify-content:space-between;border-bottom:1px dashed #26334d;padding:5px 0">
-      <span style="font-size:13px"><b>${esc(sp.name)}</b> <span style="opacity:.7">(${esc(sp.type)}) ${esc(sp.stats.join(', '))}</span></span>
-      <span>+<input type="number" min="0" max="8" value="${sp.grade}" data-special="${idx}" style="width:58px"></span>
-    </div>`).join(''):'<div class="note">Thẻ không có booster cố định.</div>';
-  const singleRow=S.singleStat?`<div class="flex" style="justify-content:space-between;border-bottom:1px dashed #26334d;padding:5px 0"><span style="font-size:13px"><b>${esc(S.singleStat)}</b> <span style="opacity:.7">(single-stat từ build đã lưu)</span></span><span>+${S.singleGrade||0}</span></div>`:'';
+    <div class="bchip"><div style="min-width:0"><div class="bn">⭐ ${esc(sp.name)}</div>
+      <div class="bs">${esc(sp.type)} · ${esc(sp.stats.join(', '))}</div></div>
+      <span class="bg">+<input type="number" min="0" max="8" value="${sp.grade}" data-special="${idx}" aria-label="Grade ${esc(sp.name)}"></span>
+    </div>`).join(''):'<div class="bchip"><div class="bn">⭐ Booster cố định</div><span class="bs">thẻ không có</span></div>';
+  const singleRow=S.singleStat?`<div class="bchip"><div><div class="bn">🎯 ${esc(S.singleStat)}</div><div class="bs">single-stat booster</div></div><span class="bg">+<input type="number" min="0" max="8" value="${S.singleGrade||0}" data-single-grade="1" aria-label="Grade single-stat"></span></div>`:'';
   $('root').innerHTML=`
   <div class="hero">
     <span class="exp">🧪 THỬ NGHIỆM · threshold eFHUB/Amadeusz [decompile, chưa test hết]</span>
@@ -507,7 +524,20 @@ function renderControls(){
       <div class="hscore gp"><span>Gameplay 🧪</span><b id="sc-gameplay">–</b><div class="gpbar"><i id="gp-fill" style="width:0%"></i></div><small id="sc-count90"></small></div>
       <div class="hscore"><span>Điểm dùng</span><b id="sc-points">–</b><small id="sc-points-sub"></small></div>
     </div>
+    <div class="hero-boosters" id="hero-boosters"></div>
     <div class="hero-code"><span id="sc-code"></span><span id="sc-craft"></span></div>
+  </div>
+  <div class="boosterbar" id="boosterbar">
+    <div class="bhead">⭐ Booster đang tính vào precise</div>
+    <div class="bgrid">
+      ${specials}${singleRow}
+      <div class="bchip bcraft"><div style="flex:1;min-width:0">
+        <div class="bn">🛠️ Craft booster ${p.craft_slot!=null?'(slot '+p.craft_slot+')':'(thẻ không có slot)'}</div>
+        <select id="craft" ${p.craft_slot==null?'disabled':''}>${craftOpts}</select>
+        <label style="font-size:12px;display:block;margin-top:5px"><input type="checkbox" id="autocraft" ${S.autoCraft?'checked':''} ${p.craft_slot==null?'disabled':''}> AUTO — optimizer tự chọn craft tốt nhất</label>
+      </div></div>
+      <div class="bchip bmgr"><span>👔 <b id="mgr-summary"></b></span><span class="bs">chỉnh ở 🎛️ bên dưới</span></div>
+    </div>
   </div>
   ${actionBarHTML()}
   <div class="panel">
@@ -532,13 +562,9 @@ function renderControls(){
     <div class="foldbody"><div id="warnings"></div></div>
   </details>
   <details class="fold" id="fold-settings">
-    <summary><span>🎛️ Booster · Manager · Phong độ</span><span class="chev">▾</span></summary>
+    <summary><span>🎛️ Manager · Phong độ · Chiều cao</span><span class="chev">▾</span></summary>
     <div class="foldbody">
-    ${specials}${singleRow}
-    <div class="grid2" style="margin-top:10px">
-      <div><label class="f">Craft booster ${p.craft_slot!=null?'(slot '+p.craft_slot+')':'(thẻ không có slot)'}</label>
-        <select id="craft" ${p.craft_slot==null?'disabled':''} style="width:100%">${craftOpts}</select>
-        <label style="font-size:13px;display:block;margin-top:6px"><input type="checkbox" id="autocraft" ${S.autoCraft?'checked':''} ${p.craft_slot==null?'disabled':''}> AUTO — optimizer tự chọn craft tốt nhất</label></div>
+    <div class="grid2">
       <div><label class="f">Manager proficiency</label>
         <div class="seg" id="profseg">${['none','85','88','89','90'].map(x=>`<button data-prof="${x}" class="${S.prof===x?'on':''}">${x==='none'?'OFF':x}</button>`).join('')}</div>
         <div class="grid2" style="margin-top:8px">
@@ -578,6 +604,9 @@ function bindControls(){
   });
   document.querySelectorAll('input[data-special]').forEach(inp=>{
     inp.oninput=()=>{S.specials[parseInt(inp.dataset.special)].grade=Math.max(0,Math.min(8,parseInt(inp.value)||0));update();};
+  });
+  document.querySelectorAll('input[data-single-grade]').forEach(inp=>{
+    inp.oninput=()=>{S.singleGrade=Math.max(0,Math.min(8,parseInt(inp.value)||0));update();};
   });
   const craft=$('craft');if(craft)craft.onchange=()=>{S.craft=craft.value;update();};
   const ac=$('autocraft');if(ac)ac.onchange=()=>{S.autoCraft=ac.checked;update();};
@@ -643,7 +672,15 @@ function update(){
   $('sc-points-sub').textContent=cur.cost>A.payload.points?'vượt ngân sách!':'còn '+(A.payload.points-cur.cost)+' điểm';
   $('gp-fill').style.width=Math.max(0,Math.min(100,cur.gameplay))+'%';
   $('sc-code').textContent=buildCode(S.build,S.craft);
-  $('sc-craft').textContent=S.craft?('Booster: '+S.craft+' +1'):'';
+  const mgrTxt='Manager '+(S.prof==='none'?'OFF':S.prof)+([S.mgr1,S.mgr2].filter(Boolean).length?' · '+[S.mgr1,S.mgr2].filter(Boolean).map(x=>'+'+x).join(' '):'');
+  const hb=$('hero-boosters');
+  if(hb)hb.innerHTML=
+    S.specials.map(sp=>`<span class="hbchip">⭐ ${esc(sp.name)} +${sp.grade}</span>`).join('')+
+    (S.singleStat?`<span class="hbchip">🎯 ${esc(S.singleStat)} +${S.singleGrade||0}</span>`:'')+
+    (S.craft?`<span class="hbchip craft">🛠️ ${esc(S.craft)} +1${S.autoCraft?' · AUTO':''}</span>`:'<span class="hbchip craft">🛠️ Không craft</span>')+
+    `<span class="hbchip mgr">👔 ${esc(mgrTxt)}</span>`;
+  const ms=$('mgr-summary');if(ms)ms.textContent=mgrTxt;
+  $('sc-craft').textContent=[...S.specials.map(sp=>sp.name+' +'+sp.grade),...(S.craft?[S.craft+' +1']:[])].join(' · ');
   POSITIONS.forEach(pos=>{
     const el=document.querySelector('[data-pospr="'+pos+'"]');
     if(el)el.textContent=preciseOf(finalsFor(S.build,S.craft,pos,S.prof,S.cond),pos).toFixed(2);
