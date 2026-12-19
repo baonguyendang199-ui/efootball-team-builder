@@ -1193,14 +1193,15 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _base4 = int(rating_override)
         _default_plus = 4
         _rating = _base4
-    # Total Package: stored/build rating is grade +1, but Top23 pool
-    # comparison uses the +3 peak rating (user rule 2026-12-20).
+    # Squad-Link (Total Package / POTD National): stored/build rating
+    # is grade +1, but Top23 pool comparison uses +3 peak (2026-12-20).
     _peak_rating = int(_info.get('Auto Max Peak Rating', 0) or 0)
     _pool_rating = _peak_rating if (_peak_rating and rating_override is None) else _rating
     _score = float(_rating)
     _reasons = []
     if _pool_rating != _rating:
-        _reasons.append(f"Total Package: build tính +1 (rating {_rating}), so Top 23 tính peak +3 ({_pool_rating})")
+        _kind = 'POTD Squad Link' if _info.get('Squad Link') else 'Total Package'
+        _reasons.append(f"{_kind}: build tính +1 (rating {_rating}), so Top 23 tính peak +3 ({_pool_rating})")
     # 1) Nhu cầu vị trí trong kho
     _pos_df = df[df['Position'].astype(str).str.upper() == _pos]
     _depth = len(_pos_df)
@@ -1648,6 +1649,16 @@ def _is_total_package(row) -> bool:
     return '"specialBooster": "Total Package"' in build or '"specialBooster2": "Total Package"' in build
 
 
+def _is_peak_booster_card(row) -> bool:
+    """Squad-Link card compared at peak tier in EVERY Top-23 pool:
+    Total Package (league) and POTD International Cup National cards
+    (same-nationality count), any card type. Build/stats stay at
+    grade +1; ranking uses Booster Rating 11-23 (peak +3)."""
+    if _is_total_package(row):
+        return True
+    return _normalize_booster_type(row.get('Booster Type', 'None')) == 'National'
+
+
 def _peak_booster_rating(row):
     try:
         val = int(float(row.get('Booster Rating 11-23', 0) or 0))
@@ -1679,7 +1690,7 @@ def apply_national_booster(df: pd.DataFrame) -> pd.DataFrame:
     nation_depth = df.groupby('Nation')['Player'].nunique()
 
     def _boosted_rating(row):
-        if _is_total_package(row):
+        if _is_peak_booster_card(row):
             return _peak_booster_rating(row)
         if row.get('Booster Type', 'None') != 'National':
             return row['Rating']
@@ -1708,7 +1719,7 @@ def apply_club_league_booster(df: pd.DataFrame) -> pd.DataFrame:
     league_depth = df.groupby(['League', 'Nation'])['Player'].nunique()
 
     def _boosted(row, depth, booster_type):
-        if _is_total_package(row):
+        if _is_peak_booster_card(row):
             return _peak_booster_rating(row)
         if row.get('Booster Type', 'None') != booster_type:
             return row['Rating']
@@ -1769,7 +1780,7 @@ def apply_squad_national_boosters(squad, nation_build=False, filter_col=None):
     for p in squad:
         if p.get('Player') and p['Player'] != '---':
             data = p.get('Data', {})
-            if _is_total_package(data):
+            if _is_peak_booster_card(data):
                 # Always compared at +3 peak in category/target context,
                 # even if current squad has few from that league.
                 p['Rating'] = _peak_booster_rating(data)
@@ -1848,7 +1859,7 @@ def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.Dat
         return val if val > 0 else base
 
     def _effective_for(row, group_col, depth_map, booster_type):
-        if _is_total_package(row):
+        if _is_peak_booster_card(row):
             return _peak_booster_rating(row)
         if str(row.get('Booster Type', 'None')).strip().title() != booster_type:
             return row.get('Rating', 0)
@@ -2167,7 +2178,7 @@ def _get_player_boosted_rating(player_dict, nation_depth, club_depth, league_dep
     """
     data = player_dict.get('Data', {})
     base_rating = int(data.get('Rating', 0))
-    if _is_total_package(data):
+    if _is_peak_booster_card(data):
         return _peak_booster_rating(data)
     booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
     
@@ -2971,7 +2982,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     # that are actually selected, so collection-wide effective ratings are not a
     # valid objective for the first squad build.
     pool_df['_build_rating'] = pool_df.apply(
-        lambda r: _peak_booster_rating(r) if _is_total_package(r) else r['Rating'], axis=1)
+        lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r) else r['Rating'], axis=1)
 
     if sort_mode == 'random':
         # Randomize both which card is kept for duplicate names and player priority.
@@ -3266,7 +3277,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         return val if val > 0 else base
 
     def _refresh_build_rating(row, nation_depth, club_depth, league_depth):
-        if _is_total_package(row):
+        if _is_peak_booster_card(row):
             return _peak_booster_rating(row)
         booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
         if booster_type == 'National':
@@ -4563,16 +4574,45 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
                 _type, _name, stats = 'custom', name, parsed
             else:
                 continue
-            # Total Package rule: baseline build/stats at grade +1 only
-            # (Squad Link +3 needs 20-23 league players); peak +3 rating
-            # computed separately below for KEEP/SELL comparison.
-            _eff_grade = 0 if zero_special_boosters else (1 if _type == 'total' else grade)
-            specials.append({'name': _name, 'grade': _eff_grade, 'scraped_grade': grade,
+            specials.append({'name': _name, 'grade': grade, 'scraped_grade': grade,
                              'stats': list(stats),
                              'type': _type, 'slot': int(toggle),
                              'stat': stats[0] if _type == 'single' else None})
-            for stat in stats:
-                special_boosts[stat] = special_boosts.get(stat, 0) + _eff_grade
+        # Squad-Link booster detection (user rule 2026-12-20):
+        # - POTD International Cup cards (title pack): the fixed booster
+        #   is squad-link by same-nationality count (1-7:+1, 8-10:+2,
+        #   11+:+3). This POTW differs from normal POTW form booster,
+        #   so it is exempt from the POTW +0 rule.
+        # - Two inherent boosters where booster 2 is a regular +3
+        #   (Spain/Japan selection Show Time, Big Time Rodrigo 4+3):
+        #   booster 2 is the squad-link one, booster 1 stays fixed.
+        # - Single regular +3 on a non-POTW card (Highlight Porro/Seys):
+        #   squad-link. Normal POTW single +3 stays form booster (+0).
+        # Baseline build/stats count squad-link grade +1 only (like
+        # Total Package); peak +3 rating computed below for Top-23
+        # ranking comparison in every pool.
+        _title = soup.title.get_text(' ', strip=True) if soup.title else ''
+        _squad_idx = None
+        if 'POTD International Cup' in _title and specials:
+            _squad_idx = len(specials) - 1
+        elif (len(specials) >= 2 and specials[1]['type'] == 'regular'
+              and specials[1]['scraped_grade'] == 3
+              and specials[0]['scraped_grade'] >= 3):
+            _squad_idx = 1
+        elif (len(specials) == 1 and specials[0]['type'] == 'regular'
+              and specials[0]['scraped_grade'] == 3
+              and not zero_special_boosters):
+            _squad_idx = 0
+        for _i, _sp in enumerate(specials):
+            _sp['squad_link'] = (_i == _squad_idx)
+            if _sp['squad_link']:
+                _sp['grade'] = 1
+            elif _sp['type'] == 'total' and not zero_special_boosters:
+                _sp['grade'] = 1
+            elif zero_special_boosters:
+                _sp['grade'] = 0
+            for stat in _sp['stats']:
+                special_boosts[stat] = special_boosts.get(stat, 0) + _sp['grade']
         craft_slot = None
         craft_options = []
         _sel = soup.select_one('select[data-booster-select]')
@@ -4604,6 +4644,7 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
                 candidates.append((booster_name, boosted))
 
         _is_total_package_card = any(sp['type'] == 'total' for sp in specials)
+        _squad_link_sp = next((sp for sp in specials if sp.get('squad_link')), None)
         best = None
         for booster_name, boosts in candidates:
             precise, build = _calc_best_build(
@@ -4614,17 +4655,31 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
                         'base_stats': base_stats, 'points': available_points,
                         'fixed_boosts': boosts, 'height': height,
                         'weak_foot_acc': weak_foot_acc, 'position': position, 'specials': specials, 'max_level': max_level, 'craft_slot': craft_slot, 'craft_options': craft_options}
-        if best is not None and _is_total_package_card and not zero_special_boosters:
-            # Peak (+3) Auto Max for KEEP/SELL comparison only.
-            _peak = None
-            for booster_name, boosts in candidates:
-                _pb = {st: boosts.get(st, 0) + 2 for st in _CALC_ALL_STATS}
-                _pp, _ = _calc_best_build(base_stats, position, available_points, _pb, height, weak_foot_acc)
-                if _peak is None or _pp > _peak:
-                    _peak = _pp
-            best['peak_precise'] = _peak
-            best['peak_rating'] = int(math.floor(_peak))
-            best['is_total_package'] = True
+        if best is not None and (_squad_link_sp is not None
+                                 or (_is_total_package_card and not zero_special_boosters)):
+            # Peak (+3) Auto Max for Top-23 ranking comparison only;
+            # tier ratings at squad-link grade +1/+2/+3.
+            _peak_stats = (list(_squad_link_sp['stats']) if _squad_link_sp is not None
+                           else list(_CALC_ALL_STATS))
+            _tiers = []
+            for _extra in (0, 1, 2):
+                _tier_best = None
+                for booster_name, boosts in candidates:
+                    _pb = dict(boosts)
+                    for st in _peak_stats:
+                        _pb[st] = _pb.get(st, 0) + _extra
+                    _pp, _ = _calc_best_build(base_stats, position, available_points, _pb, height, weak_foot_acc)
+                    if _tier_best is None or _pp > _tier_best:
+                        _tier_best = _pp
+                _tiers.append(_tier_best)
+            best['peak_precise'] = _tiers[2]
+            best['peak_rating'] = int(math.floor(_tiers[2]))
+            best['tier_precise'] = _tiers
+            best['tier_ratings'] = [int(math.floor(t)) for t in _tiers]
+            best['is_total_package'] = _is_total_package_card
+            best['is_squad_link'] = _squad_link_sp is not None
+            if _squad_link_sp is not None:
+                best['squad_link_booster'] = _squad_link_sp['name']
         return best
     except Exception:
         return None
@@ -5307,7 +5362,7 @@ def extract_full_player_info(player_url: str) -> dict:
                 html, info.get('Position', ''), height=info.get('Height', ''),
                 weak_foot_accuracy=info.get('Weak Foot Accuracy', ''),
                 zero_special_boosters=_is_potw)
-            if _is_potw:
+            if _is_potw and not (_auto_max and _auto_max.get('is_squad_link')):
                 info['POTW Booster Zeroed'] = True
             if _auto_max:
                 info['Auto Max Rating'] = _auto_max['rating']
@@ -5316,10 +5371,18 @@ def extract_full_player_info(player_url: str) -> dict:
                     f"{_g} {_v}" for _g, _v in _auto_max['build'].items() if _v)
                 info['Auto Max Booster'] = _auto_max['normal_booster']
                 info['Auto Max Payload'] = _auto_max
-                if _auto_max.get('is_total_package'):
-                    info['Total Package'] = True
+                if _auto_max.get('is_total_package') or _auto_max.get('is_squad_link'):
+                    info['Total Package'] = bool(_auto_max.get('is_total_package'))
+                    info['Squad Link'] = bool(_auto_max.get('is_squad_link'))
                     info['Auto Max Peak Rating'] = _auto_max.get('peak_rating')
                     info['Auto Max Peak Precise'] = _auto_max.get('peak_precise')
+                    if _auto_max.get('is_squad_link'):
+                        _tiers = _auto_max.get('tier_ratings') or []
+                        info['Booster Type'] = 'National'
+                        if len(_tiers) == 3:
+                            info['Booster Rating 1-7'] = _tiers[0]
+                            info['Booster Rating 8-10'] = _tiers[1]
+                            info['Booster Rating 11-23'] = _tiers[2]
 
             if info.get('Player') or info.get('Rating') or info.get('Club') or info.get('League'):
                 return info

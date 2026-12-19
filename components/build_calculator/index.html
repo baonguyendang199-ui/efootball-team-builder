@@ -352,9 +352,10 @@ function verdictInner(precise){
  const cand={name:e.name,rating:e.rating,position:S.pos,club:e.club,
   nation:e.nation,league:e.league,cardType:e.cardType,form:e.form,
   secondary:e.secondary};
- const _tp=(S.spec||[]).find(x=>x.name==="Total Package");
+ const _tp=(S.spec||[]).find(x=>x.name==="Total Package"||x.squad_link);
  if(_tp&&_tp.grade<3){const _pi=POS.indexOf(S.pos);
-  const _delta=(3-_tp.grade)*A.stats.reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000;
+  const _stats=_tp.name==="Total Package"?A.stats:(A.specialDefs[_tp.name]||[]);
+  const _delta=(3-_tp.grade)*_stats.reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000;
   cand.peakRating=Math.floor((precise??S._precise??e.rating)+_delta)}
  if(!String(cand.name||"").trim())return"";
  const v=computeVerdict(cand,vd);
@@ -442,7 +443,8 @@ function initState(){const p=A.payload,scraped=p.specials||[];
  S={pos:p.position,prof:"90",level:p.max_level||1,height:p.height,wfa:p.weak_foot_acc,
   mgr1:"Finishing",mgr2:"Offensive Awareness",
   spec:[0,1].map(i=>({name:grp[i]&&A.specialDefs[grp[i].name]?grp[i].name:"Không có",
-    grade:grp[i]?grp[i].grade:2,slot:grp[i]?grp[i].slot:null,type:grp[i]?grp[i].type:null})),
+    grade:grp[i]?grp[i].grade:2,slot:grp[i]?grp[i].slot:null,type:grp[i]?grp[i].type:null,
+    squad_link:!!(grp[i]&&grp[i].squad_link)})),
   single:{stat:single?single.stat:"Không có",grade:single?single.grade:2},
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
