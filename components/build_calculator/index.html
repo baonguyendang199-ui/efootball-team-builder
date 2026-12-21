@@ -195,7 +195,7 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .mini{padding:5px 7px}
 details{margin-top:8px;padding:9px 11px}
 .tablescroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.stickyfoot{position:sticky;bottom:8px;z-index:60;display:grid;grid-template-columns:1.25fr 1fr 1fr 1.15fr;gap:7px;background:rgba(9,10,12,.97);border:1px solid #26334d;border-radius:15px;padding:9px;margin-top:10px;box-shadow:0 -8px 24px rgba(0,0,0,.45)}
+.stickyfoot{position:static;z-index:60;display:grid;grid-template-columns:1.25fr 1fr 1fr 1.15fr;gap:7px;background:rgba(9,10,12,.97);border:1px solid #26334d;border-radius:15px;padding:9px;margin-top:7px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .stickyfoot button{border-radius:11px;padding:13px 3px;font-weight:950;font-size:13px;cursor:pointer;border:1px solid #33445f;background:#1a2942;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stickyfoot button.max{background:linear-gradient(135deg,#4f46e5,#6366f1);border:0}
 .stickyfoot button.tgt{background:rgba(16,185,129,.12);color:#34d399;border-color:rgba(16,185,129,.35)}
@@ -801,17 +801,17 @@ function renderInner(){
    <button class="codebtn" id="bCopy" title="Copy build code"><span>Build ${S.copied?"✅":"📋"}</span><b>${esc(buildCode)}</b></button>
   </div>
   <div class="maintabs">${mainTabs.map(([k,lab,badge])=>`<button data-maintab="${k}" class="${S.uiTab===k?"on":""}">${lab}${badge}</button>`).join("")}</div>
- </div>
- ${S.maxOvrInfo?`<div class="maxinfo">💎 Rating giữ nguyên <b>${S.maxOvrInfo.target}</b> · Stat 90+: <b style="color:#00e5e5">${S.maxOvrInfo.autoCount90} → ${S.maxOvrInfo.count90}</b> ${S.maxOvrInfo.targetsTotal?` · Target đạt <b style="color:#67e8f9">${S.maxOvrInfo.targetsMet}/${S.maxOvrInfo.targetsTotal}</b>`:""} · Precise ${S.maxOvrInfo.autoPrecise.toFixed(2)} → ${S.maxOvrInfo.precise.toFixed(2)}${S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise>0.005?` (hy sinh ${(S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise).toFixed(2)} precise lẻ)`:""}</div>`:""}
- ${S.uiTab==="target"
-   ?`<div class="targetsec" id="targetThresholds">${targetSec}</div>`
-   :`<div class="panel">${S.uiTab==="stats"?statsSec:S.uiTab==="boost"?boostSec:buildSec}</div>`}
  <div class="stickyfoot">
   <button class="max" id="bAuto">⚡ Auto Max</button>
   <button id="bMaxOvr" title="Giữ rating, tối đa stat 90+">💎 Max 90</button>
   <button class="tgt ${hasTargets?"on":""}" id="bTarget" title="${hasTargets?"Tối ưu theo target":"Đặt Target Thresholds"}">🎯 Target</button>
   <button class="save" id="btnSave">${esc(A.saveLabel||"💾 Save player")}</button>
- </div>`;
+ </div>
+ </div>
+ ${S.maxOvrInfo?`<div class="maxinfo">💎 Rating giữ nguyên <b>${S.maxOvrInfo.target}</b> · Stat 90+: <b style="color:#00e5e5">${S.maxOvrInfo.autoCount90} → ${S.maxOvrInfo.count90}</b> ${S.maxOvrInfo.targetsTotal?` · Target đạt <b style="color:#67e8f9">${S.maxOvrInfo.targetsMet}/${S.maxOvrInfo.targetsTotal}</b>`:""} · Precise ${S.maxOvrInfo.autoPrecise.toFixed(2)} → ${S.maxOvrInfo.precise.toFixed(2)}${S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise>0.005?` (hy sinh ${(S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise).toFixed(2)} precise lẻ)`:""}</div>`:""}
+ ${S.uiTab==="target"
+   ?`<div class="targetsec" id="targetThresholds">${targetSec}</div>`
+   :`<div class="panel">${S.uiTab==="stats"?statsSec:S.uiTab==="boost"?boostSec:buildSec}</div>`}`;
  bind();resize();scheduleSend();
 }
 function render(){try{renderInner()}catch(err){
