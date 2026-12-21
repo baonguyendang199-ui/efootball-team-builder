@@ -164,7 +164,8 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .targetsec{background:#101a2c;border:1px solid rgba(6,182,212,.35);border-radius:16px;padding:13px;margin-top:12px}
 .tgt-presets{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .tgt-presets button{border:1px solid rgba(6,182,212,.35);background:rgba(6,182,212,.1);color:#67e8f9;border-radius:10px;padding:9px 13px;font-weight:950;cursor:pointer}
-.tgt-presets button.run{background:linear-gradient(135deg,#0891b2,#06b6d4);color:#082f3a;border:0}
+.tgt-presets button.run{background:linear-gradient(135deg,#0891b2,#06b6d4);color:#082f3a;border:0;flex:1;min-width:118px;padding:13px 10px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+.tgt-presets button.run90{background:linear-gradient(135deg,#f59e0b,#facc15);color:#3a2a02;border:0;flex:1;min-width:118px;padding:13px 10px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
 .tgt-presets button:disabled{opacity:.3;cursor:not-allowed}
 .tgt-chip{display:inline-flex;gap:7px;align-items:center;background:rgba(6,182,212,.08);border:1px solid rgba(6,182,212,.3);border-radius:10px;padding:6px 9px;font-size:12px;margin:4px 4px 0 0}
 .tgt-chip button{background:none;border:0;color:#f87171;cursor:pointer;font-weight:950}
@@ -758,7 +759,8 @@ function renderInner(){
    <div class="tgt-presets"><span style="font-size:11px;font-weight:900;color:#93a7c4">QUICK SET ALL:</span>
     ${[85,90,95].map(v=>`<button data-tq="${v}">${v}</button>`).join("")}
     <button id="tClear">↩️ Clear All</button>
-    <button class="run" id="bRunTarget" ${!hasTargets?"disabled":""}>⚡ Run Optimization</button></div>
+    <button class="run" id="bAutoTarget" ${!hasTargets?"disabled":""}>⚡ Auto Max</button>
+    <button class="run90" id="bMaxOvrTarget">💎 Max 90</button></div>
    <div class="mini-grid">${relevant.map(st=>`<div class="mini" style="flex-direction:column;align-items:stretch">
      <span style="display:flex;justify-content:space-between"><span>${st}</span>
      ${S.targets[st]?`<button data-tdel="${st}" style="background:none;border:0;color:#f87171;cursor:pointer;font-weight:950">✕</button>`:""}</span>
@@ -883,7 +885,8 @@ function bind(){
  $("bFill").onclick=()=>optimize(true,false);const bm=$("bMaxOvr");if(bm)bm.onclick=()=>optimizeMaxOvr();
  $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){S.showTargets=true;render();
    const el=$("targetThresholds");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}else optimize(false,true)};
- const rt=$("bRunTarget");if(rt)rt.onclick=()=>optimize(false,true);
+ const rt=$("bAutoTarget");if(rt)rt.onclick=()=>optimize(false,true);
+ const r90=$("bMaxOvrTarget");if(r90)r90.onclick=()=>optimizeMaxOvr();
  $("bToggleTargets").onclick=()=>{S.showTargets=!S.showTargets;render()};
  document.querySelectorAll("[data-tdel]").forEach(b=>b.onclick=()=>{S.targets[b.dataset.tdel]=0;render()});
  document.querySelectorAll("[data-tone]").forEach(b=>b.onclick=()=>{const[st,v]=b.dataset.tone.split("|");S.targets[st]=+v;render()});
