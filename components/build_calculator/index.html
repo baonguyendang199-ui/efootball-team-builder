@@ -13,12 +13,19 @@ body{margin:0;background:transparent;color:#eef2f7}
 .hero{border-radius:18px;padding:16px;box-shadow:0 10px 28px rgba(0,0,0,.4);position:relative;overflow:hidden}
 .hero:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 85% -20%,rgba(255,255,255,.28),transparent 45%);pointer-events:none}
 .hero-in{display:flex;gap:16px;position:relative;z-index:1}
+.big{text-align:center;min-width:92px}
+.big .precise{font-size:44px;font-weight:950;line-height:1;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+.big .pos{font-size:18px;font-weight:900;letter-spacing:2px;margin-top:3px}
 .badge{display:inline-block;margin-top:7px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:7px;padding:3px 9px;font-size:11px;font-weight:900}
 .hero img{width:112px;height:140px;object-fit:contain;border-radius:11px;background:rgba(255,255,255,.1)}
 .noimg{width:112px;height:140px;border-radius:11px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:44px}
 .hero-info{flex:1;min-width:0}
 .name{font-size:24px;font-weight:950;line-height:1.12}
 .sub{opacity:.92;margin-top:4px;font-size:14px}.sub2{opacity:.78;font-size:13px;margin-top:2px}
+.keystats{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px}
+.ks{text-align:center}.ks b{display:block;font-size:21px}.ks span{font-size:10px;font-weight:900;opacity:.72;letter-spacing:1px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;position:relative;z-index:1}
+.chip{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:3px 10px;font-size:12px}
 .panel{margin-top:12px;background:linear-gradient(160deg,#101827,#0b1120);border:1px solid #26334d;border-radius:18px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.35)}
 .sec{font-size:12px;font-weight:950;letter-spacing:1.6px;color:#93a7c4;text-transform:uppercase;margin:16px 0 9px}
 .sec:first-child{margin-top:0}
@@ -38,6 +45,11 @@ body{margin:0;background:transparent;color:#eef2f7}
 input[type=range]{width:100%;appearance:none;-webkit-appearance:none;height:9px;border-radius:999px;margin:11px 0 3px;background:linear-gradient(90deg,#f59e0b var(--fill,0%),#26334d var(--fill,0%));outline:none}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:23px;height:23px;border-radius:50%;background:#fff;border:4px solid #f59e0b;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer}
 input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid #f59e0b;cursor:pointer}
+.btnrow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+button.act{border:0;border-radius:12px;padding:12px 6px;font-weight:950;font-size:14px;cursor:pointer;color:#fff;background:#24334f}
+button.act.primary{background:linear-gradient(135deg,#f59e0b,#eab308);color:#1c1202}
+button.act:disabled{opacity:.35;cursor:not-allowed}
+button.act:active{transform:scale(.97)}
 .boostgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .bcard{background:linear-gradient(160deg,#18263f,#111a2c);border:1px solid #2c3d5c;border-radius:14px;padding:11px}
 .bcard.craft{border-color:#7c5a10;background:linear-gradient(160deg,#2a2110,#17130a)}
@@ -85,6 +97,7 @@ summary{cursor:pointer;font-weight:950;font-size:14px}
 .mini input{width:58px;padding:6px}
 .smallbtns{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
 .smallbtns button{border:1px solid #33445f;background:#1a2942;color:#e2eaf6;border-radius:10px;padding:8px 12px;font-weight:900;cursor:pointer}
+.buildcode{margin-top:11px;background:#0d1626;border:1px dashed #3b4f73;border-radius:11px;padding:9px 12px;font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
 table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}
 th,td{padding:6px 5px;border-bottom:1px solid #22314c;text-align:right}
 th:first-child,td:first-child{text-align:left}
@@ -99,128 +112,66 @@ th{color:#93a7c4}
 .efield textarea{min-height:74px;resize:vertical}
 .egrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:11px}
 .egrid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px}
+.actionbar{display:grid;grid-template-columns:1fr 2fr;gap:9px;margin-top:14px}
 button.cancel{border:1px solid #3b4f73;background:#131e33;color:#e2eaf6;border-radius:13px;padding:14px;font-weight:950;font-size:15px;cursor:pointer}
 button.save{border:0;background:linear-gradient(135deg,#ef4444,#f43f5e);color:#fff;border-radius:13px;padding:14px;font-weight:950;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(244,63,94,.35)}
 button.save:active,button.cancel:active{transform:scale(.98)}
 @media(max-width:560px){.egrid{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){
- .hero{padding:13px}.hero-in{gap:11px}
- .hero img,.noimg{width:82px;height:104px}.name{font-size:19px}
+ .hero{padding:13px}.hero-in{gap:11px}.big{min-width:76px}.big .precise{font-size:34px}
+ .hero img,.noimg{width:82px;height:104px}.name{font-size:19px}.keystats{gap:11px}.ks b{font-size:17px}
  .grid2{grid-template-columns:1fr}.mgrgrid{grid-template-columns:1fr}
  .statgroups{grid-template-columns:1fr}.statrow{grid-template-columns:138px minmax(0,1fr) 38px}
+ .btnrow{grid-template-columns:1fr 1fr}.panel{padding:11px}
 }
 
+.actionbar2{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#090a0c;border:1px solid #26334d;border-radius:16px;padding:13px 15px;margin-top:12px}
+.ab-nums{display:flex;align-items:center;gap:16px}.ab-big{font-size:34px;font-weight:950;line-height:1}.ab-big span{font-size:17px;color:#64748b}
+.ab-lab{font-size:9px;font-weight:950;letter-spacing:2.5px;color:#7d90ad;text-transform:uppercase;margin-top:4px}
+.ab-precise{font-size:25px;font-weight:950;color:#818cf8;line-height:1}
+.ab-btns{display:grid;grid-template-columns:repeat(4,auto);gap:7px}
+.ab-btns button{border-radius:12px;padding:12px 15px;font-weight:950;font-size:12px;letter-spacing:1px;cursor:pointer;border:1px solid #33445f;background:#1a2942;color:#fff;text-transform:uppercase}
+.ab-btns button.max{background:linear-gradient(135deg,#4f46e5,#6366f1);border:0}
+.ab-btns button.tgt{background:rgba(16,185,129,.12);color:#34d399;border-color:rgba(16,185,129,.35)}
+.ab-btns button.tgt.on{background:#059669;color:#fff}
+.ab-btns button.rst{background:rgba(239,68,68,.1);color:#f87171;border-color:rgba(239,68,68,.25);padding:12px 13px}
+.ab-btns button:disabled{opacity:.35;cursor:not-allowed}
+.preview{background:#0e1017;border:1px solid #2c3d5c;border-radius:16px;padding:13px;margin-top:12px}
+.pv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.pv-title{font-size:13px;font-weight:950;letter-spacing:2px;text-transform:uppercase}
 .pv-sub{font-size:11px;color:#818cf8;font-family:ui-monospace,monospace;margin-top:3px}
+.rembadge{font-size:10px;font-weight:900;color:#34d399;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);border-radius:7px;padding:2px 7px;margin-left:6px}
+.copybtn{border:1px solid #33445f;background:#1a2942;color:#e2eaf6;border-radius:10px;padding:8px 12px;font-weight:900;cursor:pointer;font-size:11px;text-transform:uppercase}
+.summarybar{display:flex;justify-content:space-between;gap:9px;flex-wrap:wrap;align-items:center;background:#000;border:1px solid #26334d;border-radius:12px;padding:10px 12px;margin-top:11px}
+.codechip{font-family:ui-monospace,monospace;font-weight:950;background:rgba(99,102,241,.2);border:1px solid rgba(99,102,241,.4);border-radius:8px;padding:3px 10px}
+.boostchip{font-family:ui-monospace,monospace;font-weight:950;color:#fcd34d;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);border-radius:8px;padding:3px 10px}
+.autobadge{font-size:8px;background:rgba(245,158,11,.25);border-radius:4px;padding:1px 5px;margin-left:4px}
+.chipgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:11px}
+.gchip{border:1px solid #26334d;background:rgba(0,0,0,.4);border-radius:12px;padding:9px}
+.gchip.on{border-color:rgba(99,102,241,.55);background:linear-gradient(150deg,rgba(49,46,129,.55),#141624)}
+.gchip .gn{font-size:9px;font-weight:950;letter-spacing:1px;text-transform:uppercase;color:#93a7c4;display:flex;justify-content:space-between}
+.gchip.on .gn{color:#c7d2fe}.gchip .gv{font-size:23px;font-weight:950;font-family:ui-monospace,monospace}
+.stepbtns{display:flex;gap:5px}.stepbtns button{width:27px;height:27px;border-radius:8px;border:1px solid #33445f;background:#1a2942;color:#fff;font-weight:950;cursor:pointer}
+.stepbtns button:disabled{opacity:.25;cursor:not-allowed}
+.quickpv{margin-top:12px;padding-top:11px;border-top:1px solid rgba(255,255,255,.18);position:relative;z-index:1}
+.qp-head{display:flex;justify-content:space-between;font-size:9px;font-weight:950;letter-spacing:2px;text-transform:uppercase;opacity:.85}
+.qp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.qp-chip{font-size:10px;font-family:ui-monospace,monospace;font-weight:900;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:3px 7px}
+.qp-chip.on{background:rgba(99,102,241,.45);border-color:rgba(165,180,252,.7)}
 .affect{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .affect span{font-size:10px;background:rgba(0,0,0,.4);border:1px solid #26334d;border-radius:7px;padding:3px 7px;color:#93a7c4}
 .affect b{color:#e2eaf6}
 .targetsec{background:#101a2c;border:1px solid rgba(6,182,212,.35);border-radius:16px;padding:13px;margin-top:12px}
 .tgt-presets{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .tgt-presets button{border:1px solid rgba(6,182,212,.35);background:rgba(6,182,212,.1);color:#67e8f9;border-radius:10px;padding:9px 13px;font-weight:950;cursor:pointer}
+.tgt-presets button.run{background:linear-gradient(135deg,#0891b2,#06b6d4);color:#082f3a;border:0;flex:1;min-width:118px;padding:13px 10px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+.tgt-presets button.run90{background:linear-gradient(135deg,#f59e0b,#facc15);color:#3a2a02;border:0;flex:1;min-width:118px;padding:13px 10px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
 .tgt-presets button:disabled{opacity:.3;cursor:not-allowed}
+.tgt-chip{display:inline-flex;gap:7px;align-items:center;background:rgba(6,182,212,.08);border:1px solid rgba(6,182,212,.3);border-radius:10px;padding:6px 9px;font-size:12px;margin:4px 4px 0 0}
+.tgt-chip button{background:none;border:0;color:#f87171;cursor:pointer;font-weight:950}
 .mini .tpresets{display:flex;gap:4px}.mini .tpresets button{border:0;border-radius:6px;padding:3px 7px;background:#1a2942;color:#aebdd2;font-weight:900;cursor:pointer;font-size:10px}
 .mini .tpresets button.on{background:#06b6d4;color:#082f3a}
-
-@media(max-width:560px){
- html,body{overflow-x:hidden;max-width:100vw}
- .wrap{padding:0}
- .panel,.targetsec{padding:10px;border-radius:14px;margin-top:8px}
- button,.etab,.poschip,.seg button,.smallbtns button{min-height:44px}
- select,input,textarea{font-size:16px!important;min-height:44px}
- input[type=range]{height:28px;margin:8px 0 2px}
- input[type=range]::-webkit-slider-thumb{width:28px;height:28px}
- .statrow{grid-template-columns:118px minmax(0,1fr) 38px;font-size:12.5px}
- .tgt-presets button{min-height:44px}
- .mini .tpresets button{min-height:36px;padding:6px 10px}
- .sec{margin:12px 0 7px}
-}
-
-/* ===== Add/Upgrade compact (matching Calculator): hero summary + segmented tabs + sticky actions ===== */
-.verdictbox{padding:9px 12px;margin:2px 0 8px;border-radius:12px}
-.verdictbox .vt{font-size:16px}.verdictbox .vd,.verdictbox .vdup,.verdictbox .vinfo{font-size:12.5px;margin-top:2px}
-.hero{padding:11px 13px;border-radius:15px}
-.hero-in{align-items:center;gap:12px}
-.hero img,.noimg{width:58px;height:74px;border-radius:9px;font-size:28px}
-.hero-side{text-align:center;flex:0 0 auto}
-.hero-side .pos{font-size:19px;font-weight:950;letter-spacing:2px;line-height:1}
-.hero-side .badge{margin-top:6px}
-.name{font-size:20px}.sub{font-size:13px;margin-top:2px}.sub2{font-size:12.5px}
-.editwrap{margin-top:8px;background:linear-gradient(160deg,#101827,#0b1120);border:1px solid #26334d;border-radius:14px;padding:0 12px}
-.editwrap>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 2px;font-size:13.5px}
-.editwrap>summary::-webkit-details-marker{display:none}
-.editwrap>summary .chev{color:#7d90ad;font-size:12px;transition:transform .15s}
-.editwrap[open]>summary .chev{transform:rotate(180deg)}
-.editwrap .etabs{margin-top:2px}
-.editfoot{display:flex;justify-content:flex-end;padding:10px 0 12px}
-.editfoot .cancel{padding:10px 18px;font-size:13.5px}
-.stickyhead{position:sticky;top:0;z-index:60;background:#0b1120;padding:8px 0 0;margin-top:2px}
-.sumbar{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:#090a0c;border:1px solid #26334d;border-radius:13px;padding:8px 10px}
-.sum{text-align:center;min-width:0}
-.sum span{display:block;font-size:8.5px;font-weight:950;letter-spacing:1.6px;color:#7d90ad;text-transform:uppercase;white-space:nowrap}
-.sum b{display:block;font-size:21px;font-weight:950;line-height:1.15}
-.sum b small{font-size:12px;color:#64748b}
-.sum b.prec{color:#818cf8}.sum b.c90{color:#00e5e5}.sum b.over{color:#f87171}
-.codebtn{grid-column:1/-1;display:flex;align-items:center;gap:8px;border:1px solid rgba(99,102,241,.4);background:rgba(99,102,241,.14);color:#e2eaf6;border-radius:9px;padding:6px 10px;cursor:pointer;text-align:left;min-width:0}
-.codebtn span{font-size:8.5px;font-weight:950;letter-spacing:1.4px;color:#a5b4fc;text-transform:uppercase;white-space:nowrap}
-.codebtn b{font-family:ui-monospace,monospace;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.maintabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;background:#0d1626;border:1px solid #26334d;border-radius:12px;padding:3px;margin-top:7px}
-.maintabs button{border:0;background:transparent;color:#aebdd2;border-radius:9px;padding:10px 2px;font-weight:950;font-size:13px;cursor:pointer;white-space:nowrap}
-.maintabs button.on{background:linear-gradient(135deg,#4f46e5,#6366f1);color:#fff}
-.maintabs button .n{font-size:10px;background:rgba(6,182,212,.25);color:#67e8f9;border-radius:999px;padding:1px 6px;margin-left:3px}
-.maintabs button.on .n{background:rgba(255,255,255,.25);color:#fff}
-.maxinfo{margin-top:8px;background:rgba(6,182,212,.12);border:1px solid rgba(6,182,212,.4);border-radius:11px;padding:8px 11px;font-size:12.5px;line-height:1.5}
-.panel{margin-top:8px;padding:11px;border-radius:15px}
-.sec{margin:13px 0 7px}
-.posrow{padding-bottom:2px}.poschip{padding:6px 9px;min-width:52px;border-radius:10px}
-.pointsbar{height:10px}.pointsline{font-size:12.5px}
-.grid2{gap:7px;margin-top:9px}
-.slider-row{padding:7px 10px;border-radius:11px}
-.slider-head{font-size:12.5px}
-.affect{margin-top:5px;gap:4px}.affect span{font-size:9.5px;padding:2px 6px}
-.buildfoot{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.buildfoot button{border-radius:11px;padding:11px 6px;font-weight:950;font-size:13px;cursor:pointer;border:1px solid #33445f;background:#1a2942;color:#fff}
-.buildfoot button:disabled{opacity:.35;cursor:not-allowed}
-.boostgrid{gap:8px}.bcard{padding:9px 11px;border-radius:12px}
-.pips{margin-top:2px;min-height:15px;font-size:12px}
-.brow{margin-top:6px}.bstats{margin-top:5px;min-height:0}
-.mgrgrid{gap:8px}
-.statgroups{gap:10px 20px}
-.statgroup .ghead{margin-bottom:5px;font-size:11px}
-.statrows{gap:3px}
-.statrow{grid-template-columns:126px minmax(0,1fr) 34px;gap:7px;font-size:12px;line-height:1.2}
-.bar{height:6px}
-.statrow .sv{font-size:12.5px;padding:1px 0;border-radius:5px}
-.targetsec{margin-top:8px;padding:11px;border-radius:15px}
-.mini-grid{gap:6px;margin-top:9px}
-.mini{padding:5px 7px}
-details{margin-top:8px;padding:9px 11px}
-.tablescroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.stickyfoot{position:static;z-index:60;display:grid;grid-template-columns:1.25fr 1fr 1fr 1.15fr;gap:7px;background:rgba(9,10,12,.97);border:1px solid #26334d;border-radius:15px;padding:9px;margin-top:7px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
-.stickyfoot button{border-radius:11px;padding:13px 3px;font-weight:950;font-size:13px;cursor:pointer;border:1px solid #33445f;background:#1a2942;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stickyfoot button.max{background:linear-gradient(135deg,#4f46e5,#6366f1);border:0}
-.stickyfoot button.tgt{background:rgba(16,185,129,.12);color:#34d399;border-color:rgba(16,185,129,.35)}
-.stickyfoot button.tgt.on{background:#059669;color:#fff}
-.stickyfoot button.save{padding:13px 3px;font-size:13px;border-radius:11px}
-.stickyfoot button:active{transform:scale(.97)}
-@media(min-width:701px){
- .sumbar{grid-template-columns:repeat(4,110px) 1fr;align-items:center}
- .codebtn{grid-column:auto}
- .grid2{grid-template-columns:1fr 1fr}
- .mgrgrid{grid-template-columns:repeat(4,1fr)}
-}
-@media(max-width:560px){
- .hero{padding:10px 11px}.name{font-size:18px}
- .sumbar{padding:6px 8px;gap:4px}.sum b{font-size:18px}
- .codebtn{padding:4px 8px}.codebtn b{font-size:11.5px}
- .maintabs{margin-top:5px}.maintabs button{font-size:12.5px;padding:9px 1px}
- .statrow{grid-template-columns:122px minmax(0,1fr) 34px}
- .mgrgrid{grid-template-columns:1fr 1fr}
- .egrid{gap:8px}
- .efield input,.efield select,.efield textarea{padding:9px}
- .stickyfoot{padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
- .stickyfoot button{font-size:12px;padding:13px 1px;min-height:50px}
- .stickyfoot button.save{font-size:11.5px;padding:13px 1px;min-height:50px}
-}
+@media(max-width:560px){.ab-btns{grid-template-columns:repeat(4,1fr);width:100%}.ab-btns button{padding:12px 4px}.ab-big{font-size:28px}}
 </style></head><body>
 <div class="wrap" id="root"></div>
 <script>
@@ -613,7 +564,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
- S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;S.uiTab="build";S.editOpen=!String(S.edit.name||"").trim();S.baseOpen=false;S.breakOpen=false;
+ S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;
  S.sheetClubLeague={...(A.clubLeagueSheetMap||A.clubLeagueMap||{})};
  S.clubLeague={...(A.clubLeagueMap||{})};
  S.learnedClubLeague={};
@@ -672,9 +623,11 @@ function editHtml(){const e=S.edit,o=A.editOptions||{};
    ${F("Boosted Rating (1–7)",N("booster17",1,150))}
    ${F("Boosted Rating (8–10)",N("booster810",1,150))}
    ${F("Boosted Rating (11–23)",N("booster1123",1,150))}</div>`;
- return`<div class="etabs">${tabs.map((t,i)=>`<button class="etab ${S.editTab===i?"on":""}" data-etab="${i}">${t}</button>`).join("")}</div>
+ return`<div class="panel"><div class="sec">✏️ Chỉnh thông tin cầu thủ</div>
+  <div class="etabs">${tabs.map((t,i)=>`<button class="etab ${S.editTab===i?"on":""}" data-etab="${i}">${t}</button>`).join("")}</div>
   ${body}
-  <div class="editfoot"><button class="cancel" id="btnCancel">❌ Cancel</button></div>`}
+  <div class="actionbar"><button class="cancel" id="btnCancel">❌ Cancel</button>
+  <button class="save" id="btnSave">${esc(A.saveLabel||"💾 Save player")}</button></div></div>`}
 function renderInner(){
  if(!canCraft()&&(S.autoNormal||S.normal!=="Không có")){S.autoNormal=false;S.normal="Không có"}
  const points=Math.max(0,(S.level-1)*2),groups=groupsFor(S.pos);
@@ -685,15 +638,13 @@ function renderInner(){
  const norm={};if(S.normal!=="Không có")(A.boosters[S.normal]||[]).forEach(s=>norm[s]=1);
  const manually=!!S.manually;
  const hasTargets=Object.values(S.targets).some(v=>v>0);
- const nTargets=Object.values(S.targets).filter(v=>v>0).length;
- const count90=A.stats.filter(st=>finals[st]>=90).length;
- const buildCodeNumbers=groups.map(g=>S.build[g]||0).join("-");const buildCode=buildCodeNumbers+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");
+ const buildCodeNumbers=groups.map(g=>S.build[g]||0).join("-");const buildCode=buildCodeNumbers+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");const shortG=g=>g==="Lower Body Strength"?"Lower Body":g==="Aerial Strength"?"Aerial":g;
  const pl=A.player;
  S._precise=precise;
  if(S.ratingAuto)S.edit.rating=Math.floor(precise);
  S.edit.ratingManual=!S.ratingAuto;
  S.edit.position=S.pos;
- if(!["build","stats","target","boost"].includes(S.uiTab))S.uiTab="build";
+ const keyStats=[["Offensive Awareness","OFF"],["Ball Control","DRI"],["Finishing","FIN"],["Speed","SPD"],["Kicking Power","POW"],["Physical Contact","PHY"]];
  const typeLab={regular:"Regular",total:"Total Package",custom:"Riêng của thẻ"};
  const specCards=S.spec.map((x,i)=>{const stats=x.name!=="Không có"?(A.specialDefs[x.name]||[]):[];
   const t=x.name==="Total Package"?"total":(x.type==="custom"&&x.name!=="Không có"?"custom":"");
@@ -706,48 +657,66 @@ function renderInner(){
    <div class="bstats">${stats.length?esc(stats.join(" · ")):"Chưa chọn booster"}</div></div>`}).join("");
  const craft=A.payload.craft_slot;
  const relevant=A.stats.filter(st=>((st.startsWith("GK")||st==="Goalkeeping")===(S.pos==="GK"))||(S.pos==="GK"&&["Jump","Physical Contact","Speed","Acceleration"].includes(st)));
- const buildSec=`
+ $("root").innerHTML=`
+ <div id="verdictBox">${verdictInner(precise)}</div>
+ <div class="hero" style="background:${GRADS[S.edit.cardType]||pl.gradient}"><div class="hero-in">
+  <div class="big"><div class="precise">${precise.toFixed(2)}</div><div class="pos">${S.pos}</div>
+   <span class="badge">${esc(S.edit.cardType||pl.type)}</span></div>
+  ${pl.img?`<img src="${esc(pl.img)}">`:`<div class="noimg">👤</div>`}
+  <div class="hero-info"><div class="name" id="heroName">${esc(S.edit.name||pl.name)}</div>
+   <div class="sub" id="heroClub">⚽ ${esc(S.edit.club||pl.club)} · 🏴 ${esc(S.edit.nation||pl.nation)}</div>
+   <div class="sub2" id="heroLeague">🏆 ${esc(S.edit.league||pl.league)} · <span id="heroHeight">${S.height}cm</span> · Lv.<span id="heroLevel">${S.level}</span> · Lưu <span id="heroRating">${S.edit.rating}</span></div>
+   <div class="sub2" id="heroSec">Vị trí phụ: ${esc(S.edit.secondary||"—")}</div>
+   <div class="keystats">${keyStats.map(([s,l])=>`<div class="ks"><span>${l}</span><b style="color:${statTone(finals[s])};text-shadow:0 1px 6px rgba(0,0,0,.55)">${finals[s]}</b></div>`).join("")}</div>
+  </div></div>
+  <div class="chips">${pl.chips.map(c=>`<span class="chip">${esc(c)}</span>`).join("")}</div>
+  <div class="quickpv"><div class="qp-head"><span>Build Preview</span><span>${used} pts</span></div>
+   <div class="qp-chips"><span class="qp-chip on">${esc(buildCodeNumbers)}</span>
+   ${S.normal!=="Không có"?`<span class="qp-chip">⚡ Booster: ${esc(S.normal)}${S.autoNormal?'<span class="autobadge">AUTO</span>':""}</span>`:""}
+   ${groups.map(g=>`<span class="qp-chip ${(S.build[g]||0)>0?"on":""}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</span>`).join("")}
+   </div></div></div>
+ ${editHtml()}
+ <div class="panel">
+  <div class="actionbar2"><div class="ab-nums">
+    <div><div class="ab-big">${points-used} <span>/ ${points}</span></div><div class="ab-lab">${points-used>0?"🟢 ":""}Points còn lại</div></div>
+    <div><div class="ab-precise">${precise.toFixed(2)}</div><div class="ab-lab">Precise</div></div></div>
+   <div class="ab-btns">
+    <button class="max" id="bAuto">⚡ Auto Max</button>
+    <button id="bFill" ${!manually||points-used<=0?"disabled":""} title="Giữ build đang chỉnh, lấp điểm còn lại tối ưu">📈 Fill</button>
+    <button id="bMaxOvr" title="Giữ rating, tối đa stat 90+">💎 Max 90</button>
+    <button class="tgt ${hasTargets?"on":""}" id="bTarget" title="${hasTargets?"Tối ưu theo target":"Mở Target Thresholds để đặt mục tiêu"}">🎯 Target</button>
+    <button class="rst" id="bResetBuild" title="Reset build về 0">↩️</button></div></div>
+  ${S.maxOvrInfo?`<div style="margin-top:10px;background:rgba(6,182,212,.12);border:1px solid rgba(6,182,212,.4);border-radius:12px;padding:9px 12px;font-size:13px">💎 Rating giữ nguyên <b>${S.maxOvrInfo.target}</b> · Stat 90+: <b style="color:#00e5e5">${S.maxOvrInfo.autoCount90} → ${S.maxOvrInfo.count90}</b> ${S.maxOvrInfo.targetsTotal?` · Target đạt <b style="color:#67e8f9">${S.maxOvrInfo.targetsMet}/${S.maxOvrInfo.targetsTotal}</b>`:""} · Precise ${S.maxOvrInfo.autoPrecise.toFixed(2)} → ${S.maxOvrInfo.precise.toFixed(2)}${S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise>0.005?` (hy sinh ${(S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise).toFixed(2)} precise lẻ)`:""}</div>`:""}
+  <div class="preview"><div class="pv-head"><div>
+    <div class="pv-title">🧩 Build Preview <span style="color:#7d90ad;font-size:10px">(Cách nâng điểm)</span></div>
+    <div class="pv-sub">${used} / ${points} điểm đã dùng${points-used>0?`<span class="rembadge">Còn ${points-used} pts</span>`:""}</div></div>
+    <div style="display:flex;gap:7px"><button class="copybtn" id="bCopy">${S.copied?"✅ Đã sao chép":"📋 Copy Build"}</button>
+    <button class="copybtn" id="bScrollSliders">Kéo chi tiết ↓</button></div></div>
+   <div class="summarybar"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+     <span style="font-size:10px;font-weight:950;letter-spacing:1px;color:#93a7c4">BUILD CODE:</span>
+     <span class="codechip">${esc(buildCodeNumbers)}</span>
+     ${S.normal!=="Không có"?`<span class="boostchip">⚡ Booster: ${esc(S.normal)}${S.autoNormal?'<span class="autobadge">AUTO</span>':""}</span>`
+       :canCraft()?`<span class="qp-chip">⚡ Booster: None${S.autoNormal?" (Auto)":""}</span>`:""}</div>
+     <span style="font-family:ui-monospace,monospace;font-size:12px;color:#93a7c4">${esc(buildCode)}</span></div>
+   <div class="chipgrid">${groups.map(g=>{const v=S.build[g]||0;return`
+     <div class="gchip ${v>0?"on":""}"><div class="gn"><span>${esc(shortG(g))}</span>${v>0?`<span>+${v}</span>`:""}</div>
+     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px"><span class="gv">${v}</span>
+     <span class="stepbtns"><button data-step="${g}|-1" ${v<=0?"disabled":""}>−</button>
+     <button data-step="${g}|1" ${points-used<=0||v>=15?"disabled":""}>+</button></span></div></div>`}).join("")}
+     <div class="gchip ${S.normal!=="Không có"?"on":""}"><div class="gn"><span>⚡ Booster</span>
+      <span>${S.autoNormal?"AUTO":S.normal!=="Không có"?"+1":""}</span></div>
+      <select id="normalSel2" ${!canCraft()||S.autoNormal?"disabled":""} style="margin-top:7px">${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
+   </div></div>
+  <div class="sec">📍 Vị trí · rating mọi vị trí</div>
   <div class="posrow">${POS.map(p=>`<button class="poschip ${p===S.pos?"on":""}" data-pos="${p}"><b>${p}</b><span>${preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`).join("")}</div>
-  <div class="pointsbar" style="margin-top:9px"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
+  <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
+  <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
   <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b id="pointsRating">${S.edit.rating}</b></span></div>
-  <div class="grid2" id="progressionSliders">${groups.map(g=>{const v=S.build[g]||0;return`
+  <div class="grid2" id="progressionSliders" style="margin-top:11px">${groups.map(g=>{const v=S.build[g]||0;return`
    <div class="slider-row"><div class="slider-head"><span>${g}</span><span class="cost">${totalCost(v)} điểm</span><span class="val">${v}</span></div>
    <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%">
    <div class="affect">${(A.groups[g]||[]).map(st=>`<span style="color:${statTone(finals[st])}">${esc(st.slice(0,3).toUpperCase())} <b style="color:${statTone(finals[st])}">${finals[st]}</b></span>`).join("")}</div></div>`}).join("")}</div>
-  <div class="buildfoot">
-   <button id="bFill" ${!manually||points-used<=0?"disabled":""} title="Giữ build đang chỉnh, lấp điểm còn lại tối ưu">📈 Fill điểm còn lại</button>
-   <button id="bResetBuild" title="Reset build về 0">↩️ Reset build</button></div>`;
- const statsSec=`
-  ${hasTargets?`<div class="targetline" style="margin:0 0 9px">🎯 ${Object.entries(S.targets).filter(([,v])=>v>0).map(([st,v])=>`${finals[st]>=v?"✅":"❌"} <span style="color:${statTone(finals[st])}">${st}</span> <span class="fv" style="background:${statTone(finals[st])}">${finals[st]}</span>/${v}`).join(" · ")}</div>`:""}
-  <div class="statgroups">${STAT_GROUPS.map(([gname,gstats])=>`<div class="statgroup">
-   <div class="ghead">${gname}</div>
-   <div class="statrows">${gstats.filter(st=>A.stats.includes(st)).map(st=>`<div class="statrow"><span class="sn" style="color:${statTone(finals[st])}">${st}</span>
-   <span class="bar"><i style="width:${Math.min(100,finals[st]/105*100)}%;background:${statColor(finals[st])}"></i></span>
-   <span class="sv" style="background:${statTone(finals[st])}">${finals[st]}</span></div>`).join("")}</div></div>`).join("")}</div>
-  <details id="baseWrap" ${S.baseOpen?"open":""}><summary>📊 Chỉ số gốc (level 1) — sửa được</summary>
-   <div class="mini-grid">${A.stats.map(st=>`<div class="mini"><span>${st}</span>
-    <input type="number" min="1" max="99" value="${S.base[st]}" data-base="${st}"></div>`).join("")}
-    <div class="mini"><span>Weak Foot Accuracy</span>
-    <input type="number" min="0" max="3" value="${S.wfa}" id="wfa"></div></div></details>
-  <details id="breakWrap" ${S.breakOpen?"open":""}><summary>📋 Breakdown chỉ số</summary>
-   <div class="tablescroll"><table><tr><th>Chỉ số</th><th>Gốc</th><th>Nâng</th><th>Prof.</th><th>Mgr</th><th>Normal</th><th>Special</th><th>Cuối</th></tr>
-   ${A.stats.map(st=>{const bp=Math.min(S.base[st]+(prog[st]||0),99);return`<tr><td style="color:${statTone(finals[st])};font-weight:700">${st}</td><td>${S.base[st]}</td>
-    <td>${prog[st]||0}</td><td>${mgrBoost(bp,S.prof)}</td><td>${mgr[st]||0}</td><td>${norm[st]||0}</td>
-    <td>${spec[st]||0}</td><td><span class="fv" style="background:${statTone(finals[st])}">${finals[st]}</span></td></tr>`}).join("")}
-   <tr><td>Weak Foot Accuracy</td><td>${S.wfa}</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td><b>${S.wfa}</b></td></tr>
-   </table></div></details>`;
- const targetSec=`
-  <div class="pv-sub" style="margin:0 0 2px">${hasTargets?`${nTargets} mục tiêu · đạt ${Object.entries(S.targets).filter(([st,v])=>v>0&&finals[st]>=v).length}/${nTargets} — chạy bằng nút 🎯 Target ở dưới`:"Đặt ngưỡng tối thiểu, rồi chạy bằng nút 🎯 Target ở dưới (💎 Max 90 cũng tôn trọng target)"}</div>
-  <div class="tgt-presets"><span style="font-size:11px;font-weight:900;color:#93a7c4">QUICK SET ALL:</span>
-   ${[85,90,95].map(v=>`<button data-tq="${v}">${v}</button>`).join("")}
-   <button id="tClear">↩️ Clear All</button></div>
-  <div class="mini-grid">${relevant.map(st=>`<div class="mini" style="flex-direction:column;align-items:stretch">
-    <span style="display:flex;justify-content:space-between"><span style="color:${statTone(finals[st])}">${st} <b>${finals[st]}</b></span>
-    ${S.targets[st]?`<button data-tdel="${st}" style="background:none;border:0;color:#f87171;cursor:pointer;font-weight:950">✕</button>`:""}</span>
-    <span style="display:flex;gap:6px;align-items:center"><input type="number" min="0" max="120" value="${S.targets[st]||""}" placeholder="--" data-target="${st}">
-    <span class="tpresets">${[85,90,95].map(v=>`<button data-tone="${st}|${v}" class="${S.targets[st]===v?"on":""}">${v}</button>`).join("")}</span></span>
-   </div>`).join("")}</div>`;
- const boostSec=`
+  <div class="sec">✨ Booster</div>
   <div class="boostgrid">${specCards}
    <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span>
     ${S.single.stat!=="Không có"?`<span class="typebadge single">Single-stat</span>`:""}</div>
@@ -766,58 +735,76 @@ function renderInner(){
   </div>
   <div class="smallbtns"><button id="bResetBoost">↩️ Reset booster</button>
    <button id="bResetAll">♻️ Reset tất cả</button></div>
-  <div class="sec">🧑‍🏫 Manager · Level</div>
+  <div class="sec">🧑‍🏫 Manager</div>
   <div class="seg">${["none","85","88","89","90"].map(p=>`<button data-prof="${p}" class="${S.prof===p?"on":""}">${p==="none"?"OFF":p}</button>`).join("")}</div>
-  <div class="mgrgrid" style="margin-top:9px">
+  <div class="mgrgrid" style="margin-top:10px">
    <div class="field"><label>Manager boost 1 (+1)</label><select id="mgr1">${optList(["Không có",...A.stats],S.mgr1)}</select></div>
    <div class="field"><label>Manager boost 2 (+1)</label><select id="mgr2">${optList(["Không có",...A.stats],S.mgr2)}</select></div>
    <div class="field"><label>Level</label><input type="number" id="level" min="1" max="200" value="${S.level}" style="width:100%"></div>
    <div class="field"><label>Chiều cao (cm)</label><input type="number" id="height" min="100" max="250" value="${S.height}" style="width:100%"></div>
-  </div>`;
- const mainTabs=[["build","🧩 Build",""],["stats","📊 Stats",""],
-  ["target","🎯 Target",nTargets?`<span class="n">${nTargets}</span>`:""],
-  ["boost","✨ Boosters",activeCount()+(S.normal!=="Không có"?1:0)?`<span class="n">${activeCount()+(S.normal!=="Không có"?1:0)}</span>`:""]];
- $("root").innerHTML=`
- <div id="verdictBox">${verdictInner(precise)}</div>
- <div class="hero" style="background:${GRADS[S.edit.cardType]||pl.gradient}"><div class="hero-in">
-  ${pl.img?`<img src="${esc(pl.img)}">`:`<div class="noimg">👤</div>`}
-  <div class="hero-info"><div class="name" id="heroName">${esc(S.edit.name||pl.name)}</div>
-   <div class="sub" id="heroClub">⚽ ${esc(S.edit.club||pl.club)} · 🏴 ${esc(S.edit.nation||pl.nation)}</div>
-   <div class="sub2" id="heroLeague">🏆 ${esc(S.edit.league||pl.league)} · <span id="heroHeight">${S.height}cm</span> · Lv.<span id="heroLevel">${S.level}</span></div>
-   <div class="sub2" id="heroSec">Vị trí phụ: ${esc(S.edit.secondary||"—")}</div>
   </div>
-  <div class="hero-side"><div class="pos">${S.pos}</div>
-   <span class="badge">${esc(S.edit.cardType||pl.type)}</span></div>
- </div></div>
- <details class="editwrap" id="editWrap" ${S.editOpen?"open":""}>
-  <summary><span>✏️ Chỉnh thông tin cầu thủ</span><span class="chev">▾</span></summary>
-  ${editHtml()}</details>
- <div class="stickyhead">
-  <div class="sumbar">
-   <div class="sum"><span>Rating lưu</span><b id="heroRating">${S.edit.rating}</b></div>
-   <div class="sum"><span>Precise</span><b class="prec">${precise.toFixed(2)}</b></div>
-   <div class="sum"><span>Stat 90+</span><b class="c90">${count90}</b></div>
-   <div class="sum"><span>Points còn</span><b class="${points-used<0?"over":""}">${points-used}<small>/${points}</small></b></div>
-   <button class="codebtn" id="bCopy" title="Copy build code"><span>Build ${S.copied?"✅":"📋"}</span><b>${esc(buildCode)}</b></button>
+  <div class="sec">📊 Chỉ số cuối</div>
+  <div class="statgroups">${STAT_GROUPS.map(([gname,gstats])=>`<div class="statgroup">
+   <div class="ghead">${gname}</div>
+   <div class="statrows">${gstats.filter(st=>A.stats.includes(st)).map(st=>`<div class="statrow"><span class="sn" style="color:${statTone(finals[st])}">${st}</span>
+   <span class="bar"><i style="width:${Math.min(100,finals[st]/105*100)}%;background:${statColor(finals[st])}"></i></span>
+   <span class="sv" style="background:${statTone(finals[st])}">${finals[st]}</span></div>`).join("")}</div></div>`).join("")}</div>
+  ${hasTargets?`<div class="targetline">🎯 ${Object.entries(S.targets).filter(([,v])=>v>0).map(([st,v])=>`${finals[st]>=v?"✅":"❌"} <span style="color:${statTone(finals[st])}">${st}</span> <span class="fv" style="background:${statTone(finals[st])}">${finals[st]}</span>/${v}`).join(" · ")}</div>`:""}
+  <div class="targetsec" id="targetThresholds">
+   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div><div class="pv-title">🎯 Target Thresholds</div>
+    <div class="pv-sub">Precision System · ${hasTargets?Object.values(S.targets).filter(v=>v>0).length+" mục tiêu đang đặt":"chưa đặt mục tiêu"}</div></div>
+    <button class="copybtn" id="bToggleTargets">${S.showTargets?"✕ Close":"⚙️ Manage"}</button></div>
+   ${S.showTargets?`
+   <div class="tgt-presets"><span style="font-size:11px;font-weight:900;color:#93a7c4">QUICK SET ALL:</span>
+    ${[85,90,95].map(v=>`<button data-tq="${v}">${v}</button>`).join("")}
+    <button id="tClear">↩️ Clear All</button>
+    <button class="run" id="bAutoTarget" ${!hasTargets?"disabled":""}>⚡ Auto Max</button>
+    <button class="run90" id="bMaxOvrTarget">💎 Max 90</button></div>
+   <div class="mini-grid">${relevant.map(st=>`<div class="mini" style="flex-direction:column;align-items:stretch">
+     <span style="display:flex;justify-content:space-between"><span>${st}</span>
+     ${S.targets[st]?`<button data-tdel="${st}" style="background:none;border:0;color:#f87171;cursor:pointer;font-weight:950">✕</button>`:""}</span>
+     <span style="display:flex;gap:6px;align-items:center"><input type="number" min="0" max="120" value="${S.targets[st]||""}" placeholder="--" data-target="${st}">
+     <span class="tpresets">${[85,90,95].map(v=>`<button data-tone="${st}|${v}" class="${S.targets[st]===v?"on":""}">${v}</button>`).join("")}</span></span>
+    </div>`).join("")}</div>`
+   :hasTargets?`<div style="margin-top:9px">${Object.entries(S.targets).filter(([,v])=>v>0).slice(0,16).map(([st,v])=>
+     `<span class="tgt-chip">${esc(st.slice(0,10))} <b style="color:#22d3ee">${v}</b><button data-tdel="${st}">✕</button></span>`).join("")}
+     ${Object.values(S.targets).filter(v=>v>0).length>16?`<span class="tgt-chip">+${Object.values(S.targets).filter(v=>v>0).length-16} more</span>`:""}</div>`
+   :`<div style="text-align:center;padding:22px 10px;border:2px dashed #26334d;border-radius:16px;margin-top:11px">
+     <div style="font-size:30px">🎯</div><div style="font-weight:950;letter-spacing:2px;font-size:12px">NO TARGET THRESHOLDS SET</div>
+     <div style="font-size:11px;color:#7d90ad;margin-top:5px">Optimization will focus on Maximum OVR only</div></div>`}
+   <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:11px;color:#7d90ad">
+    <span>Optimization Engine</span><span style="color:#22d3ee;font-weight:900">● Precise Mode Active</span></div>
   </div>
-  <div class="maintabs">${mainTabs.map(([k,lab,badge])=>`<button data-maintab="${k}" class="${S.uiTab===k?"on":""}">${lab}${badge}</button>`).join("")}</div>
- <div class="stickyfoot">
-  <button class="max" id="bAuto">⚡ Auto Max</button>
-  <button id="bMaxOvr" title="Giữ rating, tối đa stat 90+">💎 Max 90</button>
-  <button class="tgt ${hasTargets?"on":""}" id="bTarget" title="${hasTargets?"Tối ưu theo target":"Đặt Target Thresholds"}">🎯 Target</button>
-  <button class="save" id="btnSave">${esc(A.saveLabel||"💾 Save player")}</button>
- </div>
- </div>
- ${S.maxOvrInfo?`<div class="maxinfo">💎 Rating giữ nguyên <b>${S.maxOvrInfo.target}</b> · Stat 90+: <b style="color:#00e5e5">${S.maxOvrInfo.autoCount90} → ${S.maxOvrInfo.count90}</b> ${S.maxOvrInfo.targetsTotal?` · Target đạt <b style="color:#67e8f9">${S.maxOvrInfo.targetsMet}/${S.maxOvrInfo.targetsTotal}</b>`:""} · Precise ${S.maxOvrInfo.autoPrecise.toFixed(2)} → ${S.maxOvrInfo.precise.toFixed(2)}${S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise>0.005?` (hy sinh ${(S.maxOvrInfo.autoPrecise-S.maxOvrInfo.precise).toFixed(2)} precise lẻ)`:""}</div>`:""}
- ${S.uiTab==="target"
-   ?`<div class="targetsec" id="targetThresholds">${targetSec}</div>`
-   :`<div class="panel">${S.uiTab==="stats"?statsSec:S.uiTab==="boost"?boostSec:buildSec}</div>`}`;
+  <details><summary>📊 Chỉ số gốc (level 1) — sửa được</summary>
+   <div class="mini-grid">${A.stats.map(st=>`<div class="mini"><span>${st}</span>
+    <input type="number" min="1" max="99" value="${S.base[st]}" data-base="${st}"></div>`).join("")}
+    <div class="mini"><span>Weak Foot Accuracy</span>
+    <input type="number" min="0" max="3" value="${S.wfa}" id="wfa"></div></div></details>
+  <details><summary>📋 Breakdown chỉ số</summary>
+   <table><tr><th>Chỉ số</th><th>Gốc</th><th>Nâng</th><th>Prof.</th><th>Mgr</th><th>Normal</th><th>Special</th><th>Cuối</th></tr>
+   ${A.stats.map(st=>{const bp=Math.min(S.base[st]+(prog[st]||0),99);return`<tr><td style="color:${statTone(finals[st])};font-weight:700">${st}</td><td>${S.base[st]}</td>
+    <td>${prog[st]||0}</td><td>${mgrBoost(bp,S.prof)}</td><td>${mgr[st]||0}</td><td>${norm[st]||0}</td>
+    <td>${spec[st]||0}</td><td><span class="fv" style="background:${statTone(finals[st])}">${finals[st]}</span></td></tr>`}).join("")}
+   <tr><td>Weak Foot Accuracy</td><td>${S.wfa}</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td><b>${S.wfa}</b></td></tr>
+   </table></details>
+  <div class="actionbar2"><div class="ab-nums">
+    <div><div class="ab-big">${points-used} <span>/ ${points}</span></div><div class="ab-lab">Points còn lại</div></div>
+    <div><div class="ab-precise">${precise.toFixed(2)}</div><div class="ab-lab">Precise</div></div></div>
+   <div class="ab-btns"><button class="max" id="bAuto2">⚡ Auto Max</button>
+    <button id="bFill2" ${!manually||points-used<=0?"disabled":""}>📈 Fill</button>
+    <button id="bMaxOvr2">💎 Max 90</button>
+    <button class="tgt ${hasTargets?"on":""}" id="bTarget2">🎯 Target</button>
+    <button class="rst" id="bResetBuild2">↩️</button></div></div>
+  <div class="actionbar"><button class="cancel" id="btnCancel2">❌ Cancel</button>
+  <button class="save" id="btnSave2">${esc(A.saveLabel||"💾 Save player")}</button></div>
+ </div>`;
  bind();resize();scheduleSend();
 }
 function render(){try{renderInner()}catch(err){
   try{$("root").innerHTML='<div style="background:rgba(231,76,60,.15);border:1px solid #e74c3c;border-radius:14px;padding:16px;color:#ffb3ab;font-size:14px;line-height:1.6"><b>⚠️ Panel calculator gặp lỗi hiển thị</b><br>'+esc(err&&err.message||err)+'<br><span style="opacity:.8">Hãy chụp màn hình này gửi lại để sửa. Dữ liệu cầu thủ không bị mất.</span></div>'}catch(_){}
   resize()}}
-function resize(){requestAnimationFrame(()=>{var r=document.getElementById("root");send("streamlit:setFrameHeight",{height:(r?r.scrollHeight:document.body.scrollHeight)+8})})}
+function resize(){requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:document.body.scrollHeight+8}))}
 function renderKeepFocus(el){const sel=el.id?"#"+el.id:
    el.dataset.specg!==undefined?`[data-specg="${el.dataset.specg}"]`:
    el.dataset.target!==undefined?`[data-target="${el.dataset.target}"]`:
@@ -825,9 +812,6 @@ function renderKeepFocus(el){const sel=el.id?"#"+el.id:
  render();if(sel){const n=document.querySelector(sel);
    if(n){n.focus();try{n.setSelectionRange(n.value.length,n.value.length)}catch(_){}}}}
 function bind(){
- document.querySelectorAll("[data-maintab]").forEach(b=>b.onclick=()=>{S.uiTab=b.dataset.maintab;render()});
- [["editWrap","editOpen"],["baseWrap","baseOpen"],["breakWrap","breakOpen"]].forEach(([id,k])=>{
-  const el=document.getElementById(id);if(el)el.ontoggle=()=>{S[k]=el.open}});
  document.querySelectorAll("[data-etab]").forEach(b=>b.onclick=()=>{S.editTab=+b.dataset.etab;render()});
  document.querySelectorAll("[data-edit]").forEach(i=>{
   i.oninput=()=>{
@@ -868,8 +852,7 @@ function bind(){
  bind2("bAuto2",()=>optimize(false,false));bind2("bMaxOvr2",()=>optimizeMaxOvr());bind2("bFill2",()=>optimize(true,false));
  bind2("bTarget2",()=>$("bTarget").click());
  bind2("bResetBuild2",()=>{Object.keys(A.groups).forEach(g=>S.build[g]=0);S.manually=false;render()});
- const doSave=()=>{if(!String(S.edit.name||"").trim()){S.editTab=0;S.editOpen=true;render();
-     const ew=document.getElementById("editWrap");if(ew)ew.scrollIntoView({behavior:"smooth",block:"center"});
+ const doSave=()=>{if(!String(S.edit.name||"").trim()){S.editTab=0;render();
      const n=document.querySelector('[data-edit="name"]');if(n){n.focus();n.style.borderColor="#ef4444"}return}
    sendState("save")};
  const doCancel=()=>sendState("cancel");
@@ -900,8 +883,8 @@ function bind(){
    if(!v||v<100||v>250)return;S.height=v;S.edit.height=String(v);renderKeepFocus(e.target)};
  $("bAuto").onclick=()=>optimize(false,false);
  $("bFill").onclick=()=>optimize(true,false);const bm=$("bMaxOvr");if(bm)bm.onclick=()=>optimizeMaxOvr();
- $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){S.showTargets=true;S.uiTab="target";render();
-   const el=document.getElementById("targetThresholds");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}else optimize(false,true)};
+ $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){S.showTargets=true;render();
+   const el=$("targetThresholds");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}else optimize(false,true)};
  const rt=$("bAutoTarget");if(rt)rt.onclick=()=>optimize(false,true);
  const r90=$("bMaxOvrTarget");if(r90)r90.onclick=()=>optimizeMaxOvr();
  $("bToggleTargets").onclick=()=>{S.showTargets=!S.showTargets;render()};
