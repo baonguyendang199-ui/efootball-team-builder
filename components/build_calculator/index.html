@@ -438,7 +438,7 @@ function optimize(respect,useTargets){const points=Math.max(0,(S.level-1)*2);
   if(!best||r.precise>best.precise)best={...r,cand:c}});
  Object.assign(S.build,best.build);S.ratingAuto=true;S.maxOvrInfo=null;if(!respect&&!useTargets)S.manually=false;if(S.autoNormal&&canCraft())S.normal=best.cand;render()}
 
-// 💎 Max90 + Target: rating > stats90 > target đạt > gần target > utility
+// 💎 Max90 + Target: rating > target đạt (ưu tiên cứng) > stats90 > gần target > utility
 const MO_WEIGHTS={GK:{Goalkeeping:3,"GK Reflexes":3,"GK Reach":3,"GK Catching":2,"GK Parrying":2,Jump:1,"Low Pass":1,"Lofted Pass":1},CB:{"Defensive Awareness":3,Tackling:3,Speed:2.5,Acceleration:2,"Physical Contact":2,Jump:1.5,Heading:1.5,"Defensive Engagement":1,Aggression:1,"Low Pass":1,Stamina:1},LB:{Speed:3,Acceleration:3,Stamina:2.5,"Defensive Awareness":2,Tackling:2,"Lofted Pass":2,"Ball Control":1,Dribbling:1,"Low Pass":1,"Physical Contact":1},RB:{Speed:3,Acceleration:3,Stamina:2.5,"Defensive Awareness":2,Tackling:2,"Lofted Pass":2,"Ball Control":1,Dribbling:1,"Low Pass":1,"Physical Contact":1},DMF:{"Defensive Awareness":3,Tackling:3,"Physical Contact":2,"Defensive Engagement":1.5,Aggression:1,"Low Pass":2,Speed:1.5,Acceleration:1.5,Stamina:2,"Ball Control":1},CMF:{"Low Pass":3,"Ball Control":2.5,"Tight Possession":2.5,Stamina:2.5,"Defensive Awareness":1.5,Tackling:1.5,"Lofted Pass":2,Speed:1,Acceleration:1,Dribbling:1.5,"Physical Contact":1},LMF:{Speed:3,Acceleration:3,"Lofted Pass":2.5,Stamina:2.5,"Ball Control":2,Dribbling:2,"Low Pass":1.5,"Defensive Awareness":1,Tackling:1,Curl:1},RMF:{Speed:3,Acceleration:3,"Lofted Pass":2.5,Stamina:2.5,"Ball Control":2,Dribbling:2,"Low Pass":1.5,"Defensive Awareness":1,Tackling:1,Curl:1},AMF:{"Ball Control":3,"Low Pass":3,"Tight Possession":2.5,Dribbling:2.5,Finishing:2,"Kicking Power":1.5,"Offensive Awareness":2,Acceleration:1.5,Balance:1.5,"Lofted Pass":1.5,Curl:1},LWF:{Speed:3,Acceleration:3,"Ball Control":2.5,Dribbling:2.5,"Tight Possession":2.5,Finishing:2,Curl:1.5,"Low Pass":1,"Lofted Pass":1,Balance:1.5,"Offensive Awareness":1.5},RWF:{Speed:3,Acceleration:3,"Ball Control":2.5,Dribbling:2.5,"Tight Possession":2.5,Finishing:2,Curl:1.5,"Low Pass":1,"Lofted Pass":1,Balance:1.5,"Offensive Awareness":1.5},SS:{Finishing:3,"Ball Control":2.5,"Tight Possession":2.5,"Offensive Awareness":2.5,"Low Pass":2,Acceleration:2,Balance:1.5,Dribbling:2,Speed:1.5,"Kicking Power":1},CF:{Finishing:3,"Offensive Awareness":3,Acceleration:2.5,Speed:2.5,"Ball Control":2,"Tight Possession":2,Balance:1.5,"Kicking Power":1.5,"Physical Contact":1.5,Heading:1,Jump:1,Dribbling:1}};
 const MO_THRESH=new Set(["Speed","Acceleration","Offensive Awareness","Defensive Awareness","Finishing","Low Pass","Lofted Pass","Heading","Curl","Goalkeeping","GK Catching","GK Parrying","GK Reflexes","GK Reach"]);
 function moUtility(st,v){if(st==="Aggression")return Math.min(v,95)*0.85;
@@ -448,7 +448,7 @@ function moUtility(st,v){if(st==="Aggression")return Math.min(v,95)*0.85;
   if(st.startsWith("GK")||st==="Goalkeeping")u+=(v>=91?2:0)+(v>=99?4:0);return u}
  return v<=95?v*0.9:85.5+(v-95)*0.5}
 function moTargetPart(st,f){const t=S.targets[st];if(!t)return 0;
- return (f>=t?1000:0)+10*Math.min(f,t)/t}
+ return (f>=t?10000000:0)+1000*Math.min(f,t)/t}
 function moObjective(finals){const w=MO_WEIGHTS[S.pos]||{};
  const den=A.stats.reduce((t,st)=>t+(w[st]||0.15),0);let o=0,c90=0,tm=0,tt=0;
  A.stats.forEach(st=>{const f=finals[st];if(f>=90)c90++;
