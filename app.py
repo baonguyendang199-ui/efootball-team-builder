@@ -6656,6 +6656,33 @@ def main():
                     _v = series.dropna()
                     if _v.empty or pd.isna(value): return float('nan')
                     return ((_v < value).sum() + 0.5*(_v == value).sum()) / len(_v) * 100
+
+                def _player_detail(_idx, _compare_idx=None):
+                    _pl = _adf.loc[_idx]; _pos = str(_pl['Position'])
+                    _same = _adf[_adf['Position'].astype(str) == _pos]
+                    _n90 = int((_pl[[f'F {_x}' for _x in _F_STAT_ORDER]] >= 90).sum())
+                    _n80 = int((_pl[[f'F {_x}' for _x in _F_STAT_ORDER]] >= 80).sum())
+                    st.markdown(f"#### 📋 {_pl['Player']} · {_pos} · Rating {_pl['Rating']}")
+                    st.caption(f"{_pl.get('Club','')} · {_n90} stat 90+ · {_n80} stat 80+ · phân vị so với {len(_same)} cầu thủ {_pos} và {len(_adf)} toàn kho")
+                    _radar([(_pl['Player'], [_pl[[f'F {_x}' for _x in _st]].mean() for _st in _fine.values()], '#00e5e5'),
+                            (f'TB {_pos}', [_gmean(_same, _st) for _st in _fine.values()], '#f59e0b')])
+                    _cmp = _adf.loc[_compare_idx] if _compare_idx is not None else None
+                    for _g, _stats in _groups.items():
+                        st.markdown(f"**{_g}**")
+                        _drows = []
+                        for _st in _stats:
+                            _val = _pl[f'F {_st}']
+                            _row = {'Chỉ số': _st,
+                                    'Giá trị': None if pd.isna(_val) else int(_val),
+                                    f'Phân vị {_pos}': round(_pct_rank2(_same[f'F {_st}'], _val)),
+                                    'Phân vị kho': round(_pct_rank2(_adf[f'F {_st}'], _val)),
+                                    f'TB {_pos}': round(_same[f'F {_st}'].mean(), 1)}
+                            if _cmp is not None:
+                                _cv = _cmp[f'F {_st}']
+                                _row[_cmp['Player']] = None if pd.isna(_cv) else int(_cv)
+                                _row['Chênh'] = int(_val - _cv) if pd.notna(_val) and pd.notna(_cv) else None
+                            _drows.append(_row)
+                        st.dataframe(pd.DataFrame(_drows), use_container_width=True, hide_index=True)
                 if _section.startswith("💎"):
                     st.caption("Rating thấp so với cùng vị trí nhưng chỉ số quan trọng của vị trí ở phân vị cao — điểm ngọc ẩn = phân vị chỉ số chính − phân vị rating.")
                     _pos_filter = st.selectbox("Vị trí", ['Tất cả'] + [x for x in _key_stats if x in set(_adf['Position'].astype(str))], key="gem_pos")
@@ -6673,7 +6700,7 @@ def main():
                         _score = _key_pct - _rating_pct
                         if _key_pct < 70 or _score <= 0: continue
                         _best = sorted(zip(_stats, _pcts), key=lambda x: -x[1])[:3]
-                        _rows.append({'Cầu thủ': _r['Player'], 'Vị trí': _pos, 'Rating': _r['Rating'],
+                        _rows.append({'_idx': _idx, 'Cầu thủ': _r['Player'], 'Vị trí': _pos, 'Rating': _r['Rating'],
                                       'Club': _r.get('Club',''), 'Phân vị chỉ số chính': round(_key_pct),
                                       'Phân vị rating': round(_rating_pct), 'Điểm ngọc ẩn': round(_score,1),
                                       'Nổi bật': ', '.join(f"{x} {int(_r[f'F {x}'])} (P{round(v)})" for x,v in _best)})
@@ -6681,7 +6708,10 @@ def main():
                         _gdf = pd.DataFrame(_rows).sort_values('Điểm ngọc ẩn', ascending=False).head(30)
                         for _, _r in _gdf.head(10).iterrows():
                             _bar(f"{_r['Cầu thủ']} · {_r['Vị trí']} · {_r['Rating']}", _r['Phân vị chỉ số chính'])
-                        st.dataframe(_gdf, use_container_width=True, hide_index=True)
+                        st.dataframe(_gdf.drop(columns=['_idx']), use_container_width=True, hide_index=True)
+                        _gem_sel = st.selectbox("Xem chi tiết chỉ số", list(_gdf['_idx']), key="gem_detail",
+                            format_func=lambda i: f"{_adf.at[i,'Player']} · {_adf.at[i,'Position']} · {_adf.at[i,'Rating']} · {_adf.at[i,'Club'] if 'Club' in _adf.columns else ''}")
+                        _player_detail(_gem_sel)
                     else:
                         st.info("Không có ngọc ẩn theo ngưỡng hiện tại.")
                 else:
@@ -6702,7 +6732,7 @@ def main():
                         _sim = max(0, 100 - _rmse * 4)
                         _closest = sorted(((x, abs(float(_pl[f'F {x}'])-float(_r[f'F {x}']))) for x in _stats
                                            if pd.notna(_pl[f'F {x}']) and pd.notna(_r[f'F {x}'])), key=lambda x: x[1])[:3]
-                        _rows.append({'Cầu thủ': _r['Player'], 'Vị trí': _r['Position'], 'Rating': _r['Rating'],
+                        _rows.append({'_idx': _idx, 'Cầu thủ': _r['Player'], 'Vị trí': _r['Position'], 'Rating': _r['Rating'],
                                       'Club': _r.get('Club',''), 'Giống %': round(_sim,1),
                                       'Chênh TB': round(sum(_diffs)/len(_diffs),1),
                                       'Giống nhất ở': ', '.join(f"{x} {int(_r[f'F {x}'])}" for x,_ in _closest)})
@@ -6711,7 +6741,10 @@ def main():
                         _sdf2 = pd.DataFrame(_rows).sort_values('Giống %', ascending=False).head(20)
                         for _, _r in _sdf2.head(10).iterrows():
                             _bar(f"{_r['Cầu thủ']} · {_r['Vị trí']} · {_r['Rating']}", _r['Giống %'], suffix='%')
-                        st.dataframe(_sdf2, use_container_width=True, hide_index=True)
+                        st.dataframe(_sdf2.drop(columns=['_idx']), use_container_width=True, hide_index=True)
+                        _sim_sel = st.selectbox("Xem chi tiết chỉ số", list(_sdf2['_idx']), key="similar_detail",
+                            format_func=lambda i: f"{_adf.at[i,'Player']} · {_adf.at[i,'Position']} · {_adf.at[i,'Rating']} · {_adf.at[i,'Club'] if 'Club' in _adf.columns else ''}")
+                        _player_detail(_sim_sel, _sel_idx)
                     else:
                         st.info("Không đủ dữ liệu để so sánh.")
 
