@@ -177,7 +177,27 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 <script>
 const send=(type,data)=>window.parent.postMessage({isStreamlitMessage:true,type,...data},"*");
 let A=null,S=null,lastKey=null,sendTimer=null,lastSentHash="";
-function sendState(action){const payload={edit:{...S.edit},precise:S._precise||null};
+function currentBuildPayload(){try{
+ const{precise,finals}=preciseFor(S.pos,S.build,fixedFor(S.normal));
+ const groups=groupsFor(S.pos);
+ const code=groups.map(g=>S.build[g]||0).join("-")+(S.normal!=="Không có"?` Booster: ${S.normal}`:"");
+ const spec=i=>S.spec[i]||{name:"Không có",grade:2};
+ const targets={};Object.entries(S.targets||{}).forEach(([k,v])=>{if(v>0)targets[k]=v});
+ return{v:1,progression:{...S.build},normalBooster:S.normal,autoNormalBooster:!!S.autoNormal,
+  specialBooster:spec(0).name==="Không có"?"":spec(0).name,specialBoosterGrade:spec(0).grade,
+  specialBoosterStats:A.specialDefs[spec(0).name]||[],
+  specialBooster2:spec(1).name==="Không có"?"":spec(1).name,specialBoosterGrade2:spec(1).grade,
+  specialBooster2Stats:A.specialDefs[spec(1).name]||[],
+  specialBooster3Stat:S.single.stat==="Không có"?"":S.single.stat,specialBoosterGrade3:S.single.grade,
+  squadLinkBooster:S.spec.some(x=>x.squad_link),hasCraftSlot:A.payload.craft_slot!=null,
+  proficiency:S.prof,managerBoostStat1:S.mgr1,managerBoostStat2:S.mgr2,
+  position:S.pos,level:S.level,height:S.height,customMaxPoints:null,weakFootAccuracy:S.wfa,
+  targetStats:targets,precise,finalStats:finals,
+  stats90:Object.values(finals).filter(v=>v>=90).length,
+  stats80:Object.values(finals).filter(v=>v>=80).length,
+  code,savedAt:new Date().toISOString()};
+}catch(e){return null}}
+function sendState(action){const payload={edit:{...S.edit},precise:S._precise||null,build:currentBuildPayload()};
  if(action){payload.action=action;payload.nonce=Date.now()+"-"+Math.random().toString(36).slice(2,9)}
  const h=JSON.stringify(payload);if(!action&&h===lastSentHash)return;lastSentHash=h;
  send("streamlit:setComponentValue",{value:payload})}

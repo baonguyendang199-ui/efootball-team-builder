@@ -890,6 +890,48 @@ def save_data_to_gsheet(df):
         return False
 
 
+_F_STAT_ORDER = [
+    'Offensive Awareness', 'Ball Control', 'Dribbling', 'Tight Possession',
+    'Low Pass', 'Lofted Pass', 'Finishing', 'Heading', 'Place Kicking', 'Curl',
+    'Defensive Awareness', 'Defensive Engagement', 'Tackling', 'Aggression',
+    'Goalkeeping', 'GK Catching', 'GK Parrying', 'GK Reflexes', 'GK Reach',
+    'Speed', 'Acceleration', 'Kicking Power', 'Jump', 'Physical Contact',
+    'Balance', 'Stamina',
+]
+
+
+def _build_sheet_fields(build):
+    """Build JSON + cột F (chỉ số cuối) từ một build dict.
+
+    Cả tab Build Calculator lẫn panel Add/Upgrade đều gửi finalStats
+    (26 chỉ số cuối) kèm build; ghi luôn F cùng lúc với Build để cầu
+    thủ thêm/lưu sau đợt batch không bị trống chỉ số (Ibrahimović
+    23/12/2026). Build cũ không có finalStats thì chỉ ghi Build.
+    """
+    fields = {'Build': json.dumps(build, ensure_ascii=False, separators=(',', ':'))}
+    finals = build.get('finalStats') if isinstance(build, dict) else None
+    if isinstance(finals, dict) and all(s in finals for s in _F_STAT_ORDER):
+        vals = [int(finals[s]) for s in _F_STAT_ORDER]
+        for stat, val in zip(_F_STAT_ORDER, vals):
+            fields[f'F {stat}'] = val
+        precise = build.get('precise')
+        fields['F Precise'] = precise if isinstance(precise, (int, float)) else ''
+        fields['F Rating'] = int(precise // 1) if isinstance(precise, (int, float)) else ''
+        fields['F Stats90'] = sum(1 for v in vals if v >= 90)
+        fields['F Stats80'] = sum(1 for v in vals if v >= 80)
+        fields['F Build Code'] = str(build.get('code') or '')
+        booster = str(build.get('normalBooster') or '')
+        fields['F Booster'] = '' if booster in ('Không có', 'None') else booster
+    return fields
+
+
+def _write_build_fields(df, idx, build):
+    for col, val in _build_sheet_fields(build).items():
+        if col not in df.columns:
+            df[col] = ''
+        df.at[idx, col] = val
+
+
 def apply_saved_build(df, player_id, build):
     """Ghi build (dict) vào cột Build của cầu thủ khớp Player ID
     (fallback: Player URL chứa id). Trả về (new_df, player_name) hoặc
@@ -909,7 +951,7 @@ def apply_saved_build(df, player_id, build):
     if not mask.any():
         return None, None
     idx = new_df.index[mask][0]
-    new_df.at[idx, 'Build'] = json.dumps(build, ensure_ascii=False, separators=(',', ':'))
+    _write_build_fields(new_df, idx, build)
     return new_df, str(new_df.at[idx, 'Player'])
 
 # --- SKILLS PRIORITY SYSTEM ---
@@ -7620,6 +7662,7 @@ def main():
 
 
                 _comp_action = None
+                _panel_build = None
                 if _payload:
                     _special_defs = {'Total Package': _CALC_ALL_STATS}
                     _special_defs.update(dict(_CALC_NORMAL_BOOSTERS))
@@ -7722,6 +7765,8 @@ def main():
                                     _merged_learned[_lc] = _ll
                             st.session_state['club_league_learned'] = _merged_learned
                         st.session_state[_edit_key] = _comp_value['edit']
+                        if isinstance(_comp_value.get('build'), dict):
+                            st.session_state[_edit_key + '_build'] = _comp_value['build']
                         _cur_edit = {**_edit_defaults, **_comp_value['edit']}
                         _act = _comp_value.get('action')
                         _nonce = _comp_value.get('nonce')
@@ -7748,6 +7793,7 @@ def main():
                     is_bench_val = bool(_cur_edit.get('isBench', False))
                     cancel_btn = _comp_action == 'cancel'
                     save_btn = _comp_action == 'save'
+                    _panel_build = st.session_state.get(_edit_key + '_build')
 
                 if not _payload:
                     st.divider()
@@ -8028,6 +8074,8 @@ def main():
                                 new_df.at[old_idx, 'Booster Rating 11-23'] = booster_11_23 if booster_enabled else 0
                                 if 'Is Bench' in new_df.columns:
                                     new_df.at[old_idx, 'Is Bench'] = is_bench_val
+                                if isinstance(_panel_build, dict):
+                                    _write_build_fields(new_df, old_idx, _panel_build)
                                 
                                 try:
                                     if save_data_to_gsheet(new_df):
@@ -8082,6 +8130,8 @@ def main():
                                 }
                                 
                                 new_df = pd.concat([new_df, pd.DataFrame([new_player])], ignore_index=True)
+                                if isinstance(_panel_build, dict):
+                                    _write_build_fields(new_df, new_df.index[-1], _panel_build)
                                 
                                 try:
                                     if save_data_to_gsheet(new_df):
@@ -8131,6 +8181,8 @@ def main():
                             }
 
                             new_df = pd.concat([df, pd.DataFrame([new_player])], ignore_index=True)
+                            if isinstance(_panel_build, dict):
+                                _write_build_fields(new_df, new_df.index[-1], _panel_build)
 
                             try:
                                 if save_data_to_gsheet(new_df):
