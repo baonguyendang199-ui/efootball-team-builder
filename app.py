@@ -6574,10 +6574,68 @@ def main():
                     unsafe_allow_html=True)
             _section = st.radio(
                 "Mục phân tích",
-                ["🏟️ Hồ sơ đội hình", "📐 Chuẩn theo vị trí", "🌟 Cầu thủ dị biệt", "📊 Phân bổ 90+"],
+                ["👤 Cầu thủ", "🏟️ Hồ sơ đội hình", "📐 Chuẩn theo vị trí", "🌟 Cầu thủ dị biệt", "📊 Phân bổ"],
                 horizontal=True, label_visibility="collapsed", key="analysis_section")
 
-            if _section.startswith("🏟️"):
+            if _section.startswith("👤"):
+                def _pct_rank(series, value):
+                    _v = series.dropna()
+                    if _v.empty or pd.isna(value): return float('nan')
+                    return ((_v < value).sum() + 0.5*(_v == value).sum()) / len(_v) * 100
+                _sorted = _adf.sort_values('Rating', ascending=False)
+                _opts = list(_sorted.index)
+                _sel_idx = st.selectbox(
+                    "Cầu thủ", _opts, key="analysis_player",
+                    format_func=lambda i: f"{_adf.at[i,'Player']} · {_adf.at[i,'Position']} · {_adf.at[i,'Rating']} · {_adf.at[i,'Club'] if 'Club' in _adf.columns else ''}")
+                _pl = _adf.loc[_sel_idx]
+                _pos = str(_pl['Position'])
+                _same = _adf[_adf['Position'].astype(str) == _pos]
+                _n90 = int((_pl[[f'F {_x}' for _x in _F_STAT_ORDER]] >= 90).sum())
+                st.markdown(f"### {_pl['Player']} · {_pos} · Rating {_pl['Rating']}")
+                st.caption(f"So với {len(_same)} cầu thủ cùng vị trí {_pos} và {len(_adf)} cầu thủ toàn kho · { _n90} stat 90+ · Phân vị 90 = hơn khoảng 90% nhóm so sánh (top 10%)")
+                # Radar: player vs position average by group
+                _pl_groups = [_pl[[f'F {_x}' for _x in _stats]].mean() for _stats in _fine.values()]
+                _pos_groups = [_gmean(_same, _stats) for _stats in _fine.values()]
+                _radar([(_pl['Player'], _pl_groups, '#00e5e5'),
+                        (f'TB {_pos}', _pos_groups, '#f59e0b')])
+                # Group percentile bars
+                st.markdown("**Phân vị theo nhóm — so với cùng vị trí / toàn kho**")
+                _grow = []
+                for (_g, _stats), _gv in zip(_fine.items(), _pl_groups):
+                    _same_scores = _same[[f'F {_x}' for _x in _stats]].mean(axis=1)
+                    _all_scores = _adf[[f'F {_x}' for _x in _stats]].mean(axis=1)
+                    _pp, _pa = _pct_rank(_same_scores, _gv), _pct_rank(_all_scores, _gv)
+                    _grow.append({'Nhóm': _g, 'Điểm TB': round(_gv,1),
+                                  f'Phân vị {_pos}': round(_pp), 'Phân vị toàn kho': round(_pa)})
+                    _bar(f"{_g} · kho { _pa:.0f}", _pp)
+                st.dataframe(pd.DataFrame(_grow), use_container_width=True, hide_index=True)
+                # Per-stat table + strengths/weaknesses
+                _srows = []
+                for _st in _F_STAT_ORDER:
+                    _val = _pl[f'F {_st}']
+                    _srows.append({'Chỉ số': _st, 'Giá trị': None if pd.isna(_val) else int(_val),
+                                   f'Phân vị {_pos}': round(_pct_rank(_same[f'F {_st}'], _val)),
+                                   'Phân vị toàn kho': round(_pct_rank(_adf[f'F {_st}'], _val)),
+                                   f'TB {_pos}': round(_same[f'F {_st}'].mean(),1),
+                                   'Chênh TB vị trí': round(_val - _same[f'F {_st}'].mean(),1) if pd.notna(_val) else None})
+                _sdf = pd.DataFrame(_srows)
+                _relevant = _sdf if _pos == 'GK' else _sdf[~_sdf['Chỉ số'].isin(_fine['Thủ môn'])]
+                _pc = f'Phân vị {_pos}'
+                _strong = _relevant.nlargest(5, _pc)
+                _weak = _relevant.nsmallest(5, _pc)
+                _c1, _c2 = st.columns(2)
+                with _c1:
+                    st.markdown("**💪 Điểm mạnh** (phân vị vị trí cao nhất)")
+                    for _, _r in _strong.iterrows():
+                        _bar(f"{_r['Chỉ số']} {_r['Giá trị']}", _r[_pc])
+                with _c2:
+                    st.markdown("**⚠️ Điểm yếu** (phân vị vị trí thấp nhất)")
+                    for _, _r in _weak.iterrows():
+                        _bar(f"{_r['Chỉ số']} {_r['Giá trị']}", _r[_pc])
+                st.markdown("**Phân vị từng chỉ số**")
+                st.dataframe(_sdf, use_container_width=True, hide_index=True)
+
+            elif _section.startswith("🏟️"):
                 _squad = st.session_state.get('last_built_squad') or st.session_state.get('analysis_squad')
                 if not _squad:
                     with st.spinner("Đang build đội mạnh nhất để phân tích…"):
