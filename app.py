@@ -8720,6 +8720,7 @@ def main():
                 "build": str(row.get('Build', '') or '').strip(),
                 "stats": _row_f_stats(row),
                 "stats90": _row_f_num(row, 'F Stats90'),
+                "stats80": _row_f_num(row, 'F Stats80'),
                 "precise": _row_f_num(row, 'F Precise'),
             }
             for _, row in df.iterrows()
