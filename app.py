@@ -5487,7 +5487,7 @@ def main():
         # 3. Menu điều hướng
         main_menu = st.radio(
             "📑 Navigation",
-            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🧮 Build Calculator"],
+            ["📊 Overview", "👥 Manage Players", "📈 Phân tích Stats", "🎮 Manage Skills", "🧮 Build Calculator"],
             index=0
         )
 
@@ -5509,6 +5509,9 @@ def main():
                 st.session_state.current_tab = "add"
             else:
                 st.session_state.current_tab = "players"
+
+        elif main_menu == "📈 Phân tích Stats":
+            st.session_state.current_tab = "analysis"
 
         elif main_menu == "🎮 Manage Skills":
             st.session_state.current_tab = "skills"
@@ -6499,6 +6502,151 @@ def main():
                                     st.rerun()
                             except Exception as e:
                                 st.error(f"Error: {e}")
+
+    elif current_tab == 'analysis':
+        st.header("📈 Phân tích Stats")
+        _adf = df.copy()
+        for _s in _F_STAT_ORDER:
+            _c = f'F {_s}'
+            _adf[_c] = pd.to_numeric(_adf[_c], errors='coerce') if _c in _adf.columns else pd.NA
+        _adf = _adf[_adf[[f'F {_s}' for _s in _F_STAT_ORDER]].notna().any(axis=1)]
+        if _adf.empty:
+            st.warning("Chưa có chỉ số F đã lưu.")
+        else:
+            _groups = {
+                'Tấn công': _F_STAT_ORDER[:10],
+                'Phòng ngự': _F_STAT_ORDER[10:19],
+                'Thể chất': _F_STAT_ORDER[19:],
+            }
+            def _bar(label, value, ref=None, suffix=''):
+                _v = 0 if pd.isna(value) else float(value)
+                _pct = max(0, min(100, _v))
+                _color = '#00e5e5' if _v >= 90 else '#3dff2e' if _v >= 80 else '#ffd21f' if _v >= 70 else '#ff2b2b'
+                _delta = ''
+                if ref is not None and pd.notna(ref):
+                    _d = _v - float(ref)
+                    _delta = f" <span style='color:{'#3dff2e' if _d>=0 else '#ff2b2b'}'>{_d:+.1f}</span>"
+                st.markdown(
+                    f"<div style='display:flex;align-items:center;gap:8px;margin:3px 0'>"
+                    f"<div style='flex:0 0 42%;font-size:13px'>{label}</div>"
+                    f"<div style='flex:1;background:#1e293b;border-radius:6px;height:10px;overflow:hidden'>"
+                    f"<div style='width:{_pct}%;height:100%;background:{_color}'></div></div>"
+                    f"<div style='flex:0 0 74px;text-align:right;font-size:13px'><b>{_v:.1f}{suffix}</b>{_delta}</div></div>",
+                    unsafe_allow_html=True)
+            _section = st.radio(
+                "Mục phân tích",
+                ["🏟️ Hồ sơ đội hình", "📐 Chuẩn theo vị trí", "🌟 Cầu thủ dị biệt", "📊 Phân bổ 90+"],
+                horizontal=True, label_visibility="collapsed", key="analysis_section")
+
+            if _section.startswith("🏟️"):
+                _squad = st.session_state.get('last_built_squad') or st.session_state.get('analysis_squad')
+                if not _squad:
+                    with st.spinner("Đang build đội mạnh nhất để phân tích…"):
+                        try:
+                            _fname, _squad = find_best_formation_for_team(df, 'rating_desc', None, None)
+                            st.session_state['analysis_squad'] = _squad
+                            st.session_state['analysis_formation'] = _fname
+                        except Exception:
+                            _squad = []
+                _ids_start, _ids_all = [], []
+                for _p in (_squad or []):
+                    if _p.get('Player') == '---':
+                        continue
+                    _pid = str((_p.get('Data') or {}).get('Player ID', '')).strip()
+                    if _pid:
+                        _ids_all.append(_pid)
+                        if _p.get('Is_Starter'):
+                            _ids_start.append(_pid)
+                _adf['_pid'] = _adf['Player ID'].astype(str).str.strip()
+                _start = _adf[_adf['_pid'].isin(_ids_start)]
+                _all23 = _adf[_adf['_pid'].isin(_ids_all)]
+                if _start.empty:  # fallback: 11 rating cao nhất
+                    _start = _adf.nlargest(11, 'Rating'); _all23 = _adf.nlargest(23, 'Rating')
+                st.caption(f"Đội mạnh nhất {st.session_state.get('analysis_formation','')} · đá chính {len(_start)} · cả đội {len(_all23)} · số phụ là chênh so với trung bình toàn kho")
+                _cols = st.columns(3)
+                for _col, (_g, _stats) in zip(_cols, _groups.items()):
+                    with _col:
+                        _v = _start[[f'F {_s}' for _s in _stats]].mean().mean()
+                        _r = _adf[[f'F {_s}' for _s in _stats]].mean().mean()
+                        st.metric(_g, f"{_v:.1f}", f"{_v-_r:+.1f} so với kho")
+                for _g, _stats in _groups.items():
+                    st.markdown(f"**{_g}** — đá chính / cả 23")
+                    for _s in _stats:
+                        _bar(f"{_s} · 23: {_all23[f'F {_s}'].mean():.1f}",
+                             _start[f'F {_s}'].mean(), _adf[f'F {_s}'].mean())
+
+            elif _section.startswith("📐"):
+                _positions = [p for p in ['GK','CB','LB','RB','DMF','CMF','AMF','LMF','RMF','LWF','RWF','SS','CF']
+                              if p in set(_adf['Position'].astype(str))]
+                _pos = st.selectbox("Vị trí", _positions, key="analysis_pos")
+                _pdf = _adf[_adf['Position'].astype(str) == _pos]
+                st.caption(f"{_pos}: {len(_pdf)} cầu thủ · chuẩn = trung bình / trung vị / top 25% / cao nhất")
+                _rows = []
+                for _s in _F_STAT_ORDER:
+                    _v = _pdf[f'F {_s}'].dropna()
+                    if _v.empty: continue
+                    _top = _pdf.loc[_v.idxmax()]
+                    _rows.append({'Chỉ số': _s, 'Trung bình': round(_v.mean(),1),
+                                  'Trung vị': round(_v.median(),1),
+                                  'Top 25%': round(_v.quantile(.75),1),
+                                  'Cao nhất': int(_v.max()),
+                                  'Người cao nhất': _top['Player'],
+                                  '% ≥90': round((_v>=90).mean()*100,1)})
+                st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
+
+            elif _section.startswith("🌟"):
+                _stat = st.selectbox("Chỉ số", list(_F_STAT_ORDER), index=_F_STAT_ORDER.index('Speed'),
+                                     key="analysis_outlier_stat")
+                _top = _adf.nlargest(10, f'F {_stat}')
+                st.markdown(f"**Top 10 {_stat}**")
+                for _, _r in _top.iterrows():
+                    _bar(f"{_r['Player']} · {_r['Position']} · {_r['Rating']}", _r[f'F {_stat}'],
+                         _adf[f'F {_stat}'].mean())
+                st.markdown("**Vua từng chỉ số**")
+                _rows = []
+                for _s in _F_STAT_ORDER:
+                    _i = _adf[f'F {_s}'].idxmax(); _r = _adf.loc[_i]
+                    _rows.append({'Chỉ số': _s, 'Cầu thủ': _r['Player'], 'Vị trí': _r['Position'],
+                                  'Rating': _r['Rating'], 'Giá trị': int(_r[f'F {_s}'])})
+                st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
+
+            else:
+                _adf['_n90'] = (_adf[[f'F {_s}' for _s in _F_STAT_ORDER]] >= 90).sum(axis=1)
+                st.markdown("**Theo vị trí**")
+                _rows = []
+                for _pos, _g in _adf.groupby(_adf['Position'].astype(str)):
+                    _rows.append({'Vị trí': _pos, 'Số thẻ': len(_g),
+                                  'Stats 90+ TB/thẻ': round(_g['_n90'].mean(),2),
+                                  'Tổng Stats 90+': int(_g['_n90'].sum()),
+                                  'Thẻ nhiều 90+ nhất': int(_g['_n90'].max())})
+                _rdf = pd.DataFrame(_rows).sort_values('Stats 90+ TB/thẻ', ascending=False)
+                st.dataframe(_rdf, use_container_width=True, hide_index=True)
+                st.markdown("**Theo chỉ số — phân bổ theo khoảng**")
+                _buckets = [('<60', lambda v: v < 60), ('60–69', lambda v: (v>=60)&(v<70)),
+                            ('70–79', lambda v: (v>=70)&(v<80)), ('80–89', lambda v: (v>=80)&(v<90)),
+                            ('90+', lambda v: v>=90)]
+                _bcolors = ['#ff2b2b','#f97316','#ffd21f','#3dff2e','#00e5e5']
+                st.caption(' · '.join(f"{_b}" for _b,_ in _buckets))
+                for _s in _F_STAT_ORDER:
+                    _v = _adf[f'F {_s}'].dropna()
+                    _segs = ''.join(
+                        f"<div title='{_b}: {(_f(_v)).mean()*100:.1f}%' style='width:{(_f(_v)).mean()*100}%;background:{_c};height:100%'></div>"
+                        for (_b,_f),_c in zip(_buckets,_bcolors))
+                    _labels = ' · '.join(f"{_b} {(_f(_v)).mean()*100:.0f}%" for _b,_f in _buckets)
+                    st.markdown(
+                        f"<div style='margin:5px 0'><div style='font-size:13px'><b>{_s}</b> "
+                        f"<span style='opacity:.75'>{_labels}</span></div>"
+                        f"<div style='display:flex;height:10px;border-radius:6px;overflow:hidden;background:#1e293b'>{_segs}</div></div>",
+                        unsafe_allow_html=True)
+                st.markdown("**Theo vị trí — % chỉ số trong từng khoảng**")
+                _rows = []
+                for _pos, _g in _adf.groupby(_adf['Position'].astype(str)):
+                    _vals = _g[[f'F {_s}' for _s in _F_STAT_ORDER]].stack().dropna()
+                    _row = {'Vị trí': _pos, 'Số thẻ': len(_g)}
+                    for _b,_f in _buckets:
+                        _row[_b+' %'] = round((_f(_vals)).mean()*100,1)
+                    _rows.append(_row)
+                st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
 
     elif current_tab == 'skills':
         st.header("🎮 Skill gợi ý cho cầu thủ")
