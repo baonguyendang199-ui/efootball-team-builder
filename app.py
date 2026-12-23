@@ -6574,7 +6574,7 @@ def main():
                     unsafe_allow_html=True)
             _section = st.radio(
                 "Mục phân tích",
-                ["👤 Cầu thủ", "🏟️ Hồ sơ đội hình", "📐 Chuẩn theo vị trí", "🌟 Cầu thủ dị biệt", "📊 Phân bổ"],
+                ["👤 Cầu thủ", "💎 Ngọc ẩn", "🔁 Cầu thủ tương tự", "🏟️ Hồ sơ đội hình", "📐 Chuẩn theo vị trí", "🌟 Cầu thủ dị biệt", "📊 Phân bổ"],
                 horizontal=True, label_visibility="collapsed", key="analysis_section")
 
             if _section.startswith("👤"):
@@ -6634,6 +6634,86 @@ def main():
                         _bar(f"{_r['Chỉ số']} {_r['Giá trị']}", _r[_pc])
                 st.markdown("**Phân vị từng chỉ số**")
                 st.dataframe(_sdf, use_container_width=True, hide_index=True)
+
+
+            elif _section.startswith(("💎", "🔁")):
+                _key_stats = {
+                    'GK': ['Goalkeeping','GK Catching','GK Parrying','GK Reflexes','GK Reach','Jump'],
+                    'CB': ['Defensive Awareness','Defensive Engagement','Tackling','Speed','Jump','Physical Contact','Heading'],
+                    'LB': ['Defensive Awareness','Tackling','Speed','Acceleration','Stamina','Low Pass','Lofted Pass'],
+                    'RB': ['Defensive Awareness','Tackling','Speed','Acceleration','Stamina','Low Pass','Lofted Pass'],
+                    'DMF': ['Defensive Awareness','Tackling','Low Pass','Ball Control','Physical Contact','Stamina'],
+                    'CMF': ['Low Pass','Lofted Pass','Ball Control','Tight Possession','Dribbling','Stamina'],
+                    'AMF': ['Offensive Awareness','Ball Control','Dribbling','Tight Possession','Low Pass','Finishing'],
+                    'LMF': ['Speed','Acceleration','Dribbling','Low Pass','Lofted Pass','Stamina'],
+                    'RMF': ['Speed','Acceleration','Dribbling','Low Pass','Lofted Pass','Stamina'],
+                    'LWF': ['Offensive Awareness','Finishing','Speed','Acceleration','Dribbling','Ball Control'],
+                    'RWF': ['Offensive Awareness','Finishing','Speed','Acceleration','Dribbling','Ball Control'],
+                    'SS': ['Offensive Awareness','Finishing','Ball Control','Dribbling','Tight Possession','Speed'],
+                    'CF': ['Offensive Awareness','Finishing','Speed','Acceleration','Heading','Physical Contact','Kicking Power'],
+                }
+                def _pct_rank2(series, value):
+                    _v = series.dropna()
+                    if _v.empty or pd.isna(value): return float('nan')
+                    return ((_v < value).sum() + 0.5*(_v == value).sum()) / len(_v) * 100
+                if _section.startswith("💎"):
+                    st.caption("Rating thấp so với cùng vị trí nhưng chỉ số quan trọng của vị trí ở phân vị cao — điểm ngọc ẩn = phân vị chỉ số chính − phân vị rating.")
+                    _pos_filter = st.selectbox("Vị trí", ['Tất cả'] + [x for x in _key_stats if x in set(_adf['Position'].astype(str))], key="gem_pos")
+                    _rows = []
+                    for _idx, _r in _adf.iterrows():
+                        _pos = str(_r['Position'])
+                        if _pos_filter != 'Tất cả' and _pos != _pos_filter: continue
+                        _same = _adf[_adf['Position'].astype(str) == _pos]
+                        if len(_same) < 5: continue
+                        _stats = [x for x in _key_stats.get(_pos, []) if f'F {x}' in _adf.columns]
+                        if not _stats: continue
+                        _pcts = [_pct_rank2(_same[f'F {x}'], _r[f'F {x}']) for x in _stats]
+                        _key_pct = sum(_pcts) / len(_pcts)
+                        _rating_pct = _pct_rank2(pd.to_numeric(_same['Rating'], errors='coerce'), pd.to_numeric(_r['Rating'], errors='coerce'))
+                        _score = _key_pct - _rating_pct
+                        if _key_pct < 70 or _score <= 0: continue
+                        _best = sorted(zip(_stats, _pcts), key=lambda x: -x[1])[:3]
+                        _rows.append({'Cầu thủ': _r['Player'], 'Vị trí': _pos, 'Rating': _r['Rating'],
+                                      'Club': _r.get('Club',''), 'Phân vị chỉ số chính': round(_key_pct),
+                                      'Phân vị rating': round(_rating_pct), 'Điểm ngọc ẩn': round(_score,1),
+                                      'Nổi bật': ', '.join(f"{x} {int(_r[f'F {x}'])} (P{round(v)})" for x,v in _best)})
+                    if _rows:
+                        _gdf = pd.DataFrame(_rows).sort_values('Điểm ngọc ẩn', ascending=False).head(30)
+                        for _, _r in _gdf.head(10).iterrows():
+                            _bar(f"{_r['Cầu thủ']} · {_r['Vị trí']} · {_r['Rating']}", _r['Phân vị chỉ số chính'])
+                        st.dataframe(_gdf, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Không có ngọc ẩn theo ngưỡng hiện tại.")
+                else:
+                    _sorted = _adf.sort_values('Rating', ascending=False)
+                    _sel_idx = st.selectbox("Cầu thủ", list(_sorted.index), key="similar_player",
+                        format_func=lambda i: f"{_adf.at[i,'Player']} · {_adf.at[i,'Position']} · {_adf.at[i,'Rating']} · {_adf.at[i,'Club'] if 'Club' in _adf.columns else ''}")
+                    _scope = st.radio("Phạm vi", ["Cùng vị trí", "Mọi vị trí"], horizontal=True, key="similar_scope")
+                    _pl = _adf.loc[_sel_idx]; _pos = str(_pl['Position'])
+                    _stats = [x for x in _F_STAT_ORDER if _pos == 'GK' or x not in _fine['Thủ môn']]
+                    _pool = _adf[_adf['Position'].astype(str) == _pos] if _scope == "Cùng vị trí" else _adf
+                    _rows = []
+                    for _idx, _r in _pool.iterrows():
+                        if _idx == _sel_idx: continue
+                        _diffs = [abs(float(_pl[f'F {x}']) - float(_r[f'F {x}'])) for x in _stats
+                                  if pd.notna(_pl[f'F {x}']) and pd.notna(_r[f'F {x}'])]
+                        if len(_diffs) < 10: continue
+                        _rmse = (sum(d*d for d in _diffs) / len(_diffs)) ** 0.5
+                        _sim = max(0, 100 - _rmse * 4)
+                        _closest = sorted(((x, abs(float(_pl[f'F {x}'])-float(_r[f'F {x}']))) for x in _stats
+                                           if pd.notna(_pl[f'F {x}']) and pd.notna(_r[f'F {x}'])), key=lambda x: x[1])[:3]
+                        _rows.append({'Cầu thủ': _r['Player'], 'Vị trí': _r['Position'], 'Rating': _r['Rating'],
+                                      'Club': _r.get('Club',''), 'Giống %': round(_sim,1),
+                                      'Chênh TB': round(sum(_diffs)/len(_diffs),1),
+                                      'Giống nhất ở': ', '.join(f"{x} {int(_r[f'F {x}'])}" for x,_ in _closest)})
+                    st.caption(f"Hồ sơ {_pl['Player']} ({_pos}, rating {_pl['Rating']}) — giống % dựa trên chênh lệch {len(_stats)} chỉ số.")
+                    if _rows:
+                        _sdf2 = pd.DataFrame(_rows).sort_values('Giống %', ascending=False).head(20)
+                        for _, _r in _sdf2.head(10).iterrows():
+                            _bar(f"{_r['Cầu thủ']} · {_r['Vị trí']} · {_r['Rating']}", _r['Giống %'], suffix='%')
+                        st.dataframe(_sdf2, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Không đủ dữ liệu để so sánh.")
 
             elif _section.startswith("🏟️"):
                 _squad = st.session_state.get('last_built_squad') or st.session_state.get('analysis_squad')
