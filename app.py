@@ -6667,22 +6667,68 @@ def main():
                     _radar([(_pl['Player'], [_pl[[f'F {_x}' for _x in _st]].mean() for _st in _fine.values()], '#00e5e5'),
                             (f'TB {_pos}', [_gmean(_same, _st) for _st in _fine.values()], '#f59e0b')])
                     _cmp = _adf.loc[_compare_idx] if _compare_idx is not None else None
-                    for _g, _stats in _groups.items():
-                        st.markdown(f"**{_g}**")
-                        _drows = []
+                    # Visual stat bars like Build Calculator (PESDB colours),
+                    # grouped ATTACKING / DEFENDING / ATHLETICISM.
+                    import html as _html
+                    def _scolor(_v):
+                        return ('#00e5e5' if _v >= 90 else '#3dff2e' if _v >= 80
+                                else '#ffd21f' if _v >= 70 else '#ff2b2b')
+                    _en_groups = [('ATTACKING', _F_STAT_ORDER[:10]),
+                                  ('DEFENDING', _F_STAT_ORDER[10:19]),
+                                  ('ATHLETICISM', _F_STAT_ORDER[19:])]
+                    _css = ("<style>"
+                            ".efstat-wrap{background:#0d1626;border:1px solid #1e293b;border-radius:12px;"
+                            "padding:10px 12px;margin:6px 0 12px}"
+                            ".efstat-grid{display:grid;grid-template-columns:1fr;gap:2px 18px}"
+                            "@media(min-width:700px){.efstat-grid{grid-template-columns:1fr 1fr}}"
+                            ".efstat-row{display:flex;align-items:center;gap:8px;padding:3px 0;min-width:0}"
+                            ".efstat-name{flex:0 0 38%;font-size:12.5px;color:#e2e8f0;white-space:nowrap;"
+                            "overflow:hidden;text-overflow:ellipsis}"
+                            ".efstat-track{flex:1;height:9px;background:#1e293b;border-radius:5px;overflow:hidden;min-width:40px}"
+                            ".efstat-fill{height:100%;border-radius:5px}"
+                            ".efstat-badge{flex:0 0 34px;text-align:center;font-size:13px;font-weight:800;"
+                            "color:#0b1120;border-radius:6px;padding:1px 0}"
+                            ".efstat-pct{flex:0 0 86px;font-size:10.5px;color:#94a3b8;text-align:right;line-height:1.25}"
+                            ".efstat-head{display:flex;align-items:center;gap:8px;margin:10px 0 4px}"
+                            ".efstat-head:first-child{margin-top:2px}"
+                            ".efstat-head b{font-size:12px;letter-spacing:1.5px;color:#f59e0b}"
+                            ".efstat-head span{font-size:11px;color:#94a3b8}"
+                            ".efstat-head hr{flex:1;border:none;border-top:1px solid #1e293b;margin:0}"
+                            "</style>")
+                    _parts = [_css, "<div class='efstat-wrap'>"]
+                    for _g, _stats in _en_groups:
+                        _gvals = [float(_pl[f'F {_x}']) for _x in _stats if pd.notna(_pl[f'F {_x}'])]
+                        _gavg = sum(_gvals) / len(_gvals) if _gvals else 0
+                        _parts.append(
+                            f"<div class='efstat-head'><b>{_g}</b>"
+                            f"<span>TB {_gavg:.0f}</span><hr></div>"
+                            "<div class='efstat-grid'>")
                         for _st in _stats:
                             _val = _pl[f'F {_st}']
-                            _row = {'Chỉ số': _st,
-                                    'Giá trị': None if pd.isna(_val) else int(_val),
-                                    f'Phân vị {_pos}': round(_pct_rank2(_same[f'F {_st}'], _val)),
-                                    'Phân vị kho': round(_pct_rank2(_adf[f'F {_st}'], _val)),
-                                    f'TB {_pos}': round(_same[f'F {_st}'].mean(), 1)}
-                            if _cmp is not None:
-                                _cv = _cmp[f'F {_st}']
-                                _row[_cmp['Player']] = None if pd.isna(_cv) else int(_cv)
-                                _row['Chênh'] = int(_val - _cv) if pd.notna(_val) and pd.notna(_cv) else None
-                            _drows.append(_row)
-                        st.dataframe(pd.DataFrame(_drows), use_container_width=True, hide_index=True)
+                            if pd.isna(_val):
+                                continue
+                            _v = int(_val)
+                            _col = _scolor(_v)
+                            _pp = _pct_rank2(_same[f'F {_st}'], _val)
+                            _pa = _pct_rank2(_adf[f'F {_st}'], _val)
+                            _pct_txt = f"P{_pp:.0f} {_pos} · kho P{_pa:.0f}"
+                            if _cmp is not None and pd.notna(_cmp[f'F {_st}']):
+                                _cv = int(_cmp[f'F {_st}'])
+                                _d = _v - _cv
+                                _dcol = '#3dff2e' if _d > 0 else '#ff2b2b' if _d < 0 else '#94a3b8'
+                                _pct_txt += (f"<br><span style='color:{_dcol}'>"
+                                             f"{_d:+d}</span> vs {_cv}")
+                            _parts.append(
+                                "<div class='efstat-row'>"
+                                f"<div class='efstat-name' title='{_html.escape(_st)}'>{_html.escape(_st)}</div>"
+                                "<div class='efstat-track'>"
+                                f"<div class='efstat-fill' style='width:{max(0, min(100, _v))}%;background:{_col}'></div></div>"
+                                f"<div class='efstat-badge' style='background:{_col}'>{_v}</div>"
+                                f"<div class='efstat-pct'>{_pct_txt}</div>"
+                                "</div>")
+                        _parts.append("</div>")
+                    _parts.append("</div>")
+                    st.markdown(''.join(_parts), unsafe_allow_html=True)
                 if _section.startswith("💎"):
                     st.caption("Rating thấp so với cùng vị trí nhưng chỉ số quan trọng của vị trí ở phân vị cao — điểm ngọc ẩn = phân vị chỉ số chính − phân vị rating.")
                     _pos_filter = st.selectbox("Vị trí", ['Tất cả'] + [x for x in _key_stats if x in set(_adf['Position'].astype(str))], key="gem_pos")
