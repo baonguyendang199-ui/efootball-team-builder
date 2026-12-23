@@ -906,30 +906,6 @@ _F_STAT_ORDER = [
 ]
 
 
-def _fstats_from_sort_mode(sort_mode):
-    """sort_mode 'fstats:Speed' / 'fstats_asc:Speed' -> ['Speed'] (chỉ số F hợp lệ)."""
-    if isinstance(sort_mode, str):
-        for prefix in ('fstats_asc:', 'fstats:'):
-            if sort_mode.startswith(prefix):
-                return [x for x in sort_mode[len(prefix):].split('|') if x in _F_STAT_ORDER]
-    return []
-
-
-def _fstats_is_asc(sort_mode):
-    return isinstance(sort_mode, str) and sort_mode.startswith('fstats_asc:')
-
-
-def _fstat_total_series(frame, stats, asc=False):
-    """Tổng chỉ số F; thiếu dữ liệu (0/trống) bị phạt ở cả hai chiều."""
-    total = None
-    for st in stats:
-        vals = pd.to_numeric(frame.get(f'F {st}', 0), errors='coerce').fillna(0)
-        if asc:
-            vals = vals.where(vals > 0, 999)
-        total = vals if total is None else total + vals
-    return total
-
-
 def _build_sheet_fields(build):
     """Build JSON + cột F (chỉ số cuối) từ một build dict.
 
@@ -3064,15 +3040,8 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         rng = random.Random(random_seed)
         pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
     else:
-        _fstats = _fstats_from_sort_mode(sort_mode)
-        if _fstats:
-            pool_df['_fstat_total'] = _fstat_total_series(pool_df, _fstats, asc=_fstats_is_asc(sort_mode))
-            pool_df = pool_df.sort_values(
-                ['_fstat_total', '_build_rating'],
-                ascending=[_fstats_is_asc(sort_mode), False])
-        else:
-            # Sort sơ bộ
-            pool_df = pool_df.sort_values(['_build_rating', 'Epic_Priority'], ascending=[False, True])
+        # Sort sơ bộ
+        pool_df = pool_df.sort_values(['_build_rating', 'Epic_Priority'], ascending=[False, True])
         pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
         pool_df = pool_df.reset_index(drop=True)
 
@@ -3122,19 +3091,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
 
         if sort_mode == 'random':
             return row.get('_random_score', 0.0)
-        elif _fstats_from_sort_mode(sort_mode):
-            total = 0.0
-            for st in _fstats_from_sort_mode(sort_mode):
-                try:
-                    val = float(row.get(f'F {st}', 0) or 0)
-                except (TypeError, ValueError):
-                    val = 0.0
-                if _fstats_is_asc(sort_mode) and val <= 0:
-                    val = 999.0
-                total += val
-            if _fstats_is_asc(sort_mode):
-                return -total + rating_bonus
-            return total + rating_bonus
         elif sort_mode == 'rating_desc':
             return eff_rating
         elif sort_mode == 'rating_asc':
@@ -3498,13 +3454,7 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     if pool_df.empty:
         return list(ALL_FORMATIONS.keys())[:limit]
 
-    if _fstats_from_sort_mode(sort_mode):
-        pool_df['_fstat_total'] = _fstat_total_series(
-            pool_df, _fstats_from_sort_mode(sort_mode), asc=_fstats_is_asc(sort_mode))
-        pool_df = pool_df.sort_values(
-            ['_fstat_total', 'Rating'], ascending=[_fstats_is_asc(sort_mode), False])
-    else:
-        pool_df = pool_df.sort_values(['Rating', 'Epic_Priority'], ascending=[False, True])
+    pool_df = pool_df.sort_values(['Rating', 'Epic_Priority'], ascending=[False, True])
     pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
 
     if sort_mode == 'united_nations':
@@ -3521,12 +3471,7 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
         return pd.to_numeric(pool_df[column], errors='coerce').fillna(0).to_numpy(dtype=float)
 
     rating = numeric('Rating')
-    if _fstats_from_sort_mode(sort_mode):
-        _ftotal = _fstat_total_series(
-            pool_df, _fstats_from_sort_mode(sort_mode), asc=_fstats_is_asc(sort_mode)
-        ).to_numpy(dtype=float)
-        scores = (-_ftotal if _fstats_is_asc(sort_mode) else _ftotal) + rating / 100000.0
-    elif sort_mode == 'rating_asc':
+    if sort_mode == 'rating_asc':
         scores = -rating
     elif sort_mode in ('height_desc', 'height_asc'):
         values = numeric('Height')
@@ -3734,10 +3679,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     # --- 1. XỬ LÝ SORT MODE ---
     highlight_type = None
     is_reverse = True
-    if _fstats_from_sort_mode(sort_mode):
-        highlight_type = f"F {_fstats_from_sort_mode(sort_mode)[0]}"
-        is_reverse = not _fstats_is_asc(sort_mode)
-    elif sort_mode.startswith('rating'):
+    if sort_mode.startswith('rating'):
         highlight_type = 'Rating'
         is_reverse = 'asc' not in sort_mode
     elif sort_mode.startswith('height'):
@@ -6997,9 +6939,7 @@ def main():
                         stat_field = None
                         stat_direction = None
                     else:
-                        _squad_field_options = list(GENERIC_SQUAD_FIELDS) + [
-                            (stat, f"fstat:{stat}") for stat in _F_STAT_ORDER
-                        ]
+                        _squad_field_options = list(GENERIC_SQUAD_FIELDS)
                         col_a, col_b = st.columns([2, 1])
                         with col_a:
                             stat_field = st.selectbox(
@@ -7015,12 +6955,7 @@ def main():
                             )
                         direction = 'desc' if stat_direction == 'Highest first' else 'asc'
                         stat_key = dict(_squad_field_options).get(stat_field, 'rating')
-                        if stat_key.startswith('fstat:'):
-                            _fstat_name = stat_key[len('fstat:'):]
-                            sort_mode = (f"fstats:{_fstat_name}" if direction == 'desc'
-                                         else f"fstats_asc:{_fstat_name}")
-                        else:
-                            sort_mode = f"{stat_key}_{direction}"
+                        sort_mode = f"{stat_key}_{direction}"
                         stat_type = f"{stat_field} ({stat_direction})"
 
         st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
@@ -7129,18 +7064,7 @@ def main():
                     except:
                         return 0
 
-                if _fstats_from_sort_mode(sort_mode):
-                    starters_valid = [p for p in all_valid_players if p.get('Is_Starter')]
-                    parts = []
-                    for st_name in _fstats_from_sort_mode(sort_mode):
-                        vals23 = [get_val(p, f'F {st_name}') for p in all_valid_players]
-                        vals11 = [get_val(p, f'F {st_name}') for p in starters_valid]
-                        parts.append(
-                            f"{st_name}: đá chính tổng {sum(vals11):.0f} (TB {sum(vals11)/max(len(vals11),1):.1f})"
-                            f" · 23 người tổng {sum(vals23):.0f} (TB {sum(vals23)/max(len(vals23),1):.1f})")
-                    custom_label = " + ".join(_fstats_from_sort_mode(sort_mode))
-                    custom_value = " | ".join(parts)
-                elif stat_category == "Stat + Direction":
+                if stat_category == "Stat + Direction":
                     vals = [get_val(p, stat_field) for p in all_valid_players]
                     avg = sum(vals) / len(vals) if vals else 0
                     custom_label = f"{stat_field} TB (23)"
