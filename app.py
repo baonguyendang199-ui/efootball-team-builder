@@ -6518,6 +6518,45 @@ def main():
                 'Phòng ngự': _F_STAT_ORDER[10:19],
                 'Thể chất': _F_STAT_ORDER[19:],
             }
+            _fine = {
+                'Tốc độ': ['Speed','Acceleration'],
+                'Dứt điểm': ['Finishing','Heading','Place Kicking','Curl','Kicking Power'],
+                'Chuyền': ['Low Pass','Lofted Pass'],
+                'Rê bóng': ['Offensive Awareness','Ball Control','Dribbling','Tight Possession','Balance'],
+                'Phòng ngự': ['Defensive Awareness','Defensive Engagement','Tackling','Aggression'],
+                'Thể lực': ['Jump','Physical Contact','Stamina'],
+                'Thủ môn': ['Goalkeeping','GK Catching','GK Parrying','GK Reflexes','GK Reach'],
+            }
+            def _gmean(frame, stats):
+                return frame[[f'F {_x}' for _x in stats]].mean().mean()
+            def _radar(series):
+                # series: list of (label, [values per fine group], color)
+                import math as _m
+                _labels=list(_fine); _n=len(_labels); _cx=_cy=150; _R=105
+                def _pt(i,v):
+                    _a=-_m.pi/2+2*_m.pi*i/_n; _r=_R*max(0,min(100,v))/100
+                    return f"{_cx+_r*_m.cos(_a):.1f},{_cy+_r*_m.sin(_a):.1f}"
+                _svg=[f"<svg viewBox='0 0 300 300' style='width:100%;max-width:340px;display:block;margin:auto'>"]
+                for _ring in (25,50,75,100):
+                    _svg.append(f"<polygon points='{' '.join(_pt(i,_ring) for i in range(_n))}' fill='none' stroke='#334155' stroke-width='1'/>")
+                for i,_lab in enumerate(_labels):
+                    _x,_y=_pt(i,118).split(',')
+                    _svg.append(f"<text x='{_x}' y='{_y}' fill='#cbd5e1' font-size='11' text-anchor='middle'>{_lab}</text>")
+                for _lab,_vals,_col in series:
+                    _svg.append(f"<polygon points='{' '.join(_pt(i,v) for i,v in enumerate(_vals))}' fill='{_col}33' stroke='{_col}' stroke-width='2'/>")
+                _svg.append("</svg>")
+                _legend=' · '.join(f"<span style='color:{c}'>■</span> {l}" for l,_,c in series)
+                st.markdown(''.join(_svg)+f"<div style='text-align:center;font-size:13px'>{_legend}</div>",unsafe_allow_html=True)
+            def _pct_rows(frame, items):
+                _rows=[]
+                for _name,_stats in items:
+                    _v=frame[[f'F {_x}' for _x in _stats]].stack().dropna()
+                    if _v.empty: continue
+                    _row={'Nhóm/Chỉ số':_name,'TB':round(_v.mean(),1)}
+                    for _q in (10,25,50,75,90):
+                        _row[f'P{_q}']=round(_v.quantile(_q/100),1)
+                    _rows.append(_row)
+                return _rows
             def _bar(label, value, ref=None, suffix=''):
                 _v = 0 if pd.isna(value) else float(value)
                 _pct = max(0, min(100, _v))
@@ -6569,6 +6608,12 @@ def main():
                         _v = _start[[f'F {_s}' for _s in _stats]].mean().mean()
                         _r = _adf[[f'F {_s}' for _s in _stats]].mean().mean()
                         st.metric(_g, f"{_v:.1f}", f"{_v-_r:+.1f} so với kho")
+                st.markdown("**Radar theo nhóm chỉ số**")
+                _radar([('Đá chính',[_gmean(_start,_v) for _v in _fine.values()],'#00e5e5'),
+                        ('Cả 23',[_gmean(_all23,_v) for _v in _fine.values()],'#f59e0b'),
+                        ('Toàn kho',[_gmean(_adf,_v) for _v in _fine.values()],'#94a3b8')])
+                st.dataframe(pd.DataFrame(_pct_rows(_start,list(_fine.items()))),use_container_width=True,hide_index=True)
+                st.caption("Percentile của đội đá chính theo nhóm: P50 = trung vị, P90 = mốc top 10%")
                 for _g, _stats in _groups.items():
                     st.markdown(f"**{_g}** — đá chính / cả 23")
                     for _s in _stats:
@@ -6593,6 +6638,13 @@ def main():
                                   'Người cao nhất': _top['Player'],
                                   '% ≥90': round((_v>=90).mean()*100,1)})
                 st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
+                st.markdown(f"**Radar {_pos} so với toàn kho**")
+                _radar([(_pos,[_gmean(_pdf,_v) for _v in _fine.values()],'#00e5e5'),
+                        ('Toàn kho',[_gmean(_adf,_v) for _v in _fine.values()],'#94a3b8')])
+                st.markdown(f"**Percentile theo nhóm — {_pos}**")
+                st.dataframe(pd.DataFrame(_pct_rows(_pdf,list(_fine.items()))),use_container_width=True,hide_index=True)
+                st.markdown(f"**Percentile từng chỉ số — {_pos}**")
+                st.dataframe(pd.DataFrame(_pct_rows(_pdf,[(x,[x]) for x in _F_STAT_ORDER])),use_container_width=True,hide_index=True)
 
             elif _section.startswith("🌟"):
                 _stat = st.selectbox("Chỉ số", list(_F_STAT_ORDER), index=_F_STAT_ORDER.index('Speed'),
@@ -6611,6 +6663,23 @@ def main():
                 st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
 
             else:
+                _buckets_g = [('<60', lambda v: v < 60), ('60–69', lambda v: (v>=60)&(v<70)),
+                            ('70–79', lambda v: (v>=70)&(v<80)), ('80–89', lambda v: (v>=80)&(v<90)),
+                            ('90+', lambda v: v>=90)]
+                _bcolors_g = ['#ff2b2b','#f97316','#ffd21f','#3dff2e','#00e5e5']
+                st.markdown("**Phân bổ theo nhóm chỉ số**")
+                for _g,_stats in _fine.items():
+                    _v=_adf[[f'F {_x}' for _x in _stats]].stack().dropna()
+                    _segs=''.join(f"<div style='width:{(_f(_v)).mean()*100}%;background:{_c};height:100%'></div>" for (_b,_f),_c in zip(_buckets_g,_bcolors_g))
+                    _labels=' · '.join(f"{_b} {(_f(_v)).mean()*100:.0f}%" for _b,_f in _buckets_g)
+                    st.markdown(f"<div style='margin:5px 0'><div style='font-size:13px'><b>{_g}</b> <span style='opacity:.75'>TB {_v.mean():.1f} · {_labels}</span></div><div style='display:flex;height:10px;border-radius:6px;overflow:hidden;background:#1e293b'>{_segs}</div></div>",unsafe_allow_html=True)
+                _pos_opts=['Toàn kho']+[p for p in ['GK','CB','LB','RB','DMF','CMF','AMF','LMF','RMF','LWF','RWF','SS','CF'] if p in set(_adf['Position'].astype(str))]
+                _sel=st.selectbox("Percentile cho",_pos_opts,key="analysis_pct_pos")
+                _frame=_adf if _sel=='Toàn kho' else _adf[_adf['Position'].astype(str)==_sel]
+                st.markdown(f"**Percentile theo nhóm — {_sel}**")
+                st.dataframe(pd.DataFrame(_pct_rows(_frame,list(_fine.items()))),use_container_width=True,hide_index=True)
+                st.markdown(f"**Percentile từng chỉ số — {_sel}**")
+                st.dataframe(pd.DataFrame(_pct_rows(_frame,[(x,[x]) for x in _F_STAT_ORDER])),use_container_width=True,hide_index=True)
                 _adf['_n90'] = (_adf[[f'F {_s}' for _s in _F_STAT_ORDER]] >= 90).sum(axis=1)
                 st.markdown("**Theo vị trí**")
                 _rows = []
