@@ -478,8 +478,8 @@ def render_efootball_card_html(player_data, width="100%", highlight_metric=None)
                 metric_val = f"{player_data.get('Weight', '-')} kg"
             elif highlight_metric == 'Age':
                 metric_val = f"{player_data.get('Age', '-')} yrs"
-            elif highlight_metric in ('Stats 90+', 'Precise') or f'F {highlight_metric}' in player_data:
-                _fcol = {'Stats 90+': 'F Stats90', 'Precise': 'F Precise'}.get(highlight_metric, f'F {highlight_metric}')
+            elif highlight_metric in ('Stats 90+', 'Stats 85+', 'Precise') or f'F {highlight_metric}' in player_data:
+                _fcol = {'Stats 90+': 'F Stats90', 'Stats 85+': '_stats85', 'Precise': 'F Precise'}.get(highlight_metric, f'F {highlight_metric}')
                 _fval = player_data.get(_fcol)
                 if _fval is not None and str(_fval).strip() not in ('', 'nan', 'None'):
                     metric_label = highlight_metric
@@ -6234,7 +6234,7 @@ def main():
                 c_s1, c_s2 = st.columns([2, 1])
                 with c_s1:
                     sort_options = (
-                        ['Rating', 'Stats 90+', 'Precise'] + list(_F_STAT_ORDER)
+                        ['Rating', 'Stats 90+', 'Stats 85+', 'Precise'] + list(_F_STAT_ORDER)
                         + ['Height', 'Weight', 'Age', 'Player Name']
                     )
                     sort_col = st.selectbox("Sort", sort_options, index=0, label_visibility="collapsed", key="filter_sort_col")
@@ -6337,6 +6337,14 @@ def main():
         for col in numeric_columns:
             filtered_df[f'_num_{col}'] = pd.to_numeric(filtered_df[col], errors='coerce').fillna(0)
 
+        # Stats 85+ không có cột riêng trong sheet: đếm từ 26 chỉ số F đã lưu
+        _f_cols85 = [f'F {_s}' for _s in _F_STAT_ORDER if f'F {_s}' in filtered_df.columns]
+        if _f_cols85:
+            _f_vals85 = filtered_df[_f_cols85].apply(pd.to_numeric, errors='coerce')
+            filtered_df['_stats85'] = (_f_vals85 >= 85).sum(axis=1).where(_f_vals85.notna().any(axis=1))
+        else:
+            filtered_df['_stats85'] = pd.NA
+
 
         # Apply Filters
         if search_query:
@@ -6383,8 +6391,8 @@ def main():
             filtered_df = filtered_df.sort_values('Player', ascending=sort_order)
         elif sort_col in numeric_columns:
             filtered_df = filtered_df.sort_values(f'_num_{sort_col}', ascending=sort_order)
-        elif sort_col in ('Stats 90+', 'Precise') or sort_col in _F_STAT_ORDER:
-            _fcol = {'Stats 90+': 'F Stats90', 'Precise': 'F Precise'}.get(sort_col, f'F {sort_col}')
+        elif sort_col in ('Stats 90+', 'Stats 85+', 'Precise') or sort_col in _F_STAT_ORDER:
+            _fcol = {'Stats 90+': 'F Stats90', 'Stats 85+': '_stats85', 'Precise': 'F Precise'}.get(sort_col, f'F {sort_col}')
             if _fcol in filtered_df.columns:
                 filtered_df = filtered_df.assign(
                     _sort_stat=pd.to_numeric(filtered_df[_fcol], errors='coerce')
@@ -6415,6 +6423,8 @@ def main():
             _stat_cols_show = [f'F {_s}' for _s in stat_thresholds]
             if 'F Stats90' in table_df.columns and 'F Stats90' not in _stat_cols_show:
                 _stat_cols_show.append('F Stats90')
+            if sort_col == 'Stats 85+' and '_stats85' not in _stat_cols_show:
+                _stat_cols_show.append('_stats85')
             for _c in _stat_cols_show:
                 if _c not in table_df.columns:
                     table_df[_c] = None
@@ -6433,7 +6443,7 @@ def main():
             }
             for _c in _stat_cols_show:
                 _col_cfg[_c] = st.column_config.NumberColumn(
-                    'Stats 90+' if _c == 'F Stats90' else _c[2:], format="%d", width="small")
+                    'Stats 90+' if _c == 'F Stats90' else 'Stats 85+' if _c == '_stats85' else _c[2:], format="%d", width="small")
             st.dataframe(
                 table_df[cols_to_show],
                 column_config=_col_cfg,
@@ -6453,7 +6463,7 @@ def main():
 
             # Xác định metric cần highlight trên thẻ dựa trên Sort Col
             highlight_metric = None
-            if sort_col in ['Height', 'Weight', 'Age', 'Stats 90+', 'Precise'] or sort_col in _F_STAT_ORDER:
+            if sort_col in ['Height', 'Weight', 'Age', 'Stats 90+', 'Stats 85+', 'Precise'] or sort_col in _F_STAT_ORDER:
                 highlight_metric = sort_col
 
             for row in rows:
@@ -8720,6 +8730,8 @@ def main():
                 "build": str(row.get('Build', '') or '').strip(),
                 "stats": _row_f_stats(row),
                 "stats90": _row_f_num(row, 'F Stats90'),
+                "stats85": (sum(1 for _v in _row_f_stats(row).values() if _v >= 85)
+                            if _row_f_stats(row) else None),
                 "stats80": _row_f_num(row, 'F Stats80'),
                 "precise": _row_f_num(row, 'F Precise'),
             }
