@@ -8724,7 +8724,11 @@ def main():
                 "precise": _row_f_num(row, 'F Precise'),
             }
             for _, row in df.iterrows()
+            # POTW cards are all level 1 on PESDB, so keep them out of the
+            # Calculator Database list only. They remain in the sheet (with
+            # saved F stats) and everywhere else (Add/compare/squad/etc.).
             if str(row.get('Player ID', '')).strip()
+            and str(row.get('Player Type', '')).strip().upper() != 'POTW'
         ]
         _calc_value = efootball_run_component(
             players=_calculator_players,
