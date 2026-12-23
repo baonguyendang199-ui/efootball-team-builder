@@ -478,6 +478,12 @@ def render_efootball_card_html(player_data, width="100%", highlight_metric=None)
                 metric_val = f"{player_data.get('Weight', '-')} kg"
             elif highlight_metric == 'Age':
                 metric_val = f"{player_data.get('Age', '-')} yrs"
+            elif highlight_metric in ('Stats 90+', 'Precise') or f'F {highlight_metric}' in player_data:
+                _fcol = {'Stats 90+': 'F Stats90', 'Precise': 'F Precise'}.get(highlight_metric, f'F {highlight_metric}')
+                _fval = player_data.get(_fcol)
+                if _fval is not None and str(_fval).strip() not in ('', 'nan', 'None'):
+                    metric_label = highlight_metric
+                    metric_val = f"{float(_fval):.2f}" if highlight_metric == 'Precise' else f"{int(float(_fval))}"
         except:
             pass
             
@@ -6224,12 +6230,28 @@ def main():
             with col_sort:
                 c_s1, c_s2 = st.columns([2, 1])
                 with c_s1:
-                    sort_options = [
-                        'Rating', 'Height', 'Weight', 'Age', 'Player Name'
-                    ]
+                    sort_options = (
+                        ['Rating', 'Stats 90+', 'Precise'] + list(_F_STAT_ORDER)
+                        + ['Height', 'Weight', 'Age', 'Player Name']
+                    )
                     sort_col = st.selectbox("Sort", sort_options, index=0, label_visibility="collapsed", key="filter_sort_col")
                 with c_s2:
                     sort_order = st.toggle("Ascending", False, key="filter_sort_asc")
+
+        # 1b. LỌC CHỈ SỐ (cột F của build đã lưu): nhiều chỉ số, mỗi chỉ số một ngưỡng ≥
+        stat_thresholds = {}
+        with st.expander("📊 Lọc chỉ số", expanded=bool(st.session_state.get("filter_stats"))):
+            stat_filter = st.multiselect(
+                "Chỉ số", list(_F_STAT_ORDER), key="filter_stats",
+                placeholder="Chọn chỉ số, vd: Speed, Finishing…",
+            )
+            if stat_filter:
+                _stat_cols = st.columns(2)
+                for _i, _stat in enumerate(stat_filter):
+                    with _stat_cols[_i % 2]:
+                        stat_thresholds[_stat] = st.slider(
+                            f"{_stat} ≥", 40, 110, 90, key=f"filter_stat_{_stat}")
+                st.caption("Chỉ hiện cầu thủ đạt đủ mọi ngưỡng đã chọn (theo build đã lưu).")
 
         # 2. BỘ LỌC NÂNG CAO (LAYOUT 5 CỘT MỚI)
         with st.expander("🌪️ Advanced filters & stats", expanded=False):
@@ -6300,6 +6322,9 @@ def main():
                     ]
                     for k in keys_to_reset:
                         if k in st.session_state: del st.session_state[k]
+                    for k in [k for k in list(st.session_state.keys())
+                              if k == "filter_stats" or str(k).startswith("filter_stat_")]:
+                        del st.session_state[k]
                     st.rerun()
 
         # 3. XỬ LÝ LỌC DỮ LIỆU
@@ -6336,6 +6361,14 @@ def main():
         if skill_query:
             filtered_df = filtered_df[filtered_df['Skills'].astype(str).str.contains(skill_query, case=False, na=False)]
 
+        for _stat, _thr in stat_thresholds.items():
+            _fcol = f'F {_stat}'
+            if _fcol in filtered_df.columns:
+                filtered_df = filtered_df[
+                    pd.to_numeric(filtered_df[_fcol], errors='coerce') >= _thr]
+            else:
+                filtered_df = filtered_df.iloc[0:0]
+
         filtered_df = filtered_df[
             (filtered_df['_num_Height'] >= height_range[0]) & (filtered_df['_num_Height'] <= height_range[1]) &
             (filtered_df['_num_Weight'] >= weight_range[0]) & (filtered_df['_num_Weight'] <= weight_range[1]) &
@@ -6347,6 +6380,13 @@ def main():
             filtered_df = filtered_df.sort_values('Player', ascending=sort_order)
         elif sort_col in numeric_columns:
             filtered_df = filtered_df.sort_values(f'_num_{sort_col}', ascending=sort_order)
+        elif sort_col in ('Stats 90+', 'Precise') or sort_col in _F_STAT_ORDER:
+            _fcol = {'Stats 90+': 'F Stats90', 'Precise': 'F Precise'}.get(sort_col, f'F {sort_col}')
+            if _fcol in filtered_df.columns:
+                filtered_df = filtered_df.assign(
+                    _sort_stat=pd.to_numeric(filtered_df[_fcol], errors='coerce')
+                ).sort_values(['_sort_stat', 'Rating'], ascending=[sort_order, False],
+                              na_position='last').drop(columns=['_sort_stat'])
         else:
             if sort_col in filtered_df.columns:
                 filtered_df = filtered_df.sort_values(sort_col, ascending=sort_order)
@@ -6369,10 +6409,16 @@ def main():
                 if pid: return f"https://pesdb.net/assets/img/card/f{pid}.png"
                 return "https://pesdb.net/assets/img/card/f0.png"
             table_df['Avatar'] = table_df.apply(get_img_link, axis=1)
-            cols_to_show = ['Avatar', 'Player', 'Rating', 'Position', 'Player Type', 'Club', 'Action', 'Skills', 'Reasons']
-            st.dataframe(
-                table_df[cols_to_show],
-                column_config={
+            _stat_cols_show = [f'F {_s}' for _s in stat_thresholds]
+            if 'F Stats90' in table_df.columns and 'F Stats90' not in _stat_cols_show:
+                _stat_cols_show.append('F Stats90')
+            for _c in _stat_cols_show:
+                if _c not in table_df.columns:
+                    table_df[_c] = None
+                table_df[_c] = pd.to_numeric(table_df[_c], errors='coerce')
+            cols_to_show = (['Avatar', 'Player', 'Rating', 'Position', 'Player Type', 'Club']
+                            + _stat_cols_show + ['Action', 'Skills', 'Reasons'])
+            _col_cfg = {
                     "Avatar": st.column_config.ImageColumn("Image", width="small"),
                     "Player": st.column_config.TextColumn("Player name", width="medium"),
                     "Rating": st.column_config.ProgressColumn("OVR", format="%d", min_value=70, max_value=105, width="small"),
@@ -6381,7 +6427,13 @@ def main():
                     "Action": st.column_config.TextColumn("Status", width="small"),
                     "Skills": st.column_config.ListColumn("Skills", width="medium"),
                     "Reasons": st.column_config.TextColumn("Notes", width="large")
-                },
+            }
+            for _c in _stat_cols_show:
+                _col_cfg[_c] = st.column_config.NumberColumn(
+                    'Stats 90+' if _c == 'F Stats90' else _c[2:], format="%d", width="small")
+            st.dataframe(
+                table_df[cols_to_show],
+                column_config=_col_cfg,
                 use_container_width=True, height=800, hide_index=True
             )
         else:
@@ -6398,7 +6450,7 @@ def main():
 
             # Xác định metric cần highlight trên thẻ dựa trên Sort Col
             highlight_metric = None
-            if sort_col in ['Height', 'Weight', 'Age']:
+            if sort_col in ['Height', 'Weight', 'Age', 'Stats 90+', 'Precise'] or sort_col in _F_STAT_ORDER:
                 highlight_metric = sort_col
 
             for row in rows:
@@ -6409,6 +6461,12 @@ def main():
                         # TRUYỀN highlight_metric VÀO ĐÂY ĐỂ HIỆN TOOLTIP/BADGE
                         card_html = render_efootball_card_html(p_data, highlight_metric=highlight_metric)
                         st.markdown(card_html, unsafe_allow_html=True)
+                        if stat_thresholds:
+                            _chips = []
+                            for _s in stat_thresholds:
+                                _v = pd.to_numeric(pd.Series([player.get(f'F {_s}')]), errors='coerce').iloc[0]
+                                _chips.append(f"{_s} {int(_v)}" if pd.notna(_v) else f"{_s} –")
+                            st.caption(" · ".join(_chips))
                         
                         if st.button("🔍 View details", key=f"btn_view_{idx}", use_container_width=True):
                             show_player_modal(player)
@@ -8202,6 +8260,18 @@ def main():
             
 
     elif current_tab == 'calculator':
+        def _row_f_stats(row):
+            out = {}
+            for _s in _F_STAT_ORDER:
+                _v = pd.to_numeric(pd.Series([row.get(f'F {_s}')]), errors='coerce').iloc[0]
+                if pd.notna(_v):
+                    out[_s] = int(_v)
+            return out
+
+        def _row_f_num(row, col):
+            _v = pd.to_numeric(pd.Series([row.get(col)]), errors='coerce').iloc[0]
+            return float(_v) if pd.notna(_v) else None
+
         _calculator_players = [
             {
                 "id": str(row.get('Player ID', '')).strip(),
@@ -8213,6 +8283,9 @@ def main():
                 "league": str(row.get('League', '')).strip(),
                 "type": str(row.get('Player Type', '')).strip(),
                 "build": str(row.get('Build', '') or '').strip(),
+                "stats": _row_f_stats(row),
+                "stats90": _row_f_num(row, 'F Stats90'),
+                "precise": _row_f_num(row, 'F Precise'),
             }
             for _, row in df.iterrows()
             if str(row.get('Player ID', '')).strip()
