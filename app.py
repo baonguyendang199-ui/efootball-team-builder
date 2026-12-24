@@ -8195,7 +8195,7 @@ def main():
 
             elif st.session_state.add_mode == 'compare':
                 st.header("🎯 Nên lấy thẻ nào?")
-                st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng), hoặc dán một link pack để app tự lấy mọi cầu thủ trong pack. App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
+                st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng), hoặc dán link pack / link featured= để app tự lấy mọi cầu thủ trong pack. App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
                 _links_text = st.text_area(
                     "Link PESDB (mỗi dòng một thẻ)",
                     height=140,
@@ -8215,13 +8215,16 @@ def main():
                     # Link pack -> tự tách link mọi cầu thủ trong pack
                     _expanded = []
                     for _ln in _links:
-                        if '/packs/' in _ln:
+                        if '/packs/' in _ln or re.search(r'[?&]featured=\d+', _ln):
                             try:
                                 with st.spinner("⏳ Đang mở pack, lấy link các cầu thủ..."):
                                     _pack_html = fetch_pesdb_raw_html(_ln)
                                 _found = []
                                 for _href in re.findall(r'href=["\']([^"\']*/efootball/players/[^"\']+)["\']', _pack_html):
+                                    if not re.search(r'-\d+(?:[?#].*)?$', _href):
+                                        continue
                                     _full = _href if _href.startswith('http') else 'https://pesdb.net' + _href
+                                    _full = _full.split('?')[0].split('#')[0]
                                     if _full not in _found:
                                         _found.append(_full)
                                 if _found:
