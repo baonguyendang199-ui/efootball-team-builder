@@ -5444,8 +5444,225 @@ def extract_secondary_positions(soup, main_position):
     return ""
 
 
+# ==================== eFHUB FALLBACK (PESDB missing) ====================
+# Public player page only (https://efhub.com/players/<id>); never /api/.
+# Parses the server-rendered text + embedded JSON keys, then rebuilds a
+# PESDB-shaped HTML page so Add (Python) and Calculator (React scraper)
+# consume identical data/logic.
+_EFHUB_STAT_NAMES = {
+    'Attacking Awareness': 'Offensive Awareness', 'Offensive Awareness': 'Offensive Awareness',
+    'Ball Control': 'Ball Control', 'Dribbling': 'Dribbling',
+    'Tight Possession': 'Tight Possession', 'Low Pass': 'Low Pass',
+    'Lofted Pass': 'Lofted Pass', 'Finishing': 'Finishing', 'Heading': 'Heading',
+    'Set Piece Taking': 'Place Kicking', 'Place Kicking': 'Place Kicking',
+    'Curl': 'Curl', 'Defensive Awareness': 'Defensive Awareness',
+    'Defensive Engagement': 'Defensive Engagement', 'Tackling': 'Tackling',
+    'Aggression': 'Aggression', 'GK Awareness': 'Goalkeeping', 'Goalkeeping': 'Goalkeeping',
+    'GK Catching': 'GK Catching', 'GK Parrying': 'GK Parrying',
+    'GK Reflexes': 'GK Reflexes', 'GK Reach': 'GK Reach', 'Speed': 'Speed',
+    'Acceleration': 'Acceleration', 'Kicking Power': 'Kicking Power',
+    'Jumping': 'Jump', 'Jump': 'Jump', 'Physical Contact': 'Physical Contact',
+    'Balance': 'Balance', 'Stamina': 'Stamina',
+}
+_EFHUB_SKILLS = [
+    'Scissors Feint', 'Double Touch', 'Flip Flap', 'Marseille Turn', 'Sombrero',
+    'Cut Behind & Turn', 'Heel Trick', 'Sole Control', 'Chop Turn', 'Heading',
+    'Long Range Shooting', 'Knuckle Shot', 'Dipping Shot', 'Rising Shot',
+    'Acrobatic Finishing', 'Heel Trick', 'First-time Shot', 'One-touch Pass',
+    'Weighted Pass', 'Pinpoint Crossing', 'Outside Curler', 'Rabona',
+    'Low Lofted Pass', 'Long Throw', 'GK Long Throw', 'GK High Punt', 'GK Low Punt',
+    'Penalty Specialist', 'GK Penalty Saver', 'Man Marking', 'Track Back',
+    'Interception', 'Acrobatic Clearance', 'Captaincy', 'Super-sub', 'Super Sub',
+    'Fighting Spirit', 'Through Passing', 'Long-Range Curler', 'Chip Shot Control',
+    'Blocker', 'Sliding Tackle', 'Aerial Superiority', 'Low Screamer',
+    'Blitz Curler', 'Phenomenal Finishing', 'Momentum Dribbling', 'Edged Crossing',
+    'Game-changing Pass', 'Visionary Pass', 'Phenomenal Pass', 'Fortress', 'Willpower',
+]
+_EFHUB_STYLES = [
+    'Goal Poacher', 'Dummy Runner', 'Fox in the Box', 'Target Man', 'Deep-lying Forward',
+    'Hole Player', 'Creative Playmaker', 'Classic No. 10', 'Prolific Winger', 'Roaming Flank',
+    'Cross Specialist', 'Box-to-Box', 'Orchestrator', 'Anchor Man', 'Destroyer',
+    'Build Up', 'Extra Frontman', 'Offensive Full-back', 'Attacking Full-back',
+    'Defensive Full-back', 'Full-back Finisher', 'Offensive Goalkeeper', 'Defensive Goalkeeper',
+    'Inverted Winger', 'Trickster', 'Target Man',
+]
+_EFHUB_NATIONS = ['England','France','Spain','Argentina','Portugal','Brazil','Netherlands',
+    'Belgium','Italy','Germany','Uruguay','Japan','Czechia','Croatia','Denmark','Norway',
+    'Sweden','Poland','Austria','Switzerland','Turkey','Türkiye','Morocco','Senegal',
+    'Nigeria','Cameroon','Ghana','Korea Republic','South Korea','United States','Mexico',
+    'Colombia','Chile','Peru','Ecuador','Paraguay','Wales','Scotland','Ireland','Serbia',
+    'Ukraine','Hungary','Romania','Greece','Russia','Egypt','Algeria','Mali','Ivory Coast']
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def fetch_efhub_raw_html(player_id: str) -> str:
+    resp = requests.get(f"https://efhub.com/players/{player_id}",
+                        headers={**HEADERS, 'Referer': 'https://efhub.com/'}, timeout=25)
+    resp.raise_for_status()
+    if len(resp.text) < 500:
+        raise ValueError('eFHUB page too short')
+    return resp.text
+
+def _efhub_embedded_int(html, keys):
+    for key in keys:
+        for pat in (rf'"{key}"\s*:\s*(\d{{1,3}})', rf"'{key}'\s*:\s*(\d{{1,3}})",
+                    rf'{key}\s*[:=]\s*(\d{{1,3}})'):
+            m = re.search(pat, html)
+            if m and 1 <= int(m.group(1)) <= 60:
+                return int(m.group(1))
+    return 0
+
+def parse_efhub_player(html: str, player_id: str) -> dict:
+    soup = BeautifulSoup(html, 'html.parser')
+    unesc = html.replace('\\"', '"')
+    text = re.sub(r'\s+', ' ', soup.get_text(' ', strip=True))
+    title = soup.title.get_text(' ', strip=True) if soup.title else ''
+    name = ''
+    m = re.match(r'(.+?)\s*[—\-–]\s*\d+\s*OVR', title)
+    if m:
+        name = m.group(1).strip()
+    base_ovr = 0
+    m = re.search(r'(\d{2,3})\s*OVR', title)
+    if m:
+        base_ovr = int(m.group(1))
+    position = ''
+    m = re.search(r'\b(\d{2,3})\s+(GK|CB|LB|RB|DMF|CMF|LMF|RMF|AMF|LWF|RWF|SS|CF)\b', text)
+    if m:
+        position = m.group(2)
+        if not base_ovr:
+            base_ovr = int(m.group(1))
+    def _field(label, pattern=r'(\d+)'):
+        mm = re.search(label + r'\s*,?\s*' + pattern, text, flags=re.IGNORECASE)
+        return mm.group(1) if mm else ''
+    stats = {}
+    for label, canon in _EFHUB_STAT_NAMES.items():
+        mm = re.search(re.escape(label) + r'\s*,?\s*(\d{2,3})\b', text)
+        if mm and canon not in stats:
+            stats[canon] = int(mm.group(1))
+    # Club/league from image alt text; nation from known list in page text
+    alts = [str(img.get('alt', '')).strip() for img in soup.find_all('img')]
+    club = league = ''
+    for alt in alts:
+        if not alt or alt.lower() in {'country', 'player card'} or 'player card' in alt.lower():
+            continue
+        if 'league' in alt.lower() or 'liga' in alt.lower() or 'süper' in alt.lower():
+            league = league or alt
+        elif not club:
+            club = alt
+    _teams = [t for t in re.findall(r'"team"\s*:\s*"([^"]+)"', unesc)
+              if not t.endswith('...') and t.lower() not in {'team', 'league'}]
+    _leagues = [t for t in re.findall(r'"league"\s*:\s*"([^"]+)"', unesc)
+                if len(t) > 7 and not t.endswith('...')]
+    if _teams:
+        club = _teams[0]
+    if _leagues:
+        league = _leagues[0]
+    club = '' if 'logo' in club.lower() or 'efhub' in club.lower() else club
+    _cid = re.search(r'"countryId"\s*:\s*(\d+)', unesc)
+    nation = {204: 'England'}.get(int(_cid.group(1)), '') if _cid else ''
+    if not nation:
+        nation = next((n for n in _EFHUB_NATIONS if re.search(r'\b' + re.escape(n) + r'\b', text)), '')
+    style = next((s for s in _EFHUB_STYLES if s.lower() in text.lower()), '')
+    secondary = ''
+    if style:
+        for _m in re.finditer(re.escape(style), text, flags=re.IGNORECASE):
+            tail = text[_m.end():_m.end() + 40]
+            found = re.findall(r'\b(GK|CB|LB|RB|DMF|CMF|LMF|RMF|AMF|LWF|RWF|SS|CF)\b', tail)
+            cand = ', '.join(dict.fromkeys(p for p in found if p != position))
+            if cand:
+                secondary = cand
+                break
+    skills = []
+    for span in soup.select('span.truncate'):
+        val = span.get_text(' ', strip=True)
+        if val in _EFHUB_SKILLS and val != 'Heading' and val not in skills:
+            skills.append(val)
+    if not skills:
+        for skill in _EFHUB_SKILLS:
+            if skill != 'Heading' and f'"{skill}"' in unesc and skill not in skills:
+                skills.append(skill)
+    # Boosters: known names with +grade in embedded data/text
+    boosters = []
+    booster_defs = dict(_CALC_NORMAL_BOOSTERS)
+    for bname, bstats in booster_defs.items():
+        mm = re.search(re.escape(bname) + r'\s*\+(\d)', html)
+        if mm:
+            boosters.append({'name': bname, 'grade': int(mm.group(1)), 'stats': bstats})
+    if re.search(r'Total Package\s*\+(\d)', html):
+        boosters.append({'name': 'Total Package',
+                         'grade': int(re.search(r'Total Package\s*\+(\d)', html).group(1)),
+                         'stats': list(_CALC_ALL_STATS)})
+    max_level = _efhub_embedded_int(unesc, ['maxLevel', 'max_level', 'maximumLevel',
+                                           'levelCap', 'maxLv', 'level_max'])
+    if not max_level:
+        mm = re.search(r'(?:Max Level|Maximum Level|Level Cap)\D{0,12}(\d{1,2})', text, flags=re.IGNORECASE)
+        if mm:
+            max_level = int(mm.group(1))
+    card_type = 'NON-EPIC'
+    lowered = title.lower()
+    if 'potw' in lowered or 'trending' in lowered:
+        card_type = 'POTW'
+    elif 'big time' in lowered or 'epic' in lowered or 'legendary' in lowered:
+        card_type = 'EPIC'
+    return {
+        'id': player_id, 'name': name, 'base_ovr': base_ovr, 'position': position,
+        'secondary': secondary, 'style': style, 'club': club, 'league': league,
+        'nation': nation, 'height': _field('Height'), 'weight': _field('Weight'),
+        'age': _field('Age'), 'foot': _field('Foot', r'(Right|Left)'),
+        'weak_usage': _field('Weak Foot Usage', r'(Almost Never|Rarely|Occasionally|Regularly)'),
+        'weak_accuracy': _field('Weak Foot Accuracy', r'(Very High|High|Medium|Low)'),
+        'form': _field('Form', r'(Unwavering|Standard|Inconsistent)'),
+        'injury': _field('Injury Resistance', r'(High|Medium|Low)'),
+        'stats': stats, 'skills': skills, 'boosters': boosters[:2],
+        'max_level': max_level, 'card_type': card_type,
+    }
+
+def efhub_to_pesdb_html(p: dict) -> str:
+    """Rebuild a PESDB-shaped page so Python + React scrapers share logic."""
+    import html as _html
+    esc = lambda v: _html.escape(str(v or ''))
+    stat_key = {v: k for k, v in _CALC_SCRAPER_MAP.items()}
+    stat_spans = ''.join(
+        f'<span data-stat-value="{stat_key[s]}">{v}</span>'
+        for s, v in p['stats'].items() if s in stat_key)
+    booster_html = ''
+    for i, b in enumerate(p['boosters'], start=1):
+        booster_html += (f'<button data-booster-toggle="{i}"><strong>{esc(b["name"])} '
+                         f'+{b["grade"]}</strong><small>{esc(", ".join(b["stats"]))}</small></button>')
+    craft_html = ''
+    if not p['boosters'] and (p['max_level'] or 0) > 1:
+        # No inherent booster on eFHUB: standard/highlight cards carry a
+        # craft slot on PESDB; expose it so Auto Max can pick +1.
+        options = ''.join(f'<option>{esc(n)} +1</option>' for n, _ in _CALC_NORMAL_BOOSTERS)
+        craft_html = f'<select data-booster-select="1">{options}</select>'
+    skills_html = ''.join(f'<span>{esc(s)}</span>' for s in p['skills'])
+    rows = ''.join(f'<tr><th>{k}</th><td>{esc(v)}</td></tr>' for k, v in [
+        ('Player Name', p['name']), ('Team Name', p['club']), ('League', p['league']),
+        ('Nationality', p['nation']), ('Height', p['height']), ('Weight', p['weight']),
+        ('Age', p['age']), ('Stronger Foot', p['foot']),
+        ('Weak Foot Usage', p['weak_usage']), ('Weak Foot Accuracy', p['weak_accuracy']),
+        ('Form', p['form']), ('Injury Resistance', p['injury']),
+        ('Position', p['position']), ('Secondary Positions', p['secondary']),
+        ('Card Type', p['card_type']), ('Max Overall', p['base_ovr']),
+    ] if v)
+    return (f'<html><head><title>{esc(p["name"])} - eFootball Player | pesdb.net</title>'
+            f'<link rel="canonical" href="https://pesdb.net/efootball/players/x-{p["id"]}"></head><body>'
+            f'<h1>{esc(p["name"])}</h1><section><h2>Player Details</h2><table>{rows}</table></section>'
+            f'{stat_spans}<input data-max-level value="{p["max_level"]}">'
+            f'{booster_html}{craft_html}'
+            f'<section><h2>Player Skills</h2><div class="skill-chips">{skills_html}</div></section>'
+            f'</body></html>')
+
+def fetch_efhub_fallback_html(player_id: str) -> str:
+    if not player_id:
+        return ''
+    parsed = parse_efhub_player(fetch_efhub_raw_html(player_id), player_id)
+    if len(parsed['stats']) < 20 or not parsed['name']:
+        return ''
+    return efhub_to_pesdb_html(parsed)
+
+
 def extract_full_player_info(player_url: str) -> dict:
-    """Primary player extraction entry point. PESDB is the only supported source."""
+    """Primary extraction: PESDB first, eFHUB fallback when PESDB lacks the card."""
     default_info = {
         'Player': '',
         'Rating': 0,
@@ -5472,11 +5689,22 @@ def extract_full_player_info(player_url: str) -> dict:
             return default_info
 
         pesdb_url = _build_pesdb_player_url(normalized)
+        _player_id = extract_pesdb_player_id(normalized) or extract_pesdb_player_id(pesdb_url)
+        _efhub_source = False
         if not pesdb_url or not str(pesdb_url).startswith('http'):
-            return default_info
+            if not _player_id:
+                return default_info
+            pesdb_url = f"{PESDB_PLAYER_URL_BASE}player-{_player_id}"
 
         try:
-            html = fetch_pesdb_raw_html(pesdb_url)
+            try:
+                html = fetch_pesdb_raw_html(pesdb_url)
+            except Exception:
+                # PESDB chưa có thẻ này -> lấy base stats/info từ eFHUB
+                html = fetch_efhub_fallback_html(_player_id)
+                if not html:
+                    raise
+                _efhub_source = True
             soup = BeautifulSoup(html, 'html.parser')
             info = default_info.copy()
 
@@ -5563,7 +5791,12 @@ def extract_full_player_info(player_url: str) -> dict:
                     info['Foot'] = value
 
             info['Secondary Positions'] = extract_secondary_positions(soup, info.get('Position', ''))
-            info['Skills'] = extract_player_skills(pesdb_url)
+            if _efhub_source:
+                _chips = [c.get_text(' ', strip=True) for c in soup.select('.skill-chips span')]
+                info['Skills'] = ', '.join(dict.fromkeys(c for c in _chips if c))
+                info['Source'] = 'eFHUB'
+            else:
+                info['Skills'] = extract_player_skills(pesdb_url)
             info['Player_Type'] = normalize_player_type(extract_card_type_from_html(soup))
             info['Rating'] = extract_max_level_rating(pesdb_url, card_type=info.get('Player_Type'), base_html=html) or info.get('Rating', 0)
             _is_potw = normalize_player_type(info.get('Player_Type', '')) == 'POTW'
@@ -8877,10 +9110,19 @@ def main():
                 st.session_state.calculator_proxy_nonce = _nonce
                 _target = str(_calc_value['fetchUrl'])
                 try:
-                    _resp = requests.get(_target, headers=HEADERS, timeout=25)
-                    _resp.raise_for_status()
+                    try:
+                        _resp = requests.get(_target, headers=HEADERS, timeout=25)
+                        _resp.raise_for_status()
+                        _proxy_html = _resp.text
+                        if 'page not found' in _proxy_html.lower():
+                            raise ValueError('PESDB player page not found')
+                    except Exception:
+                        _proxy_html = fetch_efhub_fallback_html(
+                            extract_pesdb_player_id(_target))
+                        if not _proxy_html:
+                            raise
                     st.session_state.calculator_proxy_result = {
-                        'nonce': _nonce, 'html': _resp.text,
+                        'nonce': _nonce, 'html': _proxy_html,
                     }
                 except Exception as _exc:
                     st.session_state.calculator_proxy_result = {
