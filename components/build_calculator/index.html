@@ -618,7 +618,25 @@ function initState(){const p=A.payload,scraped=p.specials||[];
  if(!String(S.edit.league||"").trim()
     ||String(S.edit.league).trim().toLowerCase().startsWith("other")){
   const auto=leagueForClub(S.edit.club);if(auto)S.edit.league=auto}
- if(S.edit.position)S.pos=S.edit.position}
+ if(S.edit.position)S.pos=S.edit.position;
+ // Build giữ nguyên từ Calculator (Thêm ngay/Upgrade ngay)
+ const ib=A.initialBuild;
+ if(ib&&typeof ib==="object"){
+  if(ib.progression)S.build={...S.build,...ib.progression};
+  if(ib.normalBooster!=null)S.normal=ib.normalBooster||"Không có";
+  if(typeof ib.autoNormalBooster==="boolean")S.autoNormal=ib.autoNormalBooster;
+  const spec=(i,name,grade)=>{if(name&&A.specialDefs[name])S.spec[i]={...S.spec[i],name,grade:grade??S.spec[i].grade}};
+  spec(0,ib.specialBooster,ib.specialBoosterGrade);spec(1,ib.specialBooster2,ib.specialBoosterGrade2);
+  if(ib.specialBooster3Stat)S.single={stat:ib.specialBooster3Stat,grade:ib.specialBoosterGrade3??2};
+  if(ib.proficiency)S.prof=String(ib.proficiency);
+  if(ib.managerBoostStat1)S.mgr1=ib.managerBoostStat1;
+  if(ib.managerBoostStat2)S.mgr2=ib.managerBoostStat2;
+  if(ib.position&&POS.includes(ib.position)){S.pos=ib.position;S.edit.position=ib.position}
+  if(ib.level)S.level=ib.level;
+  if(ib.height)S.height=ib.height;
+  if(ib.targetStats)for(const[k,v]of Object.entries(ib.targetStats))if(k in S.targets)S.targets[k]=v;
+  S.manually=true;
+ }}
 function optList(opts,cur){return opts.map(o=>`<option ${o===cur?"selected":""}>${esc(o)}</option>`).join("")}
 // Tông màu PESDB: >=90 cyan, 80-89 xanh lá sáng, 70-79 vàng, <70 đỏ.
 function statTone(v){return v>=90?"#00e5e5":v>=80?"#3dff2e":v>=70?"#ffd21f":"#ff2b2b"}

@@ -5887,6 +5887,12 @@ def main():
     initialize_session_state()
     inject_modern_ui_theme()
 
+    # Điều hướng chờ (vd Calculator -> Add): áp trước khi radio menu tạo
+    _pending_nav = st.session_state.pop('pending_nav', None)
+    if _pending_nav == 'add':
+        st.session_state['main_menu_radio'] = "👥 Manage Players"
+        st.session_state['sub_menu_radio'] = "Add Player"
+
     with st.sidebar:
         st.header("⚙️ Controls")
     
@@ -5904,7 +5910,7 @@ def main():
         main_menu = st.radio(
             "📑 Navigation",
             ["📊 Overview", "👥 Manage Players", "📈 Phân tích Stats", "🎮 Manage Skills", "🧮 Build Calculator"],
-            index=0
+            index=0, key="main_menu_radio"
         )
 
         # Điều hướng chi tiết
@@ -5915,7 +5921,7 @@ def main():
             sub_menu = st.radio(
                 "⚽ Player",
                 ["Player List", "Squad", "Add Player"],
-                index=0
+                index=0, key="sub_menu_radio"
             )
             if sub_menu == "Player List":
                 st.session_state.current_tab = "players"
@@ -8120,6 +8126,21 @@ def main():
             _pending_quick = st.session_state.pop('compare_quick_add', None)
             if _pending_quick:
                 if fetch_player_preview_from_pesdb(_pending_quick['url'], _pending_quick.get('sheet_name', '')):
+                    if _pending_quick.get('build'):
+                        st.session_state['calculator_import_build'] = _pending_quick['build']
+                    if _pending_quick.get('is_upgrade') is None:
+                        # Từ Calculator: tự nhận diện upgrade khi kho đã có
+                        # bản cùng tên+club+nation+league (khác ID).
+                        _pd = st.session_state.get('add_preview_data') or {}
+                        _dup = df[
+                            (df['Player'].astype(str).str.lower() == str(_pd.get('Player','')).strip().lower()) &
+                            (df['Club'].astype(str) == str(_pd.get('Club',''))) &
+                            (df['Nation'].astype(str) == str(_pd.get('Nation',''))) &
+                            (df['League'].astype(str) == str(_pd.get('League',''))) &
+                            (df['Player ID'].astype(str) != str(_pd.get('Player_ID','')))]
+                        _pending_quick['is_upgrade'] = not _dup.empty
+                        if not _dup.empty:
+                            _pending_quick['sheet_name'] = str(_dup.iloc[0]['Player'])
                     if _pending_quick.get('is_upgrade'):
                         st.session_state.add_mode_radio = "🔄 Upgrade existing player"
                         st.session_state.upgrade_selected_player = _pending_quick['sheet_name']
@@ -8632,6 +8653,7 @@ def main():
                             'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
                             'boosterTypes': ["None", "National", "Club", "League"],
                         },
+                        initialBuild=st.session_state.get('calculator_import_build'),
                         verdictData=build_verdict_payload(
                             df, st.session_state.add_mode,
                             {'name': data.get('Player', ''),
@@ -8643,7 +8665,7 @@ def main():
                         clubLeagueMap=_club_league_map,
                         clubLeagueSheetMap=_club_league_sheet_map,
                         saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
-                        stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}",
+                        stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}_{(st.session_state.get('calculator_import_build') or {}).get('savedAt','')}",
                         key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
                         default=None,
                     )
@@ -9142,8 +9164,14 @@ def main():
             if str(row.get('Player ID', '')).strip()
             and str(row.get('Player Type', '')).strip().upper() != 'POTW'
         ]
+        _owned_index = [
+            {"id": str(r.get('Player ID','')).strip(), "name": str(r.get('Player','')).strip(),
+             "club": str(r.get('Club','')).strip(), "nation": str(r.get('Nation','')).strip(),
+             "league": str(r.get('League','')).strip()}
+            for _, r in df.iterrows() if str(r.get('Player ID','')).strip()]
         _calc_value = efootball_run_component(
             players=_calculator_players,
+            owned=_owned_index,
             proxy_result=st.session_state.get('calculator_proxy_result'),
             key="efootball_run",
         )
@@ -9173,6 +9201,23 @@ def main():
                     st.session_state.calculator_proxy_result = {
                         'nonce': _nonce, 'error': str(_exc),
                     }
+                st.rerun()
+
+        # Nút Thêm ngay/Upgrade ngay trong Calculator: sang tab Add với
+        # build settings hiện tại được giữ nguyên.
+        if isinstance(_calc_value, dict) and isinstance(_calc_value.get('openAdd'), dict):
+            _oa_nonce = _calc_value.get('nonce')
+            if _oa_nonce != st.session_state.get('calculator_open_add_nonce'):
+                st.session_state.calculator_open_add_nonce = _oa_nonce
+                _oa = _calc_value['openAdd']
+                st.session_state.compare_quick_add = {
+                    'url': _oa.get('url') or _oa.get('playerId'),
+                    'is_upgrade': _oa.get('isUpgrade'),
+                    'sheet_name': _oa.get('sheetName', ''),
+                    'build': _oa.get('build'),
+                }
+                st.session_state.current_tab = 'add'
+                st.session_state.pending_nav = 'add'
                 st.rerun()
 
         # Nút SAVE BUILD trong tab calculator: lưu build vào cột Build
