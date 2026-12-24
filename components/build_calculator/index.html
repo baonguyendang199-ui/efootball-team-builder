@@ -180,11 +180,20 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .deltachip{font-size:9px;font-weight:950;color:#34d399;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);border-radius:5px;padding:1px 4px;flex:0 0 auto}
 .slider-row.active{border-color:rgba(245,158,11,.6)}
 .bottombar{display:none}
+.docktabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}
+.docktabs button{height:32px;border-radius:9px;border:1px solid #33445f;background:#162136;color:#dbe7f5;font-size:10px;font-weight:950;text-transform:uppercase;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
+.docktabs button.on{background:#d97706;color:#fff;border-color:#f59e0b}
+.docksheet{margin-top:6px;background:rgba(0,0,0,.45);border:1px solid rgba(245,158,11,.35);border-radius:11px;padding:7px;max-height:38vh;overflow-y:auto}
+.docksheet select,.docksheet input[type=number]{min-height:36px;width:100%}
+.docksheet .seg button{min-height:34px}
+.docksheet .mgrgrid{grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.docksheet .boostgrid{gap:6px}
 @media(max-width:700px){
  html,body{height:100%;overflow:hidden}
- .wrap{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:350px}
+ .wrap{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:380px}
+ .topmgrboost{display:none}
  #progressionSliders,.allocchips.inflow{display:none}
- .bottombar{display:block;position:fixed;left:8px;right:8px;bottom:calc(120px + env(safe-area-inset-bottom,0px));z-index:60;background:rgba(19,30,51,.97);backdrop-filter:blur(14px);border:1px solid rgba(245,158,11,.55);border-radius:14px;padding:6px 9px calc(5px + env(safe-area-inset-bottom,0px)*0);box-shadow:0 -8px 32px rgba(0,0,0,.65)}
+ .bottombar{display:block;position:fixed;left:8px;right:8px;bottom:calc(148px + env(safe-area-inset-bottom,0px));z-index:60;background:rgba(19,30,51,.97);backdrop-filter:blur(14px);border:1px solid rgba(245,158,11,.55);border-radius:14px;padding:6px 9px calc(5px + env(safe-area-inset-bottom,0px)*0);box-shadow:0 -8px 32px rgba(0,0,0,.65)}
  .bottombar .allocchips{flex-wrap:nowrap;overflow-x:auto;margin:5px 0 0;padding-bottom:1px;scrollbar-width:none}.bottombar .allocchips::-webkit-scrollbar{display:none}
  .bottombar .allocchip{flex:0 0 auto;padding:3px 7px;font-size:9.5px;border-radius:7px}
  .bottombar .bb-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:950;color:#fcd34d;text-transform:uppercase;letter-spacing:1px}
@@ -201,7 +210,7 @@ button.save:active,button.cancel:active{transform:scale(.98)}
  .mgrgrid{grid-template-columns:1fr 1fr;gap:7px}.seg button{min-height:42px}
  select,input[type=number]{min-height:40px}.statrow{min-height:30px}
  .dockbtns{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:6px}
- .dockbtns button{height:44px;border-radius:11px;border:1px solid #33445f;background:#1a2942;color:#fff;font-size:9.5px;font-weight:950;text-transform:uppercase;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+ .dockbtns button{height:40px;border-radius:11px;border:1px solid #33445f;background:#1a2942;color:#fff;font-size:9.5px;font-weight:950;text-transform:uppercase;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
  .dockbtns button:active{transform:scale(.94)}.dockbtns button:disabled{opacity:.35}
  .dockbtns .dmax{background:#d97706;border:0}.dockbtns .dtgt{background:rgba(16,185,129,.15);color:#34d399;border-color:rgba(16,185,129,.4)}
  .dockbtns .dtgt.on{background:#059669;color:#fff}.dockbtns .d90{background:#a21caf;border:0}
@@ -640,7 +649,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
- S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;
+ S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;S.dockSheet=null;
  S.sheetClubLeague={...(A.clubLeagueSheetMap||A.clubLeagueMap||{})};
  S.clubLeague={...(A.clubLeagueMap||{})};
  S.learnedClubLeague={};
@@ -814,7 +823,7 @@ function renderInner(){
    <span class="val">${v}</span></div>
    <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%">
    <div class="affect">${(A.groups[g]||[]).map(st=>`<span style="color:${statTone(finals[st])}">${esc(st.slice(0,3).toUpperCase())} <b style="color:${statTone(finals[st])}">${finals[st]}</b></span>`).join("")}</div></div>`}).join("")}</div>
-  <div class="sec">✨ Booster</div>
+  <div class="topmgrboost"><div class="sec">✨ Booster</div>
   <div class="boostgrid">${specCards}
    <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span>
     ${S.single.stat!=="Không có"?`<span class="typebadge single">Single-stat</span>`:""}</div>
@@ -841,7 +850,7 @@ function renderInner(){
    <div class="field"><label>Level</label><input type="number" id="level" min="1" max="200" value="${S.level}" style="width:100%"></div>
    <div class="field"><label>Chiều cao (cm)</label><input type="number" id="height" min="100" max="250" value="${S.height}" style="width:100%"></div>
   </div>
-  <div class="sec">📊 Chỉ số cuối</div>
+  </div><div class="sec">📊 Chỉ số cuối</div>
   <div class="statgroups">${[[STAT_GROUPS[0],STAT_GROUPS[1]],[STAT_GROUPS[2]]].map(col=>`<div class="statcol">${col.map(([gname,gstats])=>`<div class="statgroup">
    <div class="ghead">${gname}</div>
    <div class="statrows">${gstats.filter(st=>A.stats.includes(st)).map(st=>{const aff=(A.groups[S.activeGroup]||[]).includes(st);return`<div class="statrow ${aff?"hl":"dim"}" data-stat="${st}"><span class="sn" style="color:${statTone(finals[st])}">${st}</span>
@@ -902,6 +911,27 @@ function renderInner(){
    <span class="stepbtns"><button data-step="${g}|1" ${points-used<=0||v>=15?"disabled":""}>+</button></span></div>
    <div class="allocchips">${groups.map(g=>`<button class="allocchip ${S.activeGroup===g?"on":(S.build[g]||0)>0?"alloc":""}" data-cat="${g}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</button>`).join("")}</div>
    <div class="affect">${(A.groups[g]||[]).map(st=>`<span style="color:${statTone(finals[st])}">${esc(st.slice(0,3).toUpperCase())} <b style="color:${statTone(finals[st])}">${finals[st]}</b></span>`).join("")}</div>
+   ${S.dockSheet==="manager"?`<div class="docksheet">
+    <div class="seg">${["none","85","88","89","90"].map(p=>`<button data-prof="${p}" class="${S.prof===p?"on":""}">${p==="none"?"OFF":p}</button>`).join("")}</div>
+    <div class="mgrgrid">
+     <div class="field"><label>Boost 1 (+1)</label><select id="mgr1d">${optList(["Không có",...A.stats],S.mgr1)}</select></div>
+     <div class="field"><label>Boost 2 (+1)</label><select id="mgr2d">${optList(["Không có",...A.stats],S.mgr2)}</select></div>
+     <div class="field"><label>Level</label><input type="number" id="leveld" min="1" max="200" value="${S.level}"></div>
+     <div class="field"><label>Chiều cao (cm)</label><input type="number" id="heightd" min="100" max="250" value="${S.height}"></div>
+    </div></div>`:""}
+   ${S.dockSheet==="booster"?`<div class="docksheet"><div class="boostgrid">${specCards}
+    <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span></div>
+     <div class="brow"><select id="singleStatd">${optList(["Không có",...A.stats],S.single.stat)}</select>
+     <input type="number" min="0" max="8" value="${S.single.grade}" id="singleGraded"></div></div>
+    <div class="bcard craft ${craft==null?"off":""}"><div class="btop"><span class="blab">🃏 Craft +1</span></div>
+     <div class="brow"><select id="normalSeld" ${!canCraft()||S.autoNormal?"disabled":""}>${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
+     <label class="toggle"><input type="checkbox" id="autoNormald" ${S.autoNormal?"checked":""} ${!canCraft()?"disabled":""}><span class="tgl"></span>AUTO tự chọn tốt nhất</label></div>
+   </div>
+   <div class="smallbtns"><button id="bResetBoostd">↩️ Reset booster</button></div></div>`:""}
+   <div class="docktabs">
+    <button data-dock="manager" class="${S.dockSheet==="manager"?"on":""}">🧑‍🏫 Manager ${S.prof==="none"?"OFF":S.prof}</button>
+    <button data-dock="booster" class="${S.dockSheet==="booster"?"on":""}">⚡ Booster${S.autoNormal?" AUTO":S.normal!=="Không có"?" "+esc(S.normal):""}</button>
+   </div>
    <div class="dockbtns">
     <button class="dmax" id="bAuto3">⚡<span>Max</span></button>
     <button id="bFill3" ${!manually||points-used<=0?"disabled":""}>📈<span>Fill</span></button>
@@ -980,6 +1010,17 @@ function bind(){
    if(g){S.activeGroup=g;render()}});
  document.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;S.ratingAuto=true;
    S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle;render()});
+ document.querySelectorAll("[data-dock]").forEach(b=>b.onclick=()=>{S.dockSheet=S.dockSheet===b.dataset.dock?null:b.dataset.dock;render()});
+ const _d=(id,ev,fn)=>{const el=$(id);if(el)el[ev]=fn};
+ _d("mgr1d","onchange",e=>{S.mgr1=e.target.value;render()});
+ _d("mgr2d","onchange",e=>{S.mgr2=e.target.value;render()});
+ _d("leveld","oninput",e=>{const v=+e.target.value;if(!v||v<1||v>200)return;S.level=v;renderKeepFocus(e.target)});
+ _d("heightd","oninput",e=>{const v=+e.target.value;if(!v||v<100||v>250)return;S.height=v;S.edit.height=String(v);renderKeepFocus(e.target)});
+ _d("singleStatd","onchange",e=>{S.single.stat=e.target.value;render()});
+ _d("singleGraded","oninput",e=>{if(e.target.value==="")return;const v=+e.target.value;if(isNaN(v)||v<0||v>8)return;S.single.grade=v;renderKeepFocus(e.target)});
+ _d("normalSeld","onchange",e=>{S.normal=e.target.value;render()});
+ _d("autoNormald","onchange",e=>{S.autoNormal=e.target.checked;render()});
+ _d("bResetBoostd","onclick",()=>{S.normal="Không có";S.autoNormal=false;S.spec=S.spec.map(x=>({...x,name:"Không có",grade:2}));S.single={stat:"Không có",grade:2};render()});
  document.querySelectorAll("[data-prof]").forEach(b=>b.onclick=()=>{S.prof=b.dataset.prof;render()});
  document.querySelectorAll("[data-group]").forEach(r=>r.oninput=()=>{
    const g=r.dataset.group,old=S.build[g]||0,v=+r.value;
