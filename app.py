@@ -5260,6 +5260,36 @@ def fetch_pesdb_raw_html(url: str, max_retries: int = 3) -> str:
     return ""
 
 
+def _extract_featured_pack_from_player_html(html: str):
+    """Return (featured_id, pack_name) for this card's own Featured Pack, or ('','')."""
+    if not html:
+        return '', ''
+    m = re.search(r'"featuredId"\s*:\s*(\d+)\s*,\s*"featuredName"\s*:\s*"((?:[^"\\]|\\.)*)"', html)
+    if m:
+        try:
+            name = bytes(m.group(2), 'utf-8').decode('unicode_escape')
+        except Exception:
+            name = m.group(2)
+        return m.group(1), name
+    m = re.search(r'Featured Pack</span>\s*<a href="[^"]*[?&]featured=(\d+)"[^>]*>([^<]+)</a>', html)
+    if m:
+        import html as _html
+        return m.group(1), _html.unescape(m.group(2)).strip()
+    return '', ''
+
+
+def _extract_pack_player_links(html: str):
+    """All distinct player-page links on a PESDB pack / featured listing page."""
+    found = []
+    for href in re.findall(r'href=["\']([^"\']*/efootball/players/[^"\']+)["\']', html or ''):
+        if not re.search(r'-\d+(?:[?#].*)?$', href):
+            continue
+        full = href if href.startswith('http') else 'https://pesdb.net' + href
+        full = full.split('?')[0].split('#')[0]
+        if full not in found:
+            found.append(full)
+    return found
+
 def extract_player_skills(player_url: str) -> str:
     """Extract the literal skill chips from the Player Skills section only."""
     try:
@@ -8195,7 +8225,7 @@ def main():
 
             elif st.session_state.add_mode == 'compare':
                 st.header("🎯 Nên lấy thẻ nào?")
-                st.caption("Dán link PESDB của các thẻ đang cân nhắc (mỗi link một dòng), hoặc dán link pack / link featured= để app tự lấy mọi cầu thủ trong pack. App lấy rating, vị trí, club, nation, league rồi so với kho hiện tại của bạn để gợi ý nên lấy ai trước.")
+                st.caption("Dán link PESDB (mỗi link một dòng), link pack/featured=, hoặc chỉ dán 1 cầu thủ rồi bấm 📦 để app truy ngược pack của thẻ đó và so sánh tất cả.")
                 _links_text = st.text_area(
                     "Link PESDB (mỗi dòng một thẻ)",
                     height=140,
@@ -8205,36 +8235,48 @@ def main():
                 def _reset_compare():
                     st.session_state.compare_results = None
                     st.session_state.compare_links = ""
-                _cmp_col1, _cmp_col2 = st.columns([3, 1])
-                with _cmp_col2:
-                    st.button("🔄 Reset", use_container_width=True, key="compare_reset", on_click=_reset_compare)
+                _cmp_col1, _cmp_col2, _cmp_col3 = st.columns([3, 3, 1])
+                with _cmp_col3:
+                    st.button("🔄", use_container_width=True, key="compare_reset", on_click=_reset_compare, help="Reset")
                 with _cmp_col1:
-                    _compare_clicked = st.button("🔍 So sánh & xếp hạng", type="primary", use_container_width=True)
-                if _compare_clicked:
+                    _compare_clicked = st.button("🔍 So sánh", type="primary", use_container_width=True)
+                with _cmp_col2:
+                    _pack_clicked = st.button("📦 Cả pack từ 1 thẻ", use_container_width=True,
+                                              help="Dán 1 link cầu thủ, app truy ngược Featured Pack của thẻ đó rồi so sánh mọi cầu thủ trong pack")
+                if _compare_clicked or _pack_clicked:
                     _links = [ln.strip() for ln in _links_text.splitlines() if ln.strip()]
                     # Link pack -> tự tách link mọi cầu thủ trong pack
                     _expanded = []
                     for _ln in _links:
-                        if '/packs/' in _ln or re.search(r'[?&]featured=\d+', _ln):
+                        _pack_url = _ln if ('/packs/' in _ln or re.search(r'[?&]featured=\d+', _ln)) else ''
+                        _pack_name = ''
+                        if _pack_clicked and not _pack_url:
+                            # Truy ngược: 1 link cầu thủ -> Featured Pack của chính thẻ đó
+                            try:
+                                _player_url = _build_pesdb_player_url(_ln)
+                                with st.spinner("⏳ Đang truy ngược pack của thẻ..."):
+                                    _fid, _pack_name = _extract_featured_pack_from_player_html(
+                                        fetch_pesdb_raw_html(_player_url))
+                                if _fid:
+                                    _pack_url = f"https://pesdb.net/efootball/players/?featured={_fid}"
+                                else:
+                                    st.warning(f"Thẻ này không thuộc Featured Pack nào trên PESDB: {_ln}")
+                            except Exception as _exc:
+                                st.error(f"Không truy ngược được pack từ {_ln}: {_exc}")
+                        if _pack_url:
                             try:
                                 with st.spinner("⏳ Đang mở pack, lấy link các cầu thủ..."):
-                                    _pack_html = fetch_pesdb_raw_html(_ln)
-                                _found = []
-                                for _href in re.findall(r'href=["\']([^"\']*/efootball/players/[^"\']+)["\']', _pack_html):
-                                    if not re.search(r'-\d+(?:[?#].*)?$', _href):
-                                        continue
-                                    _full = _href if _href.startswith('http') else 'https://pesdb.net' + _href
-                                    _full = _full.split('?')[0].split('#')[0]
-                                    if _full not in _found:
-                                        _found.append(_full)
+                                    _found = _extract_pack_player_links(fetch_pesdb_raw_html(_pack_url))
                                 if _found:
-                                    st.info(f"📦 Pack có {len(_found)} cầu thủ — app sẽ so sánh tất cả.")
-                                    _expanded.extend(_found)
+                                    st.info(f"📦 {_pack_name or 'Pack'} có {len(_found)} cầu thủ — app sẽ so sánh tất cả.")
+                                    for _f in _found:
+                                        if _f not in _expanded:
+                                            _expanded.append(_f)
                                 else:
-                                    st.warning(f"Không tìm thấy cầu thủ nào trong pack: {_ln}")
+                                    st.warning(f"Không tìm thấy cầu thủ nào trong pack: {_pack_url}")
                             except Exception as _exc:
-                                st.error(f"Không mở được pack {_ln}: {_exc}")
-                        else:
+                                st.error(f"Không mở được pack {_pack_url}: {_exc}")
+                        elif not _pack_clicked:
                             _expanded.append(_ln)
                     _links = _expanded
                     if not _links:
