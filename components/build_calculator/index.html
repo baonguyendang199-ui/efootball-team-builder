@@ -179,7 +179,19 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .statrow.dim{opacity:.72}
 .deltachip{font-size:9px;font-weight:950;color:#34d399;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);border-radius:5px;padding:1px 4px;flex:0 0 auto}
 .slider-row.active{border-color:rgba(245,158,11,.6)}
-@media(max-width:700px){#progressionSliders{grid-template-columns:1fr}.slider-row{display:none}.slider-row.active{display:block}}
+.bottombar{display:none}
+@media(max-width:700px){
+ html,body{height:100%;overflow:hidden}
+ .wrap{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:206px}
+ #progressionSliders,.allocchips.inflow{display:none}
+ .bottombar{display:block;position:fixed;left:8px;right:8px;bottom:8px;z-index:60;background:rgba(19,30,51,.97);backdrop-filter:blur(14px);border:1px solid rgba(245,158,11,.55);border-radius:16px;padding:9px 11px 7px;box-shadow:0 -8px 32px rgba(0,0,0,.65)}
+ .bottombar .allocchips{flex-wrap:nowrap;overflow-x:auto;margin:0 0 7px;padding-bottom:2px;scrollbar-width:none}
+ .bottombar .allocchip{flex:0 0 auto}
+ .bottombar .bb-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:950;color:#fcd34d;text-transform:uppercase;letter-spacing:1px}
+ .bottombar .bb-precise{font-size:17px;color:#f59e0b;letter-spacing:0}
+ .bottombar input[type=range]{margin:7px 0 2px}
+ .bottombar .affect{margin-top:5px}
+}
 </style></head><body>
 <div class="wrap" id="root"></div>
 <script>
@@ -780,7 +792,7 @@ function renderInner(){
   <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
   <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
   <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b id="pointsRating">${S.edit.rating}</b></span></div>
-  <div class="allocchips">${groups.map(g=>`<button class="allocchip ${S.activeGroup===g?"on":(S.build[g]||0)>0?"alloc":""}" data-cat="${g}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</button>`).join("")}</div>
+  <div class="allocchips inflow">${groups.map(g=>`<button class="allocchip ${S.activeGroup===g?"on":(S.build[g]||0)>0?"alloc":""}" data-cat="${g}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</button>`).join("")}</div>
   <div class="grid2" id="progressionSliders" style="margin-top:11px">${groups.map(g=>{const v=S.build[g]||0;return`
    <div class="slider-row ${S.activeGroup===g?"active":""}"><div class="slider-head"><span>${g}</span><span class="cost">${totalCost(v)} điểm</span>
    <span class="stepbtns"><button data-step="${g}|-1" ${v<=0?"disabled":""}>−</button><button data-step="${g}|1" ${points-used<=0||v>=15?"disabled":""}>+</button></span>
@@ -867,6 +879,15 @@ function renderInner(){
     <button id="bMaxOvr2">💎 Max 90</button>
     <button class="tgt ${hasTargets?"on":""}" id="bTarget2">🎯 Target</button>
     <button class="rst" id="bResetBuild2">↩️</button></div></div>
+  <div class="bottombar" id="bottomBar">
+   <div class="allocchips">${groups.map(g=>`<button class="allocchip ${S.activeGroup===g?"on":(S.build[g]||0)>0?"alloc":""}" data-cat="${g}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</button>`).join("")}</div>
+   ${(()=>{const g=S.activeGroup,v=S.build[g]||0;return`<div class="bb-head"><span>${esc(g)} · ${totalCost(v)} điểm · còn ${points-used}</span><span class="bb-precise">${preciseFor(S.pos,S.build,fixed).precise.toFixed(2)}</span></div>
+   <div style="display:flex;align-items:center;gap:8px"><span class="stepbtns"><button data-step="${g}|-1" ${v<=0?"disabled":""}>−</button></span>
+   <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%;flex:1">
+   <b style="font-size:19px;min-width:24px;text-align:center">${v}</b>
+   <span class="stepbtns"><button data-step="${g}|1" ${points-used<=0||v>=15?"disabled":""}>+</button></span></div>
+   <div class="affect">${(A.groups[g]||[]).map(st=>`<span style="color:${statTone(finals[st])}">${esc(st.slice(0,3).toUpperCase())} <b style="color:${statTone(finals[st])}">${finals[st]}</b></span>`).join("")}</div>`})()}
+  </div>
   <div class="actionbar"><button class="cancel" id="btnCancel2">❌ Cancel</button>
   <button class="save" id="btnSave2">${esc(A.saveLabel||"💾 Save player")}</button></div>
  </div>`;
@@ -875,7 +896,10 @@ function renderInner(){
 function render(){try{renderInner()}catch(err){
   try{$("root").innerHTML='<div style="background:rgba(231,76,60,.15);border:1px solid #e74c3c;border-radius:14px;padding:16px;color:#ffb3ab;font-size:14px;line-height:1.6"><b>⚠️ Panel calculator gặp lỗi hiển thị</b><br>'+esc(err&&err.message||err)+'<br><span style="opacity:.8">Hãy chụp màn hình này gửi lại để sửa. Dữ liệu cầu thủ không bị mất.</span></div>'}catch(_){}
   resize()}}
-function resize(){requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:document.body.scrollHeight+8}))}
+function resize(){requestAnimationFrame(()=>{let h=$("root").scrollHeight+8;
+ if(window.innerWidth<=700){let cap;try{const ph=window.parent.innerHeight;cap=ph>300?ph-12:Math.round((screen.height||800)*0.92)}catch(e){cap=Math.round((screen.height||800)*0.92)}
+  cap=Math.max(480,Math.min(940,cap));h=Math.min(h,cap)}
+ send("streamlit:setFrameHeight",{height:h})})}
 function renderKeepFocus(el){const sel=el.id?"#"+el.id:
    el.dataset.specg!==undefined?`[data-specg="${el.dataset.specg}"]`:
    el.dataset.target!==undefined?`[data-target="${el.dataset.target}"]`:
@@ -931,7 +955,7 @@ function bind(){
  ["btnCancel","btnCancel2"].forEach(id=>{const b=$(id);if(b)b.onclick=doCancel});
  document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{S.activeGroup=b.dataset.cat;render()});
  document.querySelectorAll("[data-stat]").forEach(b=>b.onclick=()=>{const g=groupsFor(S.pos).find(x=>(A.groups[x]||[]).includes(b.dataset.stat));
-   if(g){S.activeGroup=g;render();const el=$("progressionSliders");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}});
+   if(g){S.activeGroup=g;render()}});
  document.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;S.ratingAuto=true;
    S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle;render()});
  document.querySelectorAll("[data-prof]").forEach(b=>b.onclick=()=>{S.prof=b.dataset.prof;render()});
