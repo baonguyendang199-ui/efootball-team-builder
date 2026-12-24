@@ -645,7 +645,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   spec:[0,1].map(i=>({name:grp[i]&&A.specialDefs[grp[i].name]?grp[i].name:"Không có",
     grade:grp[i]?grp[i].grade:2,slot:grp[i]?grp[i].slot:null,type:grp[i]?grp[i].type:null,
     squad_link:!!(grp[i]&&grp[i].squad_link)})),
-  single:{stat:single?single.stat:"Không có",grade:single?single.grade:2},
+  single:{stat:single?single.stat:"Không có",grade:single?single.grade:2},hasSingle:!!single,
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
@@ -671,7 +671,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   if(typeof ib.autoNormalBooster==="boolean")S.autoNormal=ib.autoNormalBooster;
   const spec=(i,name,grade)=>{if(name&&A.specialDefs[name])S.spec[i]={...S.spec[i],name,grade:grade??S.spec[i].grade}};
   spec(0,ib.specialBooster,ib.specialBoosterGrade);spec(1,ib.specialBooster2,ib.specialBoosterGrade2);
-  if(ib.specialBooster3Stat)S.single={stat:ib.specialBooster3Stat,grade:ib.specialBoosterGrade3??2};
+  if(ib.specialBooster3Stat){S.single={stat:ib.specialBooster3Stat,grade:ib.specialBoosterGrade3??2};S.hasSingle=true}
   if(ib.proficiency)S.prof=String(ib.proficiency);
   if(ib.managerBoostStat1)S.mgr1=ib.managerBoostStat1;
   if(ib.managerBoostStat2)S.mgr2=ib.managerBoostStat2;
@@ -752,7 +752,7 @@ function renderInner(){
  const typeLab={regular:"Regular",total:"Total Package",custom:"Riêng của thẻ"};
  const specCards=S.spec.map((x,i)=>{const stats=x.name!=="Không có"?(A.specialDefs[x.name]||[]):[];
   const t=x.name==="Total Package"?"total":(x.type==="custom"&&x.name!=="Không có"?"custom":"");
-  return`<div class="bcard ${x.name==="Không có"?"off":""}"><div class="btop">
+  return`<div class="bcard ${x.name==="Không có"?"off":""}"${x.slot==null&&x.name==="Không có"?' style="display:none"':""}><div class="btop">
    <span class="blab">✨ Booster ${x.slot||i+1} có sẵn</span>
    ${x.name!=="Không có"?`<span class="typebadge ${t}">${esc(typeLab[x.type]||"Regular")}</span>`:""}</div>
    <div class="pips">${x.name!=="Không có"?("●".repeat(Math.min(x.grade,8))||"○")+" +"+x.grade:""}</div>
@@ -825,13 +825,13 @@ function renderInner(){
    <div class="affect">${(A.groups[g]||[]).map(st=>`<span style="color:${statTone(finals[st])}">${esc(st.slice(0,3).toUpperCase())} <b style="color:${statTone(finals[st])}">${finals[st]}</b></span>`).join("")}</div></div>`}).join("")}</div>
   <div class="topmgrboost"><div class="sec">✨ Booster</div>
   <div class="boostgrid">${specCards}
-   <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span>
+   <div class="bcard ${S.single.stat==="Không có"?"off":""}"${!S.hasSingle&&S.single.stat==="Không có"?' style="display:none"':""}><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span>
     ${S.single.stat!=="Không có"?`<span class="typebadge single">Single-stat</span>`:""}</div>
     <div class="pips">${S.single.stat!=="Không có"?("●".repeat(Math.min(S.single.grade,8))||"○")+" +"+S.single.grade:""}</div>
     <div class="brow"><select id="singleStat">${optList(["Không có",...A.stats],S.single.stat)}</select>
     <input type="number" min="0" max="8" value="${S.single.grade}" id="singleGrade"></div>
     <div class="bstats">${S.single.stat!=="Không có"?esc(S.single.stat):"Chưa chọn"}</div></div>
-   <div class="bcard craft ${craft==null?"off":""}"><div class="btop"><span class="blab">🃏 Booster ${craft||""} craft +1</span>
+   <div class="bcard craft ${craft==null?"off":""}"${craft==null?' style="display:none"':""}><div class="btop"><span class="blab">🃏 Booster ${craft||""} craft +1</span>
     <span class="typebadge craft">${craft==null?"Không có slot":"Craft"}</span></div>
     <div class="pips">${S.normal!=="Không có"?"● +1":""}</div>
     <div class="brow"><select id="normalSel" ${!canCraft()||S.autoNormal?"disabled":""}>${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
@@ -918,10 +918,10 @@ function renderInner(){
      <div class="field"><label>Chiều cao (cm)</label><input type="number" id="heightd" min="100" max="250" value="${S.height}"></div>
     </div></div>`:""}
    ${S.dockSheet==="booster"?`<div class="docksheet"><div class="boostgrid">${specCards}
-    <div class="bcard ${S.single.stat==="Không có"?"off":""}"><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span></div>
+    <div class="bcard ${S.single.stat==="Không có"?"off":""}"${!S.hasSingle&&S.single.stat==="Không có"?' style="display:none"':""}><div class="btop"><span class="blab">✨ Booster 1 chỉ số</span></div>
      <div class="brow"><select id="singleStatd">${optList(["Không có",...A.stats],S.single.stat)}</select>
      <input type="number" min="0" max="8" value="${S.single.grade}" id="singleGraded"></div></div>
-    <div class="bcard craft ${craft==null?"off":""}"><div class="btop"><span class="blab">🃏 Craft +1</span></div>
+    <div class="bcard craft ${craft==null?"off":""}"${craft==null?' style="display:none"':""}><div class="btop"><span class="blab">🃏 Craft +1</span></div>
      <div class="brow"><select id="normalSeld" ${!canCraft()||S.autoNormal?"disabled":""}>${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
      <label class="toggle"><input type="checkbox" id="autoNormald" ${S.autoNormal?"checked":""} ${!canCraft()?"disabled":""}><span class="tgl"></span>AUTO tự chọn tốt nhất</label></div>
    </div>
