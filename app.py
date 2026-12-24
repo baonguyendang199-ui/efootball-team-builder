@@ -1319,6 +1319,39 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     # is grade +1, but Top23 pool comparison uses +3 peak (2026-12-20).
     _peak_rating = int(_info.get('Auto Max Peak Rating', 0) or 0)
     _pool_rating = _peak_rating if (_peak_rating and rating_override is None) else _rating
+    # Duplicate comparison is lexicographic (base, peak) — user rule
+    # 2026-12-24: POTW base = booster +0, peak = booster +3; POTD
+    # squad-link base = +1, peak = +3; normal/EPIC peak = base.
+    # Owned Gavi 100 vs POTW Gavi +0 100 / +3 101 -> not blocked.
+    # POTW vs POTW compares +0 first, then +3; POTD +1 vs POTW +0.
+    if _peak_rating and rating_override is None:
+        _dup_peak = _peak_rating
+    elif _type == 'POTW' and not _info.get('Squad Link'):
+        _dup_peak = int(_info.get('POTW Peak Rating', 0) or 0) if rating_override is None else 0
+        if not _dup_peak:
+            _dup_peak = _rating + 1  # estimate when Auto Max unavailable
+    else:
+        _dup_peak = _rating
+    def _owned_peak(_row):
+        _base = int(float(_row.get('Rating', 0) or 0))
+        _bt = _normalize_booster_type(_row.get('Booster Type', 'None'))
+        if _bt == 'National' or _is_total_package(_row):
+            try:
+                _tier = int(float(_row.get('Booster Rating 11-23', 0) or 0))
+            except (TypeError, ValueError):
+                _tier = 0
+            return _tier if _tier > 0 else _base
+        if normalize_player_type(_row.get('Player Type', '')) == 'POTW':
+            return _base + 1  # +3 form-booster peak estimate (not stored)
+        return _base
+    def _exact_best(_exact):
+        # Best owned exact version by (base, peak) lexicographic.
+        _best = None
+        for _, _row in _exact.iterrows():
+            _t = (int(float(_row.get('Rating', 0) or 0)), _owned_peak(_row))
+            if _best is None or _t > _best[0]:
+                _best = (_t, _row)
+        return _best
     _score = float(_rating)
     _reasons = []
     if _pool_rating != _rating:
@@ -1382,13 +1415,17 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                        & (_same['Nation'].astype(str) == str(_nation))
                        & (_same['League'].astype(str) == str(_league))]
         if not _exact.empty:
-            _old_best = int(pd.to_numeric(_exact['Rating'], errors='coerce').max())
-            if _rating > _old_best:
-                _score += min(_rating - _old_best, 5)
-                _reasons.append(f"Đã có bản cũ {_old_best} cùng Club/Nation/League — đây là bản nâng cấp +{_rating - _old_best}")
+            (_old_best, _old_peak), _old_row = _exact_best(_exact)
+            if (_rating, _dup_peak) > (_old_best, _old_peak):
+                _gain = (_rating - _old_best) if _rating != _old_best else (_dup_peak - _old_peak)
+                _score += min(max(_gain, 1), 5)
+                if _rating == _old_best:
+                    _reasons.append(f"Đã có bản {_old_best} cùng Club/Nation/League, thẻ này {_rating} ở booster nền nhưng peak {_dup_peak} > {_old_peak} — vẫn nên lấy")
+                else:
+                    _reasons.append(f"Đã có bản cũ {_old_best} cùng Club/Nation/League — đây là bản nâng cấp +{_rating - _old_best}")
             else:
                 _score -= 15
-                _reasons.append(f"Đã có bản {_old_best} cùng Club/Nation/League bằng/tốt hơn — lấy thêm là trùng (−15)")
+                _reasons.append(f"Đã có bản {_old_best} (peak {_old_peak}) cùng Club/Nation/League bằng/tốt hơn thẻ này {_rating} (peak {_dup_peak}) — lấy thêm là trùng (−15)")
         else:
             _score -= 3; _reasons.append("Đã có phiên bản khác Club/Nation/League trong kho (−3)")
     # 5) TIÊU CHÍ CHÍNH: có chen được vào Top 23 squad mục tiêu trong kho không?
@@ -1476,20 +1513,25 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _exact_same = _same[(_same['Club'].astype(str) == str(_club))
                         & (_same['Nation'].astype(str) == str(_nation))
                         & (_same['League'].astype(str) == str(_league))]
-    _best_same = int(_exact_same['_r'].max()) if not _exact_same.empty else None
+    _best_same = None
+    _best_same_peak = None
+    if not _exact_same.empty:
+        (_best_same, _best_same_peak), _best_row = _exact_best(_exact_same)
     _best_any = int(_same['_r'].max()) if not _same.empty else None
     _dup_better = any('trùng (−15)' in _r for _r in _reasons)
-    if _best_same is not None and _best_same >= _rating:
-        _best_row = _exact_same.loc[_exact_same['_r'].idxmax()]
+    if _best_same is not None and (_best_same, _best_same_peak) >= (_rating, _dup_peak):
         _reasons.append(
             f"⛔ Đã có phiên bản tốt hơn trong kho: {_best_row['Player']} "
-            f"{_best_same} ({_best_row.get('Club', '')}) ≥ thẻ này {_rating} — không lấy"
+            f"{_best_same} (peak {_best_same_peak}, {_best_row.get('Club', '')}) ≥ thẻ này {_rating} (peak {_dup_peak}) — không lấy"
         )
         _dup_better = True
         _enters = []
         _score = min(_score, 0)
     elif _best_same is not None:
-        _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
+        if _rating == _best_same:
+            _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này bằng ở booster nền nhưng peak {_dup_peak} > {_best_same_peak} — vẫn nên lấy")
+        else:
+            _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
     elif _best_any is not None:
         _reasons.append(f"Kho đã có phiên bản khác Club/Nation/League (tốt nhất {_best_any}) — bản này phục vụ squad khác, xét theo Top 23 mục tiêu")
     if _dup_better or not _enters:
@@ -1535,11 +1577,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _tie_above3 = int(((_pool_others['_r'] == _rating3) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
             _fail3.append((_rank3, _label, _val, _thr3, _tie_above3))
             _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
-    _dup3 = _best_same is not None and _best_same >= _rating3
+    _dup3 = _best_same is not None and (_best_same, _best_same_peak) >= (_rating3, _dup_peak - 1)
     if _dup3:
         _reasons3.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating3 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating3}) — loại, không lấy")
     elif _best_same is not None:
-        _reasons3.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} là nâng cấp +{_rating3 - _best_same}")
+        _reasons3.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} (peak {_dup_peak - 1}) hơn bản cũ ở peak" if _rating3 == _best_same else f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} là nâng cấp +{_rating3 - _best_same}")
     if _enters and not _dup_better:
         if _dup3:
             _reasons.append(f"⚠️ Nếu rating chỉ {_rating3}: đã có bản {_best_same} trong kho bằng/tốt hơn — loại, không lấy")
@@ -1584,11 +1626,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _tie_above5 = int(((_pool_others['_r'] == _rating5) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
             _fail5.append((_rank5, _label, _val, _thr5, _tie_above5))
             _reasons5.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank5}, ngưỡng Top 23 hiện tại là {_thr5}")
-    _dup5 = _best_same is not None and _best_same >= _rating5
+    _dup5 = _best_same is not None and (_best_same, _best_same_peak) >= (_rating5, _dup_peak + 1)
     if _dup5:
         _reasons5.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating5 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating5}) — loại, không lấy")
     elif _best_same is not None:
-        _reasons5.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} là nâng cấp +{_rating5 - _best_same}")
+        _reasons5.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} (peak {_dup_peak + 1}) hơn bản cũ ở peak" if _rating5 == _best_same else f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} là nâng cấp +{_rating5 - _best_same}")
     def _why_text(_fails, _rt):
         if not _fails:
             return 'Không vào được Top 23 squad mục tiêu nào — loại'
@@ -1604,7 +1646,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         'Player': _info['Player'], 'URL': _url, 'Rating': _rating, 'Precise': _info.get('Auto Max Precise'), 'DefaultPlus': _default_plus, 'Position': _pos,
         'Club': _club, 'Nation': _nation, 'League': _league,
         'Type': _type, 'Form': _form, 'Score': round(_score, 1),
-        'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
+        'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'BestSamePeak': _best_same_peak, 'DupPeak': _dup_peak, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
     }
 
 
@@ -1670,6 +1712,25 @@ def derive_club_league_map(df, learned=None):
     return _map, _conflicts
 
 
+def _owned_dup_peak(row):
+    """Owned card peak for duplicate comparison: POTD/Total Package
+    tier +3, normal POTW +3 form booster (estimate base+1, not
+    stored), otherwise base rating."""
+    try:
+        _base = int(float(row.get('Rating', 0) or 0))
+    except (TypeError, ValueError):
+        _base = 0
+    if _normalize_booster_type(row.get('Booster Type', 'None')) == 'National' or _is_total_package(row):
+        try:
+            _tier = int(float(row.get('Booster Rating 11-23', 0) or 0))
+        except (TypeError, ValueError):
+            _tier = 0
+        return _tier if _tier > 0 else _base
+    if normalize_player_type(row.get('Player Type', '')) == 'POTW':
+        return _base + 1
+    return _base
+
+
 def build_verdict_payload(df, mode, orig):
     """Dữ liệu kho tối thiểu để component tự tính verdict + trùng thẻ
     trong JS (cập nhật tức thì khi chỉnh, không rerun/lag). Hàng:
@@ -1695,6 +1756,7 @@ def build_verdict_payload(df, mode, orig):
         _num(_r.get('Effective_Nation_Rating', _r.get('Rating', 0))),
         _num(_r.get('Effective_League_Rating', _r.get('Rating', 0))),
         _num(_r.get('Epic_Priority', 1)), _num(_r.get('Top23_Count', 0)),
+        _num(_owned_dup_peak(_r)),
     ] for _, _r in _eff.iterrows()]
     _sheet_map, _ = derive_club_league_map(df)
     return {
@@ -4813,6 +4875,20 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
             best['is_squad_link'] = _squad_link_sp is not None
             if _squad_link_sp is not None:
                 best['squad_link_booster'] = _squad_link_sp['name']
+        if best is not None and zero_special_boosters and _squad_link_sp is None and specials:
+            # Normal POTW: base build counts form booster +0; peak
+            # build counts it at +3 for duplicate comparison only.
+            _peak_best = None
+            for booster_name, boosts in candidates:
+                _pb = dict(boosts)
+                for _sp in specials:
+                    for st in _sp['stats']:
+                        _pb[st] = _pb.get(st, 0) + 3
+                _pp, _ = _calc_best_build(base_stats, position, available_points, _pb, height, weak_foot_acc)
+                if _peak_best is None or _pp > _peak_best:
+                    _peak_best = _pp
+            best['potw_peak_precise'] = _peak_best
+            best['potw_peak_rating'] = int(math.floor(_peak_best))
         return best
     except Exception:
         return None
@@ -5504,6 +5580,9 @@ def extract_full_player_info(player_url: str) -> dict:
                     f"{_g} {_v}" for _g, _v in _auto_max['build'].items() if _v)
                 info['Auto Max Booster'] = _auto_max['normal_booster']
                 info['Auto Max Payload'] = _auto_max
+                if _auto_max.get('potw_peak_rating'):
+                    info['POTW Peak Rating'] = _auto_max['potw_peak_rating']
+                    info['POTW Peak Precise'] = _auto_max.get('potw_peak_precise')
                 if _auto_max.get('is_total_package') or _auto_max.get('is_squad_link'):
                     info['Total Package'] = bool(_auto_max.get('is_total_package'))
                     info['Squad Link'] = bool(_auto_max.get('is_squad_link'))

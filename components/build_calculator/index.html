@@ -238,6 +238,15 @@ function computeVerdict(cand,vd){
  const rating=Math.floor(+cand.rating||0),pos=String(cand.position||"").toUpperCase();
  // Total Package: pool comparison at +3 peak, duplicate gate at +1 rating.
  const poolRating=Math.max(rating,Math.floor(+cand.peakRating||0));
+ // Duplicate comparison lexicographic (base, peak): POTW base +0 /
+ // peak +3, POTD base +1 / peak +3, normal peak = base.
+ const dupPeak=Math.max(rating,cand.dupPeakRating?Math.floor(+cand.dupPeakRating)
+  :(type0Potw(cand)?rating+1:poolRating));
+ function type0Potw(c){return String(c.cardType||"").toUpperCase()==="POTW"&&!c.squadLink}
+ const ownedPeak=r=>Math.max(Math.trunc(+r[1]||0),
+  Math.trunc(+r[12]||0)||(String(r[6]||"").toUpperCase()==="POTW"?Math.trunc(+r[1]||0)+1:Math.trunc(+r[1]||0)));
+ const exactBest=exact=>exact.slice().sort((a,b)=>
+  (Math.trunc(+b[1]||0)-Math.trunc(+a[1]||0))||(ownedPeak(b)-ownedPeak(a)))[0];
  const club=cand.club||"",nation=cand.nation||"";
  let league=cand.league||"";
  // PESDB trả league chung chung "Other (Europe)" cho một số POTW
@@ -285,11 +294,14 @@ function computeVerdict(cand,vd){
   const exact=same.filter(r=>String(r[3])===String(club)
    &&String(r[4])===String(nation)&&String(r[5])===String(league));
   if(exact.length){
-   const oldBest=Math.max(...exact.map(r=>Math.trunc(+r[1]||0)));
-   if(rating>oldBest){score+=Math.min(rating-oldBest,5);
-    reasons.push(`Đã có bản cũ ${oldBest} cùng Club/Nation/League — đây là bản nâng cấp +${rating-oldBest}`)}
+   const oldRow=exactBest(exact),oldBest=Math.trunc(+oldRow[1]||0),oldPeak=ownedPeak(oldRow);
+   if(rating>oldBest||(rating===oldBest&&dupPeak>oldPeak)){
+    score+=Math.min(Math.max(rating!==oldBest?rating-oldBest:dupPeak-oldPeak,1),5);
+    reasons.push(rating===oldBest
+     ?`Đã có bản ${oldBest} cùng Club/Nation/League, thẻ này ${rating} ở booster nền nhưng peak ${dupPeak} > ${oldPeak} — vẫn nên lấy`
+     :`Đã có bản cũ ${oldBest} cùng Club/Nation/League — đây là bản nâng cấp +${rating-oldBest}`)}
    else{score-=15;
-    reasons.push(`Đã có bản ${oldBest} cùng Club/Nation/League bằng/tốt hơn — lấy thêm là trùng (−15)`)}
+    reasons.push(`Đã có bản ${oldBest} (peak ${oldPeak}) cùng Club/Nation/League bằng/tốt hơn thẻ này ${rating} (peak ${dupPeak}) — lấy thêm là trùng (−15)`)}
   }else{score-=3;reasons.push("Đã có phiên bản khác Club/Nation/League trong kho (−3)")}}
  const candEpic=type==="EPIC"?0:1;
  const tcOf=r=>(T.club.includes(r[3])?1:0)+(T.nation.includes(r[4])?1:0)
@@ -336,15 +348,18 @@ function computeVerdict(cand,vd){
  const sameNorm=rows.filter(r=>normNameJS(r[0])===normNameJS(cand.name||""));
  const exactNorm=sameNorm.filter(r=>String(r[3])===String(club)
   &&String(r[4])===String(nation)&&String(r[5])===String(league));
- const bestSame=exactNorm.length?Math.max(...exactNorm.map(r=>Math.trunc(+r[1]||0))):null;
+ const bestRow0=exactNorm.length?exactBest(exactNorm):null;
+ const bestSame=bestRow0?Math.trunc(+bestRow0[1]||0):null;
+ const bestSamePeak=bestRow0?ownedPeak(bestRow0):null;
  const bestAny=sameNorm.length?Math.max(...sameNorm.map(r=>Math.trunc(+r[1]||0))):null;
  let dupBetter=reasons.some(r=>r.includes("trùng (−15)"));
- if(bestSame!==null&&bestSame>=rating){
-  const bestRow=exactNorm.find(r=>Math.trunc(+r[1]||0)===bestSame);
-  reasons.push(`⛔ Đã có phiên bản tốt hơn trong kho: ${bestRow[0]} ${bestSame} (${bestRow[3]}) ≥ thẻ này ${rating} — không lấy`);
+ if(bestSame!==null&&(bestSame>rating||(bestSame===rating&&bestSamePeak>=dupPeak))){
+  reasons.push(`⛔ Đã có phiên bản tốt hơn trong kho: ${bestRow0[0]} ${bestSame} (peak ${bestSamePeak}, ${bestRow0[3]}) ≥ thẻ này ${rating} (peak ${dupPeak}) — không lấy`);
   dupBetter=true;enters=[];score=Math.min(score,0);
  }else if(bestSame!==null){
-  reasons.push(`Đã có bản ${bestSame} trong kho, thẻ này ${rating} là nâng cấp +${rating-bestSame}`)}
+  reasons.push(rating===bestSame
+   ?`Đã có bản ${bestSame} trong kho, thẻ này bằng ở booster nền nhưng peak ${dupPeak} > ${bestSamePeak} — vẫn nên lấy`
+   :`Đã có bản ${bestSame} trong kho, thẻ này ${rating} là nâng cấp +${rating-bestSame}`)}
  else if(bestAny!==null){
   reasons.push(`Kho đã có phiên bản khác Club/Nation/League (tốt nhất ${bestAny}) — bản này phục vụ squad khác, xét theo Top 23 mục tiêu`)}
  let verdict;
@@ -362,7 +377,7 @@ function computeVerdict(cand,vd){
  const otherVersions=(vd.mode==="new"&&same.length&&!exactDup.length)
   ?same.slice().sort((a,b)=>(+b[1]||0)-(+a[1]||0))
    .map(r=>`${Math.trunc(+r[1]||0)} ${r[6]} (${r[3]})`):[];
- return{verdict,score:Math.round(score*10)/10,enters,completes,bestSame,
+ return{verdict,score:Math.round(score*10)/10,enters,completes,bestSame,bestSamePeak,dupPeak,
   reasons,why,exactDupRatings:exactDup.map(r=>Math.trunc(+r[1]||0)),
   otherVersions,sameCount:same.length,rating};
 }
@@ -377,7 +392,13 @@ function verdictInner(precise){
  if(_tp&&_tp.grade<3){const _pi=POS.indexOf(S.pos);
   const _stats=_tp.name==="Total Package"?A.stats:(A.specialDefs[_tp.name]||[]);
   const _delta=(3-_tp.grade)*_stats.reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000;
-  cand.peakRating=Math.floor((precise??S._precise??e.rating)+_delta)}
+  cand.peakRating=Math.floor((precise??S._precise??e.rating)+_delta);
+  cand.dupPeakRating=cand.peakRating;cand.squadLink=!!_tp.squad_link}
+ else if(String(e.cardType||"").toUpperCase()==="POTW"){
+  const _pi=POS.indexOf(S.pos);let _delta=0;
+  (S.spec||[]).forEach(x=>{if(x.name!=="Không có"&&A.specialDefs[x.name])
+   _delta+=(3-(+x.grade||0))*A.specialDefs[x.name].reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000});
+  cand.dupPeakRating=Math.floor((precise??S._precise??e.rating)+_delta)}
  if(!String(cand.name||"").trim())return"";
  const v=computeVerdict(cand,vd);
  const good=v.verdict!=="⏭️ Bỏ qua";
