@@ -1172,6 +1172,19 @@ def _skill_rank_points(rank: int) -> float:
     return {15: 0.8, 16: 0.6, 17: 0.4, 18: 0.2}.get(rank, 0.1)
 
 
+def _excluded_recommended_skills(base_normalized) -> set:
+    """Skill gốc + skill bị skill gốc làm thừa, không bao giờ gợi ý thêm.
+
+    Low Screamer ghi đè Dipping Shot ở cùng khoảng lực Stunning Shot
+    dưới 50%, nên cầu thủ đã có Low Screamer thì Dipping Shot là phí
+    slot — loại khỏi gợi ý ở mọi vị trí.
+    """
+    excluded = set(base_normalized)
+    if normalize_skill_name('Low Screamer') in excluded:
+        excluded.add(normalize_skill_name('Dipping Shot'))
+    return excluded
+
+
 def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=False) -> list:
     """Xếp hạng skill xét TẤT CẢ vị trí (gốc + phụ) của cầu thủ.
 
@@ -1202,12 +1215,13 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
         normalize_skill_name(x)
         for x in str(base_skills or '').split(',') if x.strip()
     }
+    excluded = _excluded_recommended_skills(base_normalized)
     primary = positions[0]
     scored = {}
     for position in positions:
         priority = POSITION_SKILLS_PRIORITY[position]
         for rank, skill in enumerate(priority):
-            if normalize_skill_name(skill) in base_normalized:
+            if normalize_skill_name(skill) in excluded:
                 continue
             entry = scored.setdefault(
                 skill, {'skill': skill, 'score': 0, 'positions': [], 'primary_rank': 99})
@@ -1245,10 +1259,11 @@ def get_position_recommended_skills(position, base_skills, count=5, is_bench=Fal
         normalize_skill_name(x)
         for x in str(base_skills or '').split(',') if x.strip()
     }
+    excluded = _excluded_recommended_skills(base_normalized)
     ranked = [
         {'skill': skill, 'rank': rank + 1}
         for rank, skill in enumerate(POSITION_SKILLS_PRIORITY[position])
-        if normalize_skill_name(skill) not in base_normalized
+        if normalize_skill_name(skill) not in excluded
         and normalize_skill_name(skill) != 'super sub'
     ]
     if is_bench and 'super sub' not in base_normalized:
