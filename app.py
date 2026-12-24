@@ -9167,7 +9167,8 @@ def main():
         _owned_index = [
             {"id": str(r.get('Player ID','')).strip(), "name": str(r.get('Player','')).strip(),
              "club": str(r.get('Club','')).strip(), "nation": str(r.get('Nation','')).strip(),
-             "league": str(r.get('League','')).strip()}
+             "league": str(r.get('League','')).strip(),
+             "rating": int(pd.to_numeric(pd.Series([r.get('Rating')]), errors='coerce').fillna(0).iloc[0])}
             for _, r in df.iterrows() if str(r.get('Player ID','')).strip()]
         _calc_value = efootball_run_component(
             players=_calculator_players,
