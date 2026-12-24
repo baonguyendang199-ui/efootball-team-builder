@@ -123,7 +123,7 @@ button.save:active,button.cancel:active{transform:scale(.98)}
  .btnrow{grid-template-columns:1fr 1fr}.panel{padding:11px}
 }
 
-.actionbar2{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#090a0c;border:1px solid #26334d;border-radius:16px;padding:13px 15px;margin-top:12px}
+.actionbar2{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#090a0c;border:1px solid #26334d;border-radius:16px;padding:13px 15px;margin-top:12px}
 .ab-nums{display:flex;align-items:center;gap:16px}.ab-big{font-size:34px;font-weight:950;line-height:1}.ab-big span{font-size:17px;color:#64748b}
 .ab-lab{font-size:9px;font-weight:950;letter-spacing:2.5px;color:#7d90ad;text-transform:uppercase;margin-top:4px}
 .ab-precise{font-size:25px;font-weight:950;color:#818cf8;line-height:1}
@@ -170,6 +170,16 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .mini .tpresets{display:flex;gap:4px}.mini .tpresets button{border:0;border-radius:6px;padding:3px 7px;background:#1a2942;color:#aebdd2;font-weight:900;cursor:pointer;font-size:10px}
 .mini .tpresets button.on{background:#06b6d4;color:#082f3a}
 @media(max-width:560px){.ab-btns{grid-template-columns:repeat(4,1fr);width:100%}.ab-btns button{padding:12px 4px}.ab-big{font-size:28px}}
+.allocchips{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}
+.allocchip{border:1px solid #33445f;background:#162136;color:#93a7c4;border-radius:8px;padding:5px 9px;font-size:10px;font-weight:950;cursor:pointer}
+.allocchip.on{background:#f59e0b;color:#1c1202;border-color:#fbbf24}
+.allocchip.alloc{color:#fcd34d;border-color:rgba(245,158,11,.45)}
+.statrow{cursor:pointer;border:1px solid transparent}
+.statrow.hl{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.55)}
+.statrow.dim{opacity:.72}
+.deltachip{font-size:9px;font-weight:950;color:#34d399;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);border-radius:5px;padding:1px 4px;flex:0 0 auto}
+.slider-row.active{border-color:rgba(245,158,11,.6)}
+@media(max-width:700px){#progressionSliders{grid-template-columns:1fr}.slider-row{display:none}.slider-row.active{display:block}}
 </style></head><body>
 <div class="wrap" id="root"></div>
 <script>
@@ -688,6 +698,7 @@ function editHtml(){const e=S.edit,o=A.editOptions||{};
 function renderInner(){
  if(!canCraft()&&(S.autoNormal||S.normal!=="Không có")){S.autoNormal=false;S.normal="Không có"}
  const points=Math.max(0,(S.level-1)*2),groups=groupsFor(S.pos);
+ if(!groups.includes(S.activeGroup))S.activeGroup=groups[0];
  const used=groups.reduce((t,g)=>t+totalCost(S.build[g]||0),0);
  const fixed=fixedFor(S.normal),{precise,finals}=preciseFor(S.pos,S.build,fixed);
  const prog=progMap(S.build),spec=specialBoosts();
@@ -769,8 +780,11 @@ function renderInner(){
   <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
   <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
   <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b id="pointsRating">${S.edit.rating}</b></span></div>
+  <div class="allocchips">${groups.map(g=>`<button class="allocchip ${S.activeGroup===g?"on":(S.build[g]||0)>0?"alloc":""}" data-cat="${g}">${esc(shortG(g).slice(0,3).toUpperCase())} ${S.build[g]||0}</button>`).join("")}</div>
   <div class="grid2" id="progressionSliders" style="margin-top:11px">${groups.map(g=>{const v=S.build[g]||0;return`
-   <div class="slider-row"><div class="slider-head"><span>${g}</span><span class="cost">${totalCost(v)} điểm</span><span class="val">${v}</span></div>
+   <div class="slider-row ${S.activeGroup===g?"active":""}"><div class="slider-head"><span>${g}</span><span class="cost">${totalCost(v)} điểm</span>
+   <span class="stepbtns"><button data-step="${g}|-1" ${v<=0?"disabled":""}>−</button><button data-step="${g}|1" ${points-used<=0||v>=15?"disabled":""}>+</button></span>
+   <span class="val">${v}</span></div>
    <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%">
    <div class="affect">${(A.groups[g]||[]).map(st=>`<span style="color:${statTone(finals[st])}">${esc(st.slice(0,3).toUpperCase())} <b style="color:${statTone(finals[st])}">${finals[st]}</b></span>`).join("")}</div></div>`}).join("")}</div>
   <div class="sec">✨ Booster</div>
@@ -803,8 +817,9 @@ function renderInner(){
   <div class="sec">📊 Chỉ số cuối</div>
   <div class="statgroups">${[[STAT_GROUPS[0],STAT_GROUPS[1]],[STAT_GROUPS[2]]].map(col=>`<div class="statcol">${col.map(([gname,gstats])=>`<div class="statgroup">
    <div class="ghead">${gname}</div>
-   <div class="statrows">${gstats.filter(st=>A.stats.includes(st)).map(st=>`<div class="statrow"><span class="sn" style="color:${statTone(finals[st])}">${st}</span>
-   <span class="sv" style="background:${statTone(finals[st])}">${finals[st]}</span></div>`).join("")}</div></div>`).join("")}${col[0][0]==="Athleticism"&&String(S.edit.skills||"").trim()?`<div class="statgroup"><div class="ghead">Skills</div><div class="skillchips">${String(S.edit.skills).split(",").map(x=>x.trim()).filter(Boolean).map(x=>`<span class="skillchip">${esc(x)}</span>`).join("")}</div></div>`:""}</div>`).join("")}</div>
+   <div class="statrows">${gstats.filter(st=>A.stats.includes(st)).map(st=>{const aff=(A.groups[S.activeGroup]||[]).includes(st);return`<div class="statrow ${aff?"hl":"dim"}" data-stat="${st}"><span class="sn" style="color:${statTone(finals[st])}">${st}</span>
+   ${(fixed[st]||0)>0?`<span class="deltachip">+${fixed[st]}</span>`:""}
+   <span class="sv" style="background:${statTone(finals[st])}">${finals[st]}</span></div>`}).join("")}</div></div>`).join("")}${col[0][0]==="Athleticism"&&String(S.edit.skills||"").trim()?`<div class="statgroup"><div class="ghead">Skills</div><div class="skillchips">${String(S.edit.skills).split(",").map(x=>x.trim()).filter(Boolean).map(x=>`<span class="skillchip">${esc(x)}</span>`).join("")}</div></div>`:""}</div>`).join("")}</div>
   ${hasTargets?`<div class="targetline">🎯 ${Object.entries(S.targets).filter(([,v])=>v>0).map(([st,v])=>`${finals[st]>=v?"✅":"❌"} <span style="color:${statTone(finals[st])}">${st}</span> <span class="fv" style="background:${statTone(finals[st])}">${finals[st]}</span>/${v}`).join(" · ")}</div>`:""}
   <div class="targetsec" id="targetThresholds">
    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -914,6 +929,9 @@ function bind(){
  const doCancel=()=>sendState("cancel");
  ["btnSave","btnSave2"].forEach(id=>{const b=$(id);if(b)b.onclick=doSave});
  ["btnCancel","btnCancel2"].forEach(id=>{const b=$(id);if(b)b.onclick=doCancel});
+ document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{S.activeGroup=b.dataset.cat;render()});
+ document.querySelectorAll("[data-stat]").forEach(b=>b.onclick=()=>{const g=groupsFor(S.pos).find(x=>(A.groups[x]||[]).includes(b.dataset.stat));
+   if(g){S.activeGroup=g;render();const el=$("progressionSliders");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}});
  document.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;S.ratingAuto=true;
    S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle;render()});
  document.querySelectorAll("[data-prof]").forEach(b=>b.onclick=()=>{S.prof=b.dataset.prof;render()});
