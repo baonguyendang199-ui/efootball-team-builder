@@ -180,7 +180,7 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .deltachip{font-size:9px;font-weight:950;color:#34d399;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);border-radius:5px;padding:1px 4px;flex:0 0 auto}
 .slider-row.active{border-color:rgba(245,158,11,.6)}
 .bottombar{display:none}
-.docktabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}
+.docktabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:6px}
 .docktabs button{height:32px;border-radius:9px;border:1px solid #33445f;background:#162136;color:#dbe7f5;font-size:10px;font-weight:950;text-transform:uppercase;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
 .docktabs button.on{background:#d97706;color:#fff;border-color:#f59e0b}
 .docksheet{margin-top:6px;background:rgba(0,0,0,.45);border:1px solid rgba(245,158,11,.35);border-radius:11px;padding:7px;max-height:38vh;overflow-y:auto}
@@ -206,7 +206,7 @@ button.save:active,button.cancel:active{transform:scale(.98)}
  .keystats{gap:9px;margin-top:7px}.ks b{font-size:15px}.chips{margin-top:7px}.quickpv{margin-top:7px;padding-top:7px}
  .panel{padding:9px;margin-top:8px;border-radius:14px}.sec{margin:11px 0 6px;font-size:11px}
  .poschip{min-width:50px;padding:6px 7px;min-height:42px}.bcard{padding:8px}.boostgrid{gap:7px}
- .preview,.targetsec{padding:9px;margin-top:8px}.chipgrid{gap:6px}.gchip{padding:7px}
+ .preview{padding:9px;margin-top:8px}.targetsec{display:none}.chipgrid{gap:6px}.gchip{padding:7px}
  .mgrgrid{grid-template-columns:1fr 1fr;gap:7px}.seg button{min-height:42px}
  select,input[type=number]{min-height:40px}.statrow{min-height:30px}
  .dockbtns{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:6px}
@@ -928,9 +928,22 @@ function renderInner(){
      <label class="toggle"><input type="checkbox" id="autoNormald" ${S.autoNormal?"checked":""} ${!canCraft()?"disabled":""}><span class="tgl"></span>AUTO tự chọn tốt nhất</label></div>
    </div>
    <div class="smallbtns"><button id="bResetBoostd">↩️ Reset booster</button></div></div>`:""}
+   ${S.dockSheet==="target"?`<div class="docksheet" style="border-color:rgba(6,182,212,.4)">
+    <div class="tgt-presets" style="margin:0 0 6px"><span style="font-size:10px;font-weight:900;color:#93a7c4">QUICK:</span>
+     ${[85,90,95].map(v=>`<button data-tq="${v}">${v}</button>`).join("")}
+     <button id="tCleard">Clear</button>
+     <button class="run" id="bAutoTargetd" ${!hasTargets?"disabled":""}>⚡ Auto Max</button>
+     <button class="run90" id="bMaxOvrTargetd">💎 Max 90</button></div>
+    <div class="mini-grid" style="max-height:38vh;overflow-y:auto">${relevant.map(st=>`<div class="mini" style="flex-direction:column;align-items:stretch">
+      <span style="display:flex;justify-content:space-between"><span>${st}</span>
+      ${S.targets[st]?`<button data-tdel="${st}" style="background:none;border:0;color:#f87171;cursor:pointer;font-weight:950">✕</button>`:""}</span>
+      <span style="display:flex;gap:6px;align-items:center"><input type="number" min="0" max="120" value="${S.targets[st]||""}" placeholder="--" data-target="${st}">
+      <span class="tpresets">${[85,90,95].map(v=>`<button data-tone="${st}|${v}" class="${S.targets[st]===v?"on":""}">${v}</button>`).join("")}</span></span>
+     </div>`).join("")}</div></div>`:""}
    <div class="docktabs">
     <button data-dock="manager" class="${S.dockSheet==="manager"?"on":""}">🧑‍🏫 Manager ${S.prof==="none"?"OFF":S.prof}</button>
     <button data-dock="booster" class="${S.dockSheet==="booster"?"on":""}">⚡ Booster${S.autoNormal?" AUTO":S.normal!=="Không có"?" "+esc(S.normal):""}</button>
+    <button data-dock="target" class="${S.dockSheet==="target"?"on":""}">🎯 Target${hasTargets?" "+Object.values(S.targets).filter(v=>v>0).length:""}</button>
    </div>
    <div class="dockbtns">
     <button class="dmax" id="bAuto3">⚡<span>Max</span></button>
@@ -956,7 +969,7 @@ function renderKeepFocus(el){const sel=el.id?"#"+el.id:
    el.dataset.specg!==undefined?`[data-specg="${el.dataset.specg}"]`:
    el.dataset.target!==undefined?`[data-target="${el.dataset.target}"]`:
    el.dataset.base!==undefined?`[data-base="${el.dataset.base}"]`:null;
- render();if(sel){const n=document.querySelector(sel);
+ render();if(sel){const n=[...document.querySelectorAll(sel)].find(x=>x.offsetParent!==null)||document.querySelector(sel);
    if(n){n.focus();try{n.setSelectionRange(n.value.length,n.value.length)}catch(_){}}}}
 function bind(){
  document.querySelectorAll("[data-etab]").forEach(b=>b.onclick=()=>{S.editTab=+b.dataset.etab;render()});
@@ -1044,9 +1057,12 @@ function bind(){
    if(!v||v<100||v>250)return;S.height=v;S.edit.height=String(v);renderKeepFocus(e.target)};
  $("bAuto").onclick=()=>optimize(false,false);
  $("bFill").onclick=()=>optimize(true,false);const bm=$("bMaxOvr");if(bm)bm.onclick=()=>optimizeMaxOvr();
- $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){S.showTargets=true;render();
-   const el=$("targetThresholds");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}else optimize(false,true)};
+ $("bTarget").onclick=()=>{if(!Object.values(S.targets).some(v=>v>0)){if(window.innerWidth<=700){S.dockSheet="target";render()}else{S.showTargets=true;render();
+   const el=$("targetThresholds");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})}}else optimize(false,true)};
  const rt=$("bAutoTarget");if(rt)rt.onclick=()=>optimize(false,true);
+ const rtd=$("bAutoTargetd");if(rtd&&rtd.id)rtd.onclick=()=>optimize(false,true);
+ const r90d=$("bMaxOvrTargetd");if(r90d&&r90d.id)r90d.onclick=()=>optimizeMaxOvr();
+ const tcd=$("tCleard");if(tcd&&tcd.id)tcd.onclick=()=>{A.stats.forEach(st=>S.targets[st]=0);render()};
  const r90=$("bMaxOvrTarget");if(r90)r90.onclick=()=>optimizeMaxOvr();
  $("bToggleTargets").onclick=()=>{S.showTargets=!S.showTargets;render()};
  document.querySelectorAll("[data-tdel]").forEach(b=>b.onclick=()=>{S.targets[b.dataset.tdel]=0;render()});
