@@ -1231,6 +1231,32 @@ def get_combined_recommended_skills(positions, base_skills, count=5, is_bench=Fa
 
 
 
+def get_position_recommended_skills(position, base_skills, count=5, is_bench=False) -> list:
+    """Top skill cần thêm cho MỘT vị trí, tính riêng không gộp vị trí khác.
+
+    Lấy theo đúng thứ tự bảng ưu tiên của vị trí đó, loại skill gốc.
+    Bench vẫn luôn có Super Sub ở slot cuối (nếu chưa có sẵn).
+    Trả về [{'skill', 'rank'}], rank là hạng trong bảng của vị trí.
+    """
+    position = str(position or '').strip().upper()
+    if position not in POSITION_SKILLS_PRIORITY or count <= 0:
+        return []
+    base_normalized = {
+        normalize_skill_name(x)
+        for x in str(base_skills or '').split(',') if x.strip()
+    }
+    ranked = [
+        {'skill': skill, 'rank': rank + 1}
+        for rank, skill in enumerate(POSITION_SKILLS_PRIORITY[position])
+        if normalize_skill_name(skill) not in base_normalized
+        and normalize_skill_name(skill) != 'super sub'
+    ]
+    if is_bench and 'super sub' not in base_normalized:
+        return (ranked[:max(0, count - 1)]
+                + [{'skill': 'Super Sub', 'rank': None}])[:count]
+    return ranked[:count]
+
+
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     """Chấm một thẻ ứng viên: nên lấy hay bỏ qua, theo đúng tiêu chí
     của chế độ 'Nên lấy thẻ nào' (chen vào Top 23 squad mục tiêu;
@@ -6983,13 +7009,18 @@ def main():
         ITEMS_PER_PAGE = 24
 
         # --- HELPER: Dialog xem 5 skill cần thêm ---
-        @st.dialog("🎯 5 skill cần thêm")
+        @st.dialog("🎯 Skill cần thêm theo vị trí")
         def show_skill_targets_modal(idx, row):
-            """Hiển thị đúng 5 skill nên thêm, xét tổng hợp mọi vị trí."""
+            """Hiển thị 5 skill cần thêm, tách riêng từng vị trí.
+
+            Vị trí chính và mỗi vị trí phụ có tab riêng với bộ 5 skill
+            của đúng vị trí đó — không gộp điểm, không trộn danh sách.
+            """
             primary_position = str(row['Position']).strip().upper()
             positions = get_player_positions(row)
             secondary_positions = positions[1:]
             base_skills = [x.strip() for x in str(row.get('Skills', '')).split(',') if x.strip()]
+            is_bench = is_bench_player(row.get('Is Bench', False))
 
             c1, c2 = st.columns([1, 3])
             with c1:
@@ -7001,77 +7032,41 @@ def main():
                 st.caption(f"{primary_position} | {row['Rating']} | {row['Club']}")
                 if secondary_positions:
                     st.caption(f"Vị trí phụ: {', '.join(secondary_positions)}")
-                if is_bench_player(row.get('Is Bench', False)):
+                if is_bench:
                     st.caption("🪑 Bench")
 
-            # No primary selector: try every position as the x2 primary,
-            # keep the distinct skill sets, and merge them into one list.
-            # Skills shared by every variant keep a plain number; where
-            # variants differ, alternatives are sub-numbered (5.1, 5.2).
-            _variants = []
-            _all_variants = []
-            _seen_skill_sets = set()
-            for _candidate in positions:
-                _ordered = [_candidate] + [p for p in positions if p != _candidate]
-                _combined = get_combined_recommended_skills(
-                    _ordered,
-                    str(row.get('Skills', '')),
-                    count=5,
-                    is_bench=is_bench_player(row.get('Is Bench', False)),
-                )
-                _skill_set = frozenset(entry['skill'] for entry in _combined)
-                _all_variants.append((_candidate, _skill_set))
-                if _skill_set not in _seen_skill_sets:
-                    _seen_skill_sets.add(_skill_set)
-                    _variants.append(_combined)
-
-            st.markdown("**Skill gốc:**")
-            st.write(", ".join(base_skills) if base_skills else "Chưa có dữ liệu")
+            st.markdown("**Skill gốc:** " + (", ".join(base_skills) if base_skills else "Chưa có dữ liệu"))
             st.divider()
-            st.markdown(f"#### 🎯 5 skill cần thêm — xét {' + '.join(positions)}")
-            st.caption("Mỗi vị trí lần lượt làm gốc nhân đôi điểm, các vị trí còn lại tính một lần, rồi gộp các bộ skill khác nhau thành một danh sách; cặp vị trí đối xứng (LMF/RMF, LWF/RWF, LB/RB) có bảng ưu tiên giống nhau nên chỉ tính một lần.")
-            # Skills in EVERY variant are the core list, numbered
-            # sequentially; skills only in some variants are alternatives
-            # for the remaining slot(s), sub-numbered (5.1, 5.2) and
-            # bracketed with the primary position(s) producing them.
-            _variant_sets = [
-                frozenset(entry['skill'] for entry in _variant)
-                for _variant in _variants
+            st.markdown("#### 🎯 5 skill cần thêm — từng vị trí riêng")
+            st.caption("Mỗi tab là bộ 5 skill của đúng vị trí đó, đã loại skill gốc; không gộp các vị trí với nhau."
+                       + (" Bench: Super Sub luôn ở slot 5." if is_bench else ""))
+            if not positions:
+                st.info("Chưa có vị trí hợp lệ để gợi ý skill.")
+                return
+
+            _labels = [
+                f"⭐ {pos} (chính)" if i == 0 else pos
+                for i, pos in enumerate(positions)
             ]
-            _core_skills = (
-                set(_variant_sets[0]).intersection(*_variant_sets[1:])
-                if _variant_sets else set()
-            )
-            _entry_by_skill = {}
-            for _variant in _variants:
-                for _entry in _variant:
-                    _entry_by_skill.setdefault(_entry['skill'], _entry)
-            _ordered_skills = []
-            for _variant in _variants:
-                for _entry in _variant:
-                    if _entry['skill'] not in _ordered_skills:
-                        _ordered_skills.append(_entry['skill'])
-            _core = [s for s in _ordered_skills if s in _core_skills]
-            _alternatives = [s for s in _ordered_skills if s not in _core_skills]
-
-            def _render_skill(_label, _skill):
-                _entry = _entry_by_skill[_skill]
-                _primaries = [
-                    _cand for _cand, _set in _all_variants if _skill in _set
-                ]
-                _bracket = (
-                    f" ({', '.join(_primaries)})"
-                    if len(_primaries) < len(_all_variants) else ""
-                )
-                if _entry['score'] is None:
-                    st.markdown(f"**{_label}. {_skill}**{_bracket} — bắt buộc cho Bench")
-                else:
-                    st.markdown(f"**{_label}. {_skill}**{_bracket} — {_entry['score']} điểm")
-
-            for _number, _skill in enumerate(_core, start=1):
-                _render_skill(str(_number), _skill)
-            for _sub, _skill in enumerate(_alternatives, start=1):
-                _render_skill(f"{len(_core) + 1}.{_sub}", _skill)
+            _tabs = st.tabs(_labels) if len(positions) > 1 else [st.container()]
+            for _tab, _pos in zip(_tabs, positions):
+                with _tab:
+                    _entries = get_position_recommended_skills(
+                        _pos, str(row.get('Skills', '')), count=5, is_bench=is_bench)
+                    if not _entries:
+                        st.info(f"Không còn skill để gợi ý cho {_pos}.")
+                        continue
+                    for _number, _entry in enumerate(_entries, start=1):
+                        _note = ("bắt buộc cho Bench" if _entry['skill'] == 'Super Sub'
+                                 else f"ưu tiên #{_entry['rank']} ở {_pos}")
+                        st.markdown(
+                            f"<div style='display:flex;justify-content:space-between;gap:8px;"
+                            f"padding:7px 10px;margin:4px 0;border-radius:8px;"
+                            f"background:rgba(148,163,184,.14)'>"
+                            f"<span><b>{_number}. {_entry['skill']}</b></span>"
+                            f"<span style='opacity:.75;font-size:.85em;white-space:nowrap'>{_note}</span></div>",
+                            unsafe_allow_html=True,
+                        )
 
         # --- 1. THANH CÔNG CỤ FILTER (Sử dụng st.pills nếu có, fallback st.radio) ---
         with st.container(border=True):
@@ -7158,7 +7153,7 @@ def main():
                         # A. LẤY DỮ LIỆU CƠ BẢN
                         p_pos = str(row['Position']).strip()
                         is_potw = "POTW" in str(row['Player Type']).upper()
-                        btn_label = "🎯 Xem 5 skill cần thêm"
+                        btn_label = "🎯 Skill theo vị trí"
 
                         # D. RENDER CARD
                         # Highlight Viền cho BARCA
