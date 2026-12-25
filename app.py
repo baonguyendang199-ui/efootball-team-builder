@@ -4272,6 +4272,17 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _li, _ri = _slots_of(_lp), _slots_of(_rp)
             if len(_li) == 1 and len(_ri) == 1:
                 _arrange_slots(_li[0], _ri[0], _inv, _lp == 'LWF')
+        # A lone DMF + CMF now stand side by side in one row, so they are
+        # a central pair too: arrange left/right by preferred foot with
+        # the inverted rule, like a 2-DMF or 2-CMF pair. The players swap
+        # sides and their DMF/CMF labels travel with them (see render).
+        # Only when the slots really share a row, so a custom formation
+        # with DMF/CMF dragged to different heights keeps its placement.
+        _dmf_slots, _cmf_slots = _slots_of('DMF'), _slots_of('CMF')
+        if len(_dmf_slots) == 1 and len(_cmf_slots) == 1:
+            _left, _right = sorted((_dmf_slots[0], _cmf_slots[0]), key=lambda _i: coords[_i][1])
+            if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
+                _arrange_slots(_left, _right, True)
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
@@ -4287,13 +4298,15 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     for i in range(len(_slot_positions)):
         t, l = coords[i]
         _front = dict(_front_players[i])
-        _front['Position'] = _slot_positions[i]
+        # Keep the player's own slot role: a DMF/CMF pair arranged by foot
+        # swaps sides, and the DMF/CMF label must travel with the player.
+        _front['Position'] = _front.get('Position') or _slot_positions[i]
         _back_raw = _back_players[i]
         if _back_raw.get('Player') == _front.get('Player'):
             _flip = None
         else:
             _flip = dict(_back_raw)
-            _flip['Position'] = _slot_positions[i]
+            _flip['Position'] = _flip.get('Position') or _slot_positions[i]
         html_starters += create_card_html(
             _front, t, l, flip_player=_flip,
             weak_badge=i in _front_badge_slots,
