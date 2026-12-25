@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:transparent;color:#eef2f7}
-.wrap{max-width:980px;margin:0 auto;padding:2px}
+.wrap{width:100%;max-width:none;margin:0 auto;padding:2px}
 .verdictbox{border:1px solid;border-left:5px solid;border-radius:14px;padding:12px 14px;margin:2px 0 12px}
 .verdictbox .vt{font-weight:900;font-size:18px}
 .verdictbox .vd{font-size:13px;opacity:.88;margin-top:3px;line-height:1.55}
@@ -215,6 +215,33 @@ button.save:active,button.cancel:active{transform:scale(.98)}
  .dockbtns .dmax{background:#d97706;border:0}.dockbtns .dtgt{background:rgba(16,185,129,.15);color:#34d399;border-color:rgba(16,185,129,.4)}
  .dockbtns .dtgt.on{background:#059669;color:#fff}.dockbtns .d90{background:#a21caf;border:0}
  .dockbtns .dsave{background:#0284c7;border:0}.dockbtns .drst{background:rgba(239,68,68,.12);color:#f87171;border-color:rgba(239,68,68,.3)}
+}
+@media(min-width:701px){
+ html,body{height:100%;overflow:hidden}
+ .wrap{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:14px 22px 400px;box-sizing:border-box}
+ .statgroups{grid-template-columns:repeat(3,1fr);gap:18px 28px}
+ .statcol{display:contents}
+ .statgroup .ghead{font-size:13px;margin-bottom:8px}
+ .statrows{gap:7px}
+ .statrow{font-size:16px;padding:7px 6px 7px 12px;border-radius:10px;min-height:42px}
+ .statrow .sv{flex-basis:52px;font-size:18px;padding:5px 0;border-radius:8px}
+ .deltachip{font-size:11px;padding:2px 6px}
+ .bottombar{display:block;position:fixed;left:50%;transform:translateX(-50%);width:min(1100px,calc(100% - 48px));bottom:12px;z-index:60;background:#131e33;border:1px solid rgba(245,158,11,.55);border-radius:18px;padding:10px 14px;box-shadow:0 -8px 32px rgba(0,0,0,.65)}
+ .bottombar.hidden{left:auto;right:24px;transform:none}
+ .bottombar .allocchips{flex-wrap:wrap;margin:6px 0 0}
+ .bottombar .allocchip{padding:5px 10px;font-size:11px}
+ .bottombar .bb-head{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:950;color:#fcd34d;text-transform:uppercase;letter-spacing:1px}
+ .bottombar .bb-precise{font-size:22px;color:#f59e0b;letter-spacing:0;line-height:1}
+ .bottombar input[type=range]{margin:6px 0 2px;height:28px}.bottombar .stepbtns button{width:36px;height:36px}
+ .bottombar .affect{flex-wrap:wrap;margin-top:5px}
+ .bottombar .affect span{padding:3px 8px;font-size:11px}
+ .dockbtns{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
+ .dockbtns button{height:48px;border-radius:12px;border:1px solid #33445f;background:#1a2942;color:#fff;font-size:12px;font-weight:950;text-transform:uppercase;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+ .dockbtns button:active{transform:scale(.94)}.dockbtns button:disabled{opacity:.35}
+ .dockbtns .dmax{background:#d97706;border:0}.dockbtns .dtgt{background:rgba(16,185,129,.15);color:#34d399;border-color:rgba(16,185,129,.4)}
+ .dockbtns .dtgt.on{background:#059669;color:#fff}.dockbtns .d90{background:#a21caf;border:0}
+ .dockbtns .dsave{background:#0284c7;border:0}.dockbtns .drst{background:rgba(239,68,68,.12);color:#f87171;border-color:rgba(239,68,68,.3)}
+ .docktabs button{height:38px;font-size:12px}
 }
 </style></head><body>
 <div class="wrap" id="root"></div>
@@ -968,8 +995,8 @@ function render(){try{renderInner()}catch(err){
   resize()}}
 let _frameTop=null;
 function resize(){requestAnimationFrame(()=>{let h=$("root").scrollHeight+8;
- if(window.innerWidth<=700){let cap;try{const ph=window.parent.innerHeight;const fe=window.frameElement;if(_frameTop===null&&fe)_frameTop=Math.max(0,fe.getBoundingClientRect().top+(window.parent.scrollY||0));cap=ph>300?ph-(_frameTop||0)-76:Math.round((screen.height||800)*0.72)}catch(e){cap=Math.round((screen.height||800)*0.72)}
-  cap=Math.max(420,Math.min(940,cap));h=Math.min(h,cap)}
+ {let cap;try{const ph=window.parent.innerHeight;const fe=window.frameElement;if(_frameTop===null&&fe)_frameTop=Math.max(0,fe.getBoundingClientRect().top+(window.parent.scrollY||0));cap=ph>300?ph-(_frameTop||0)-(window.innerWidth<=700?76:12):Math.round((screen.height||800)*0.72)}catch(e){cap=Math.round((screen.height||800)*0.72)}
+  cap=Math.max(420,Math.min(1400,cap));h=Math.min(h,cap)}
  send("streamlit:setFrameHeight",{height:h})})}
 function renderKeepFocus(el){const sel=el.id?"#"+el.id:
    el.dataset.specg!==undefined?`[data-specg="${el.dataset.specg}"]`:
