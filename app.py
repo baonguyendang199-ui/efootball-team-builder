@@ -2250,11 +2250,14 @@ def _formation_counts(positions):
 #   * A back four rather than 3 or 5 defenders.
 #   * Two CFs and no LWF/RWF (most preferred); CF+SS or 2 SS without
 #     wings is next; any LWF/RWF or fewer than two CF/SS is last.
+#   * Central AMF(s) rather than wide LMF/RMF (e.g. Lee Kang-in and
+#     Doué as two AMFs instead of an LMF/RMF pair).
 # Weights stack across categories for ordering equal-total shapes.
 LONE_DMF_AMF_WEIGHT = 2.5
 NON_BACK_FOUR_WEIGHT = 2.5
 NON_TWO_CF_WEIGHT = 1.5
 NON_STRIKER_PAIR_WEIGHT = 2.5
+WIDE_MIDFIELD_WEIGHT = 2.5
 
 
 def _formation_midfield_weight(positions):
@@ -2281,6 +2284,8 @@ def _formation_preference_weight(positions):
     if defenders != 4:
         weight += NON_BACK_FOUR_WEIGHT
     weight += _formation_striker_weight(positions)
+    if counts['LMF'] + counts['RMF'] > 0:
+        weight += WIDE_MIDFIELD_WEIGHT
     return weight
 
 
@@ -4010,7 +4015,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             current_objective = build_score
 
         # Formation preference (2+ DMF/CMF, back four, two CFs, few
-        # LWF/RWF) is a tie-break only: it is compared below solely
+        # LWF/RWF, central AMF over LMF/RMF) is a tie-break only: it is compared below solely
         # when XI totals are equal and is never subtracted from the
         # objective, so it cannot overcome a higher XI total.
         current_preference_weight = (
@@ -7906,7 +7911,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, ít LWF/RWF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, ít LWF/RWF, AMF trung tâm hơn LMF/RMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
