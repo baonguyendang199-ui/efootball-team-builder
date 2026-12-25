@@ -2313,9 +2313,18 @@ def _generated_formation_coords(positions):
     paired_midfield = counts['DMF'] > 0 and counts['CMF'] > 0
     paired_count = counts['DMF'] + counts['CMF']
     paired_seen = 0
+    # Midfield triple (1 DMF + 2 CMF): the sole DMF anchors the centre
+    # and the two CMFs flank him, instead of the DMF taking the leftmost
+    # slot just because DMF precedes CMF in the position order. The CMF
+    # outer pair is then arranged left/right by preferred foot at render.
+    sole_dmf_triple = counts['DMF'] == 1 and counts['CMF'] == 2
     for position in positions:
         index = seen[position]
         seen[position] += 1
+        if sole_dmf_triple and position in ('DMF', 'CMF'):
+            left = 50 if position == 'DMF' else (25 if index == 0 else 75)
+            coords.append((61, left))
+            continue
         if paired_midfield and position in ('DMF', 'CMF'):
             left = central_spread[paired_count][paired_seen]
             paired_seen += 1
