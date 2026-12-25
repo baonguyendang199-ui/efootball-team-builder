@@ -179,7 +179,7 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .statrow.dim{opacity:.72}
 .deltachip{font-size:9px;font-weight:950;color:#34d399;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);border-radius:5px;padding:1px 4px;flex:0 0 auto}
 .slider-row.active{border-color:rgba(245,158,11,.6)}
-.bottombar{display:none}
+.bottombar{display:none}.docktoggle{position:absolute;top:-12px;right:12px;width:36px;height:24px;border-radius:999px;background:#131e33;border:1px solid rgba(245,158,11,.65);color:#fcd34d;font-size:10px;font-weight:950;cursor:pointer;z-index:2}.bottombar.hidden{left:auto;width:46px;padding:0;background:transparent;border:0;box-shadow:none;backdrop-filter:none}.bottombar.hidden .docktoggle{position:static;width:44px;height:36px;border-radius:12px;font-size:15px;background:rgba(19,30,51,.97)}
 .docktabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:6px}
 .docktabs button{height:32px;border-radius:9px;border:1px solid #33445f;background:#162136;color:#dbe7f5;font-size:10px;font-weight:950;text-transform:uppercase;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
 .docktabs button.on{background:#d97706;color:#fff;border-color:#f59e0b}
@@ -649,7 +649,7 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
- S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;S.dockSheet=null;
+ S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;S.dockSheet=null;S.dockHidden=false;
  S.sheetClubLeague={...(A.clubLeagueSheetMap||A.clubLeagueMap||{})};
  S.clubLeague={...(A.clubLeagueMap||{})};
  S.learnedClubLeague={};
@@ -901,8 +901,8 @@ function renderInner(){
     <button id="bMaxOvr2">💎 Max 90</button>
     <button class="tgt ${hasTargets?"on":""}" id="bTarget2">🎯 Target</button>
     <button class="rst" id="bResetBuild2">↩️</button></div></div>
-  <div class="bottombar" id="bottomBar">
-   ${(()=>{const g=S.activeGroup,v=S.build[g]||0;return`<div class="bb-head"><span>${points-used}/${points} pts · ${esc(g)} ${totalCost(v)}đ</span><span class="bb-precise">${preciseFor(S.pos,S.build,fixed).precise.toFixed(2)}</span></div>
+  <div class="bottombar ${S.dockHidden?"hidden":""}" id="bottomBar">
+   ${S.dockHidden?`<button class="docktoggle" id="dockToggle" aria-label="Hiện dock">▲</button>`:(()=>{const g=S.activeGroup,v=S.build[g]||0;return`<button class="docktoggle" id="dockToggle" aria-label="Ẩn dock">▼</button><div class="bb-head"><span>${points-used}/${points} pts · ${esc(g)} ${totalCost(v)}đ</span><span class="bb-precise">${preciseFor(S.pos,S.build,fixed).precise.toFixed(2)}</span></div>
    <div style="display:flex;align-items:center;gap:8px"><span class="stepbtns"><button data-step="${g}|-1" ${v<=0?"disabled":""}>−</button></span>
    <input type="range" min="0" max="15" step="1" value="${v}" data-group="${g}" style="--fill:${v/15*100}%;flex:1">
    <b style="font-size:19px;min-width:24px;text-align:center">${v}</b>
@@ -1019,6 +1019,7 @@ function bind(){
    if(g){S.activeGroup=g;render()}});
  document.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{S.pos=b.dataset.pos;S.ratingAuto=true;
    S.edit.positionStyle=(A.editOptions.posStyleMap||{})[S.pos]||S.edit.positionStyle;render()});
+ const _dt=$("dockToggle");if(_dt)_dt.onclick=()=>{S.dockHidden=!S.dockHidden;render()};
  document.querySelectorAll("[data-dock]").forEach(b=>b.onclick=()=>{S.dockSheet=S.dockSheet===b.dataset.dock?null:b.dataset.dock;render()});
  const _d=(id,ev,fn)=>{const el=$(id);if(el)el[ev]=fn};
  _d("mgr1d","onchange",e=>{S.mgr1=e.target.value;render()});
