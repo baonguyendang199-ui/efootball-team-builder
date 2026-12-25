@@ -2251,7 +2251,11 @@ def _formation_counts(positions):
 #   * Two CFs and no LWF/RWF (most preferred); CF+SS or 2 SS without
 #     wings is next; any LWF/RWF or fewer than two CF/SS is last.
 #   * Central AMF(s) rather than wide LMF/RMF (e.g. Lee Kang-in and
-#     Doué as two AMFs instead of an LMF/RMF pair).
+#     Doué as two AMFs instead of an LMF/RMF pair), but LMF/RMF rather
+#     than LWF/RWF (e.g. Barcola/Giuly dropping to LMF/RMF): the wide-
+#     midfield weight sits just below the wing-forward penalty, so a
+#     shape swapping LWF/RWF for LMF/RMF wins at equal XI total while
+#     a central-AMF shape still beats both.
 #   * A primary-CF player who can play both SS and AMF (e.g. Julián
 #     Alvarez) at SS rather than AMF: an equal-total shape with an SS
 #     slot for him beats one that parks him at AMF.
@@ -2260,7 +2264,7 @@ LONE_DMF_AMF_WEIGHT = 2.5
 NON_BACK_FOUR_WEIGHT = 2.5
 NON_TWO_CF_WEIGHT = 1.5
 NON_STRIKER_PAIR_WEIGHT = 2.5
-WIDE_MIDFIELD_WEIGHT = 2.5
+WIDE_MIDFIELD_WEIGHT = 2.4
 CF_PRIMARY_AT_AMF_WEIGHT = 1.0
 
 
@@ -4105,8 +4109,9 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
 
-        # Formation preference (2+ DMF/CMF, back four, two CFs, few
-        # LWF/RWF, central AMF over LMF/RMF, primary CF at SS over AMF)
+        # Formation preference (2+ DMF/CMF, back four, two CFs,
+        # LMF/RMF over LWF/RWF, central AMF over LMF/RMF, primary CF
+        # at SS over AMF)
         # is a tie-break only: it is compared below solely
         # when XI totals are equal and is never subtracted from the
         # objective, so it cannot overcome a higher XI total.
@@ -8004,7 +8009,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, ít LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, LMF/RMF hơn LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
