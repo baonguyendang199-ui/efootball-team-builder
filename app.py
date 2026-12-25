@@ -2376,9 +2376,8 @@ def _generated_formation_coords(positions):
     cf_ss_seen = 0
     # 2 CF + SS + AMF: SS and AMF used to stack in the centre (50/50),
     # overlapping each other. Stagger them instead: SS a little higher
-    # and offset to one side, AMF lower on the other side (38/62, so
-    # they do not line up in perfect symmetry under the two CFs at
-    # 35/65). Left/right is arranged by preferred foot at render, and
+    # and offset outward to one side, AMF lower on the other side
+    # (28/72, wider than the two CFs at 35/65, like the 2-AMF row). Left/right is arranged by preferred foot at render, and
     # the SS stays the higher of the two whichever side he ends on.
     two_cf_ss_amf = counts['CF'] == 2 and counts['SS'] == 1 and counts['AMF'] == 1
     for position in positions:
@@ -2399,7 +2398,7 @@ def _generated_formation_coords(positions):
             coords.append((20, left))
             continue
         if two_cf_ss_amf and position in ('SS', 'AMF'):
-            coords.append((26, 38) if position == 'SS' else (39, 62))
+            coords.append((30, 28) if position == 'SS' else (39, 72))
             continue
         if position == 'AMF' and counts[position] == 2:
             # Two AMFs sit a little wider than the usual central pair
@@ -4417,7 +4416,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
                 _arrange_slots(_left, _right, True, _shooting=True)
         # 2 CF + SS + AMF: SS and AMF stand staggered (SS higher,
-        # offset left/right at 38/62 instead of stacked in the centre).
+        # offset outward left/right at 28/72, wider than the CF pair).
         # Arrange them as an attacking central pair by preferred foot
         # (inverted: left foot right, right foot left; same foot by
         # weak-foot numbers, then shooting skills). Labels travel with
@@ -4428,17 +4427,17 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         _amf_slots = _slots_of('AMF')
         if len(_cf_slots) == 2 and len(_ss_slots) == 1 and len(_amf_slots) == 1:
             _ss_slot, _amf_slot = _ss_slots[0], _amf_slots[0]
-            if {coords[_ss_slot], coords[_amf_slot]} == {(26, 38), (39, 62)} or \
-                    {coords[_ss_slot], coords[_amf_slot]} == {(39, 38), (26, 62)}:
+            if {coords[_ss_slot], coords[_amf_slot]} == {(30, 28), (39, 72)} or \
+                    {coords[_ss_slot], coords[_amf_slot]} == {(39, 28), (30, 72)}:
                 _left, _right = sorted((_ss_slot, _amf_slot), key=lambda _i: coords[_i][1])
                 _arrange_slots(_left, _right, True, _shooting=True)
                 if _adjust_coords:
                     # Heights follow the roles, not the slots: whichever
                     # side the foot logic puts him on, the SS stands
-                    # higher (26) than the AMF (39).
+                    # higher (30, lowered a little to clear the CFs) than the AMF (39).
                     for _slot in (_left, _right):
                         _role = str(_players[_slot].get('Position', '')).strip().upper()
-                        coords[_slot] = (26 if _role == 'SS' else 39, coords[_slot][1])
+                        coords[_slot] = (30 if _role == 'SS' else 39, coords[_slot][1])
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
@@ -4468,10 +4467,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         # card vertically so the SS is still higher in H2. Pitch is
         # 720px tall, so 1% of height = 7.2px.
         _flip_dy_px = 0
-        if _flip is not None and _slot_positions[i] in ('SS', 'AMF') and t in (26, 39):
+        if _flip is not None and _slot_positions[i] in ('SS', 'AMF') and t in (30, 39):
             _back_role = str(_flip.get('Position', '')).strip().upper()
             if _back_role in ('SS', 'AMF'):
-                _desired_top = 26 if _back_role == 'SS' else 39
+                _desired_top = 30 if _back_role == 'SS' else 39
                 _flip_dy_px = round((_desired_top - t) * 7.2)
         html_starters += create_card_html(
             _front, t, l, flip_player=_flip,
