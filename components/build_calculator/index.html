@@ -575,14 +575,14 @@ function moObjective(finals){const w=MO_WEIGHTS[S.pos]||{};
  const den=A.stats.reduce((t,st)=>t+(w[st]||0.15),0);let o=0,c90=0,tm=0,tt=0;
  A.stats.forEach(st=>{const f=finals[st];if(f>=90)c90++;
   if(S.targets[st]){tt++;if(f>=S.targets[st])tm++}
-  o+=(f>=90?1000000:0)+(f>=80?30000:0)+moTargetPart(st,f)+(w[st]||0.15)*moUtility(st,f)/den/1000});
+  o+=(f>=90?1000000:0)+(st==='Speed'&&f>=90?900000:0)+(f>=80?30000:0)+moTargetPart(st,f)+(w[st]||0.15)*moUtility(st,f)/den/1000});
  return{objective:o,count90:c90,targetsMet:tm,targetsTotal:tt}}
 function moPareto(points,fixed,rawThreshold,peakFixed,rawThreshold1){
  const pi=POS.indexOf(S.pos),gn=groupsFor(S.pos);
  const part=(st,prog,fx)=>{const f=finalStat(S.base[st],prog,fx[st]||0,S.prof);
   const w=MO_WEIGHTS[S.pos]||{};const den=A.stats.reduce((t,x)=>t+(w[x]||0.15),0);
   return{raw:(f-25)*((A.coef[st]||[])[pi]||0),
-   obj:(f>=90?1000000:0)+(f>=80?30000:0)+moTargetPart(st,f)+(w[st]||0.15)*moUtility(st,f)/den/1000}};
+   obj:(f>=90?1000000:0)+(st==='Speed'&&f>=90?900000:0)+(f>=80?30000:0)+moTargetPart(st,f)+(w[st]||0.15)*moUtility(st,f)/den/1000}};
  const sets=[],handled=new Set();
  gn.forEach(g=>{if(handled.has(g))return;const opts=[];
   const mk=(stats,progOf,build,cost)=>{let raw=0,raw1=0,obj=0;
