@@ -48,6 +48,16 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+st.markdown("""<style>
+@media (min-width:1024px){
+ .block-container{max-width:none!important;padding:.6rem .9rem 1rem!important}
+ [data-testid="stSidebar"]{min-width:250px!important;max-width:250px!important}
+ [data-testid="stSidebar"]>div:first-child{width:250px!important}
+ .stApp{font-size:17px}
+ iframe{width:100%!important}
+}
+</style>""", unsafe_allow_html=True)
+
 class EFConstants:
     POSITIONS = ['GK', 'CB', 'LB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']
     
