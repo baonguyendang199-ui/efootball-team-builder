@@ -2575,6 +2575,89 @@ def _calculate_squad_final_ratings(squad):
     return result
 
 
+def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
+    """Put the highest-rated CF/SS starters in the CF slots.
+
+    Only players already starting at CF or SS are permuted, and only into
+    slots they are eligible for, so the selected XI and its total rating
+    never change. This overrides the natural-position tie-break that put
+    e.g. Ibrahimović (109, primary CF) at SS behind lower-rated primary
+    CFs who could also play SS: the higher rating takes CF, the lower
+    rating takes SS.
+    """
+    from itertools import permutations
+
+    striker_slots = [
+        idx for idx, pos in enumerate(required_positions) if pos in ('CF', 'SS')
+    ]
+    if not any(required_positions[idx] == 'CF' for idx in striker_slots):
+        return starters
+    if not any(required_positions[idx] == 'SS' for idx in striker_slots):
+        return starters
+
+    players = [starters[idx] for idx in striker_slots]
+    if any(not p.get('Player') or p.get('Player') == '---' for p in players):
+        return starters
+
+    def eligible_positions(player):
+        data = player.get('Data', {}) or {}
+        primary = str(
+            data.get('Position') or player.get('Real_Position')
+            or player.get('Position', '')
+        ).strip().upper()
+        positions = {primary}
+        positions.update(
+            pos.strip().upper()
+            for pos in str(data.get('Secondary Positions', '') or '')
+            .replace(';', ',').replace('/', ',').split(',')
+            if pos.strip()
+        )
+        return primary, positions
+
+    info = [eligible_positions(player) for player in players]
+    ratings = [float(player.get('Rating', 0) or 0) for player in players]
+    scores = [
+        float(player.get('Build_Score', player.get('Score', rating)) or 0)
+        for player, rating in zip(players, ratings)
+    ]
+
+    best = None
+    # striker_slots is at most a handful (CF+SS), so permutations are cheap.
+    for order in permutations(range(len(players))):
+        feasible = True
+        cf_ratings = []
+        cf_score = 0.0
+        primary_cf = 0
+        for slot_pos, player_idx in enumerate(order):
+            required = required_positions[striker_slots[slot_pos]]
+            primary, positions = info[player_idx]
+            if required not in positions:
+                feasible = False
+                break
+            if required == 'CF':
+                cf_ratings.append(ratings[player_idx])
+                cf_score += scores[player_idx]
+                primary_cf += 1 if primary == 'CF' else 0
+        if not feasible:
+            continue
+        # Lexicographic: highest CF rating first, then next CF, so the
+        # top-rated strikers occupy CF before any lower-rated one.
+        objective = (tuple(sorted(cf_ratings, reverse=True)), cf_score, primary_cf)
+        if best is None or objective > best[0]:
+            best = (objective, order)
+
+    if best is None:
+        return starters
+    result = list(starters)
+    for slot_pos, player_idx in enumerate(best[1]):
+        slot_idx = striker_slots[slot_pos]
+        player = dict(players[player_idx])
+        player['Position'] = required_positions[slot_idx]
+        player['Real_Position'] = info[player_idx][0]
+        result[slot_idx] = player
+    return result
+
+
 def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='rating_desc'):
     """Reassign the selected 23 into the strongest legal starting XI.
 
@@ -2685,6 +2768,8 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
         player.pop('Real_Position', None)
         bench.append(player)
 
+    if sort_mode == 'rating_desc':
+        starters = _prefer_higher_rated_strikers_at_cf(starters, required_positions)
     return starters + bench
 
 
