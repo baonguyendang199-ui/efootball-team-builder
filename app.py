@@ -2253,12 +2253,16 @@ LONE_DMF_AMF_PENALTY = 2.5
 # best back-four shape — clearly highest, not merely ahead. The two
 # penalties stack: a 3-defender lone-DMF+AMF shape carries 5.0.
 NON_BACK_FOUR_PENALTY = 2.5
-# Formation preference (25 Dec 2026): a striker pair — at least two
-# CF/SS in total — and no LWF/RWF, which he rarely plays. A shape with
-# any LWF/RWF, or with fewer than two CF/SS, carries the same 2.5-point
-# penalty (once, even if both apply), so it is only chosen when its XI
-# total is at least 3 points higher than the best preferred shape.
+# Formation preference (25 Dec 2026): a striker pair and no LWF/RWF,
+# which he rarely plays, with a stronger preference for two CFs.
+# Tiered striker penalty:
+#   * 2+ CF and no LWF/RWF: no penalty (most preferred).
+#   * CF+SS or 2 SS and no LWF/RWF: 1.5 points, so it beats the best
+#     2-CF shape only when its XI total is at least 2 points higher.
+#   * Any LWF/RWF, or fewer than two CF/SS: 2.5 points (once, even if
+#     both apply), so it needs an XI total at least 3 points higher.
 # All preference penalties stack across categories.
+NON_TWO_CF_PENALTY = 1.5
 NON_STRIKER_PAIR_PENALTY = 2.5
 
 
@@ -2269,14 +2273,22 @@ def _formation_midfield_penalty(positions):
     return LONE_DMF_AMF_PENALTY
 
 
+def _formation_striker_penalty(positions):
+    counts = _formation_counts(positions)
+    if counts['LWF'] + counts['RWF'] > 0 or counts['CF'] + counts['SS'] < 2:
+        return NON_STRIKER_PAIR_PENALTY
+    if counts['CF'] >= 2:
+        return 0.0
+    return NON_TWO_CF_PENALTY
+
+
 def _formation_preference_penalty(positions):
     counts = _formation_counts(positions)
     penalty = _formation_midfield_penalty(positions)
     defenders = sum(counts[position] for position in DEFENDER_POSITIONS)
     if defenders != 4:
         penalty += NON_BACK_FOUR_PENALTY
-    if counts['LWF'] + counts['RWF'] > 0 or counts['CF'] + counts['SS'] < 2:
-        penalty += NON_STRIKER_PAIR_PENALTY
+    penalty += _formation_striker_penalty(positions)
     return penalty
 
 
@@ -3889,11 +3901,10 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
 
-        # Prefer 2+ DMF/CMF, a back four, and a CF/SS striker pair with
-        # no LWF/RWF: each unpreferred trait carries a 2.5-point penalty
-        # (stacking across categories), so such a shape wins only when
-        # its XI total is at least 3 points clear of the best preferred
-        # shape per penalty it carries.
+        # Prefer 2+ DMF/CMF, a back four, and two CFs with no LWF/RWF.
+        # Unpreferred traits carry tiered penalties (stacking across
+        # categories): CF+SS/2SS carries 1.5, while wings or fewer than
+        # two CF/SS carries 2.5, as do the midfield/back-four traits.
         current_preference_penalty = (
             _formation_preference_penalty(ALL_FORMATIONS.get(form_name, []))
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
@@ -7751,7 +7762,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · ưu tiên ≥2 DMF/CMF · ưu tiên hàng thủ 4 · ưu tiên cặp CF/SS, ít LWF/RWF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · ưu tiên ≥2 DMF/CMF · ưu tiên hàng thủ 4 · ưu tiên 2 CF, ít LWF/RWF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
