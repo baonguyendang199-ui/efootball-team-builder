@@ -2380,6 +2380,11 @@ def _generated_formation_coords(positions):
     # (28/72, wider than the two CFs at 35/65, like the 2-AMF row). Left/right is arranged by preferred foot at render, and
     # the SS stays the higher of the two whichever side he ends on.
     two_cf_ss_amf = counts['CF'] == 2 and counts['SS'] == 1 and counts['AMF'] == 1
+    # 2 CF + 2 SS: the SS pair used to sit directly under the CF pair
+    # (both 35/65), overlapping the CF cards. Drop the SS row a little
+    # and spread it wider (28/72) so it clears the CFs above. Left/right
+    # is still arranged by preferred foot at render.
+    two_cf_two_ss = counts['CF'] == 2 and counts['SS'] == 2
     for position in positions:
         index = seen[position]
         seen[position] += 1
@@ -2399,6 +2404,9 @@ def _generated_formation_coords(positions):
             continue
         if two_cf_ss_amf and position in ('SS', 'AMF'):
             coords.append((30, 28) if position == 'SS' else (39, 72))
+            continue
+        if two_cf_two_ss and position == 'SS':
+            coords.append((32, 28 if index == 0 else 72))
             continue
         if position == 'AMF' and counts[position] == 2:
             # Two AMFs sit a little wider than the usual central pair
