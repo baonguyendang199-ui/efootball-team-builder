@@ -960,6 +960,41 @@ def apply_saved_build(df, player_id, build):
     _write_build_fields(new_df, idx, build)
     return new_df, str(new_df.at[idx, 'Player'])
 
+
+def apply_base_cache(df, player_id, base_stats, card_meta):
+    """Merge baseStats+cardMeta vào Build JSON hiện có (giữ nguyên
+    progression/finalStats/F cũ) để lần load Database sau không phải
+    fetch PESDB nữa. Chưa có build thì tạo JSON chỉ chứa cache."""
+    pid = str(player_id or '').strip()
+    if not pid or not isinstance(base_stats, dict) or df is None or df.empty:
+        return None, None
+    if not all(stat in base_stats for stat in _F_STAT_ORDER):
+        return None, None
+    new_df = df.copy()
+    if 'Build' not in new_df.columns:
+        new_df['Build'] = ''
+    mask = new_df['Player ID'].astype(str).str.strip() == pid if 'Player ID' in new_df.columns else None
+    if mask is None or not mask.any():
+        if 'Player URL' in new_df.columns:
+            mask = new_df['Player URL'].astype(str).str.contains(pid, regex=False)
+        else:
+            return None, None
+    if not mask.any():
+        return None, None
+    idx = new_df.index[mask][0]
+    try:
+        build = json.loads(str(new_df.at[idx, 'Build'] or ''))
+        if not isinstance(build, dict):
+            build = {}
+    except Exception:
+        build = {}
+    build.setdefault('v', 1)
+    build['baseStats'] = base_stats
+    if isinstance(card_meta, dict):
+        build['cardMeta'] = card_meta
+    new_df.at[idx, 'Build'] = json.dumps(build, ensure_ascii=False, separators=(',', ':'))
+    return new_df, str(new_df.at[idx, 'Player'])
+
 # --- SKILLS PRIORITY SYSTEM ---
 # Rebuilt 2026-12-18 from the user's per-position tables combined with the
 # Amadeusz skill tier list (2026.08, pro-player voting scores /5): each
@@ -9139,6 +9174,17 @@ def main():
             _v = pd.to_numeric(pd.Series([row.get(col)]), errors='coerce').iloc[0]
             return float(_v) if pd.notna(_v) else None
 
+        def _row_build_cache(row):
+            try:
+                _b = json.loads(str(row.get('Build', '') or ''))
+            except Exception:
+                return {}, {}
+            if not isinstance(_b, dict):
+                return {}, {}
+            _bs = _b.get('baseStats') if isinstance(_b.get('baseStats'), dict) else {}
+            _cm = _b.get('cardMeta') if isinstance(_b.get('cardMeta'), dict) else {}
+            return _bs, _cm
+
         _calculator_players = [
             {
                 "id": str(row.get('Player ID', '')).strip(),
@@ -9150,6 +9196,8 @@ def main():
                 "league": str(row.get('League', '')).strip(),
                 "type": str(row.get('Player Type', '')).strip(),
                 "build": str(row.get('Build', '') or '').strip(),
+                "baseStats": _row_build_cache(row)[0],
+                "cardMeta": _row_build_cache(row)[1],
                 "stats": _row_f_stats(row),
                 "stats90": _row_f_num(row, 'F Stats90'),
                 "stats85": (sum(1 for _v in _row_f_stats(row).values() if _v >= 85)
@@ -9220,6 +9268,19 @@ def main():
                 st.session_state.current_tab = 'add'
                 st.session_state.pending_nav = 'add'
                 st.rerun()
+
+        # Cache base stats sau lần fetch PESDB đầu tiên của cầu thủ đã có:
+        # merge vào Build JSON, không rerun để không mất trạng thái đang xem.
+        if isinstance(_calc_value, dict) and isinstance(_calc_value.get('cacheBase'), dict):
+            _cb_nonce = _calc_value.get('nonce')
+            if _cb_nonce != st.session_state.get('calculator_cache_nonce'):
+                st.session_state.calculator_cache_nonce = _cb_nonce
+                _cb = _calc_value['cacheBase']
+                _new_df, _cb_name = apply_base_cache(
+                    df, _cb.get('playerId'), _cb.get('baseStats'), _cb.get('cardMeta'))
+                if _new_df is not None and save_data_to_gsheet(_new_df):
+                    st.toast(f"⚡ Đã lưu cache chỉ số gốc cho {_cb_name} — lần sau load không qua PESDB.")
+                    st.cache_data.clear()
 
         # Nút SAVE BUILD trong tab calculator: lưu build vào cột Build
         # của đúng cầu thủ trong sheet, mở lại tự nạp.
