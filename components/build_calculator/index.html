@@ -1107,10 +1107,14 @@ function bind(){
  $("wfa").oninput=e=>{const v=parseInt(e.target.value);
    if(isNaN(v)||v<0||v>3)return;S.wfa=v;renderKeepFocus(e.target)};
 }
+function scrollPanelTop(){const go=()=>{try{$("root").scrollTo({top:0,behavior:"instant"})}catch(_){}
+  try{window.scrollTo({top:0,behavior:"instant"})}catch(_){}
+  const hero=document.querySelector(".hero");if(hero)hero.scrollIntoView({behavior:"instant",block:"start"})};
+ requestAnimationFrame(go);setTimeout(go,90);setTimeout(go,380)}
 window.addEventListener("message",e=>{
  if(e.data.type==="streamlit:render"){const newKey=e.data.args.stateKey;
   A=e.data.args;
-  try{if(newKey!==lastKey){lastKey=newKey;initState();render()}
+  try{if(newKey!==lastKey){lastKey=newKey;initState();render();scrollPanelTop()}
   else resize()}catch(err){render()}}});
 send("streamlit:componentReady",{apiVersion:1});
 </script></body></html>
