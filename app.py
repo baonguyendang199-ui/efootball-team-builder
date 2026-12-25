@@ -2241,6 +2241,21 @@ def _formation_counts(positions):
     return Counter(positions)
 
 
+# Formation preference (25 Dec 2026): at least two genuine central
+# midfielders (DMF/CMF). A shape with a lone DMF and only AMF(s) beside
+# him (no CMF) is penalised 2.5 rating points in formation ranking, so
+# it is only chosen when its XI total is at least 3 points higher than
+# the best shape with 2+ DMF/CMF — clearly highest, not merely ahead.
+LONE_DMF_AMF_PENALTY = 2.5
+
+
+def _formation_midfield_penalty(positions):
+    counts = _formation_counts(positions)
+    if counts['DMF'] + counts['CMF'] >= 2:
+        return 0.0
+    return LONE_DMF_AMF_PENALTY
+
+
 def _formation_line_counts(positions):
     counts = _formation_counts(positions)
     return (
@@ -3756,7 +3771,13 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             available = min(count, position_eligible_counts[position_idx])
             missing += count - available
             upper_bound += position_prefix_scores[position_idx][available]
-        upper_bound_ranked.append((upper_bound - missing * 1_000_000, formation_name))
+        midfield_penalty = (
+            _formation_midfield_penalty(required_positions)
+            if sort_mode in ('rating_desc', 'rating_asc') else 0.0
+        )
+        upper_bound_ranked.append(
+            (upper_bound - midfield_penalty - missing * 1_000_000, formation_name)
+        )
     upper_bound_ranked.sort(reverse=True)
 
     ranked = []
@@ -3776,7 +3797,11 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 missing += 1
             else:
                 objective -= cost_matrix[player_idx, slot_idx]
-        ranked.append((objective - missing * 1_000_000, formation_name))
+        midfield_penalty = (
+            _formation_midfield_penalty(required_positions)
+            if sort_mode in ('rating_desc', 'rating_asc') else 0.0
+        )
+        ranked.append((objective - midfield_penalty - missing * 1_000_000, formation_name))
 
     ranked.sort(reverse=True)
     return [formation_name for _, formation_name in ranked[:limit]]
@@ -3792,6 +3817,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     best_boosted_total = -float('inf')
     best_main_pos_count = -1
     best_barca_count = -1
+    best_midfield_penalty = float('inf')
     best_squad = []
     best_formation_name = ""
 
@@ -3831,11 +3857,22 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
 
+        # Prefer 2+ DMF/CMF: a lone DMF with only AMF(s) and no CMF
+        # carries a 2.5-point penalty, so it wins only when its XI total
+        # is at least 3 points clear of the best 2+ DMF/CMF shape.
+        current_midfield_penalty = (
+            _formation_midfield_penalty(ALL_FORMATIONS.get(form_name, []))
+            if sort_mode in ('rating_desc', 'rating_asc') else 0.0
+        )
+
         # --- TÍNH ĐIỂM TỔNG HỢP ---
         if missing_count == 0:
-            current_total_score = current_objective
+            current_total_score = current_objective - current_midfield_penalty
         else:
-            current_total_score = current_objective - (missing_count * MISSING_PENALTY)
+            current_total_score = (
+                current_objective - current_midfield_penalty
+                - (missing_count * MISSING_PENALTY)
+            )
 
         # --- TÍNH TOÁN POSITION FIDELITY ---
         current_main_pos_count = 0
@@ -3859,20 +3896,26 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             best_boosted_total = boosted_total
             best_main_pos_count = current_main_pos_count
             best_barca_count = current_barca_starters * 100 + current_barca_count
+            best_midfield_penalty = current_midfield_penalty
             best_squad = squad
             best_formation_name = form_name
         elif abs(current_total_score - best_score) <= 0.01:
-            if boosted_total > best_boosted_total or (
+            if current_midfield_penalty < best_midfield_penalty or (
+                current_midfield_penalty == best_midfield_penalty and (
+                boosted_total > best_boosted_total or (
                 boosted_total == best_boosted_total and (
                     current_barca_starters * 100 + current_barca_count > best_barca_count
                     or (current_barca_starters * 100 + current_barca_count == best_barca_count
                         and current_main_pos_count > best_main_pos_count)
+                )
+                )
                 )
             ):
                 best_score = current_total_score
                 best_boosted_total = boosted_total
                 best_main_pos_count = current_main_pos_count
                 best_barca_count = current_barca_starters * 100 + current_barca_count
+                best_midfield_penalty = current_midfield_penalty
                 best_squad = squad
                 best_formation_name = form_name
 
@@ -7674,7 +7717,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · ưu tiên ≥2 DMF/CMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
