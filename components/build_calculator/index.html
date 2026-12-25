@@ -34,6 +34,7 @@ body{margin:0;background:transparent;color:#eef2f7}
 .poschip b{display:block;font-size:13px}.poschip span{font-size:11px;opacity:.75}
 .poschip.on{background:linear-gradient(135deg,#f59e0b,#facc15);color:#1c1202;border-color:#fde68a}
 .poschip.star{border-color:rgba(251,191,36,.8);background:rgba(245,158,11,.16);color:#fcd34d;box-shadow:0 0 14px rgba(245,158,11,.45)}
+.poschip.reg{outline:2px solid #67e8f9;outline-offset:2px}
 .pointsbar{height:13px;background:#1c2942;border-radius:999px;overflow:hidden;border:1px solid #33445f}
 .pointsfill{height:100%;background:linear-gradient(90deg,#22c55e,#a3e635);border-radius:999px;transition:width .15s}
 .pointsfill.over{background:linear-gradient(90deg,#ef4444,#f97316)}
@@ -866,7 +867,7 @@ function renderInner(){
       <select id="normalSel2" ${!canCraft()||S.autoNormal?"disabled":""} style="margin-top:7px">${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
    </div></div>
   <div class="sec">📍 Vị trí · rating mọi vị trí</div>
-  <div class="posrow">${(()=>{const opt=optimalPositionRatings();const reg=A.payload.position;const regOpt=opt[reg];return POS.map(p=>{const o=opt[p];const star=!!o&&!!regOpt&&p!==reg&&o.rating>regOpt.rating;return `<button class="poschip ${p===S.pos?"on":""} ${star?"star":""}" data-pos="${p}" title="${p}: Auto Max ${o?o.rating:"–"}${o?` (${o.precise.toFixed(2)})`:""}${regOpt?` · gốc ${reg} ${regOpt.rating}`:""}${star?" ⭐ cao hơn vị trí gốc":""}"><b>${p}${star?` ⭐${o.rating}`:""}</b><span>${o?o.precise.toFixed(2):preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`}).join("")})()}</div>
+  <div class="posrow">${(()=>{const opt=optimalPositionRatings();const reg=A.payload.position;const regOpt=opt[reg];return POS.map(p=>{const o=opt[p];const star=!!o&&!!regOpt&&p!==reg&&o.rating>regOpt.rating;return `<button class="poschip ${p===S.pos?"on":""} ${star?"star":""} ${p===reg?"reg":""}" data-pos="${p}" title="${p}: Auto Max ${o?o.rating:"–"}${o?` (${o.precise.toFixed(2)})`:""}${regOpt?` · gốc ${reg} ${regOpt.rating}`:""}${star?" ⭐ cao hơn vị trí gốc":""}${p===reg?" · vị trí gốc":""}"><b>${p}${star?` ⭐${o.rating}`:""}</b><span>${o?o.precise.toFixed(2):preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`}).join("")})()}</div>
   <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
   <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
   <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b id="pointsRating">${S.edit.rating}</b></span></div>
