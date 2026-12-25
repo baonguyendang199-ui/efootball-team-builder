@@ -2318,6 +2318,11 @@ def _generated_formation_coords(positions):
     # slot just because DMF precedes CMF in the position order. The CMF
     # outer pair is then arranged left/right by preferred foot at render.
     sole_dmf_triple = counts['DMF'] == 1 and counts['CMF'] == 2
+    # A lone CF + SS form one attacking row, side by side, instead of
+    # stacking CF above SS in the centre. Left/right is then arranged
+    # by preferred foot (attacking inverted rule) at render.
+    lone_cf_ss = counts['CF'] == 1 and counts['SS'] == 1
+    cf_ss_seen = 0
     for position in positions:
         index = seen[position]
         seen[position] += 1
@@ -2329,6 +2334,11 @@ def _generated_formation_coords(positions):
             left = central_spread[paired_count][paired_seen]
             paired_seen += 1
             coords.append((61, left))
+            continue
+        if lone_cf_ss and position in ('CF', 'SS'):
+            left = central_spread[2][cf_ss_seen]
+            cf_ss_seen += 1
+            coords.append((20, left))
             continue
         if position in fixed_left:
             left = fixed_left[position]
@@ -4294,6 +4304,17 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _left, _right = sorted((_dmf_slots[0], _cmf_slots[0]), key=lambda _i: coords[_i][1])
             if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
                 _arrange_slots(_left, _right, True)
+        # A lone CF + SS stand side by side in one row: arrange them as
+        # an attacking central pair, inverted by preferred foot (left
+        # foot right, right foot left; same foot by weak-foot numbers,
+        # then shooting skills). Labels travel with the players. Only
+        # when the slots really share a row, so a custom formation with
+        # CF/SS dragged to different heights keeps its placement.
+        _cf_slots, _ss_slots = _slots_of('CF'), _slots_of('SS')
+        if len(_cf_slots) == 1 and len(_ss_slots) == 1:
+            _left, _right = sorted((_cf_slots[0], _ss_slots[0]), key=lambda _i: coords[_i][1])
+            if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
+                _arrange_slots(_left, _right, True, _shooting=True)
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
