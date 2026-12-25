@@ -2374,6 +2374,13 @@ def _generated_formation_coords(positions):
     # by preferred foot (attacking inverted rule) at render.
     lone_cf_ss = counts['CF'] == 1 and counts['SS'] == 1
     cf_ss_seen = 0
+    # 2 CF + SS + AMF: SS and AMF used to stack in the centre (50/50),
+    # overlapping each other. Stagger them instead: SS a little higher
+    # and offset to one side, AMF lower on the other side (38/62, so
+    # they do not line up in perfect symmetry under the two CFs at
+    # 35/65). Left/right is arranged by preferred foot at render, and
+    # the SS stays the higher of the two whichever side he ends on.
+    two_cf_ss_amf = counts['CF'] == 2 and counts['SS'] == 1 and counts['AMF'] == 1
     for position in positions:
         index = seen[position]
         seen[position] += 1
@@ -2390,6 +2397,9 @@ def _generated_formation_coords(positions):
             left = central_spread[2][cf_ss_seen]
             cf_ss_seen += 1
             coords.append((20, left))
+            continue
+        if two_cf_ss_amf and position in ('SS', 'AMF'):
+            coords.append((26, 38) if position == 'SS' else (39, 62))
             continue
         if position == 'AMF' and counts[position] == 2:
             # Two AMFs sit a little wider than the usual central pair
@@ -4049,7 +4059,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1 and _same_foot_pair(_pair_players):
             _paired_positions.update((_lp, _rp))
     # --- 4. HTML GENERATOR ---
-    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=None, flip_weak_badge=False, weak_usage=False, flip_weak_usage=False):
+    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=None, flip_weak_badge=False, weak_usage=False, flip_weak_usage=False, flip_dy_px=0):
         full_name = p['Player'].strip()
         name_parts = full_name.split()
         display_name = name_parts[-1].upper() if len(name_parts) > 1 else full_name.upper()
@@ -4203,7 +4213,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         if flip_player is not None:
             back_face_html = create_card_html(flip_player, face_only=True, weak_badge=flip_weak_badge, weak_usage=flip_weak_usage)
             return f"""
-        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow};" onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để xem đội hình hiệp 2">
+        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow}; --flip-dy: {flip_dy_px}px;" onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để xem đội hình hiệp 2">
             <div class="flip-inner">
                 <div class="flip-face flip-front"><div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div></div>
                 <div class="flip-face flip-back">{back_face_html}</div>
@@ -4235,6 +4245,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         while len(fallback_positions) < 11:
             fallback_positions.append('CMF')
         coords = _generated_formation_coords(fallback_positions)
+    # Copy: the SS/AMF stagger below may swap slot heights for this
+    # render only; never mutate the shared formation coords.
+    coords = list(coords)
 
     # Xếp cặp theo chân thuận:
     # - Cặp CF/DMF/CMF/AMF + LWF/RWF: đảo cánh (chân trái đứng phải, chân phải đứng trái)
@@ -4339,7 +4352,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     _front_usage_slots = set()
     _back_usage_slots = set()
 
-    def _arrange_xi(_players, _badge_slots, _usage_slots):
+    def _arrange_xi(_players, _badge_slots, _usage_slots, _adjust_coords=False):
         def _slots_of(_pos):
             return sorted(
                 [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
@@ -4403,13 +4416,36 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _left, _right = sorted((_cf_slots[0], _ss_slots[0]), key=lambda _i: coords[_i][1])
             if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
                 _arrange_slots(_left, _right, True, _shooting=True)
+        # 2 CF + SS + AMF: SS and AMF stand staggered (SS higher,
+        # offset left/right at 38/62 instead of stacked in the centre).
+        # Arrange them as an attacking central pair by preferred foot
+        # (inverted: left foot right, right foot left; same foot by
+        # weak-foot numbers, then shooting skills). Labels travel with
+        # the players, and the slot heights swap with them so the SS
+        # stays higher than the AMF on whichever side he ends up.
+        # Only for the generated stagger, so a custom formation with
+        # SS/AMF dragged elsewhere keeps its placement.
+        _amf_slots = _slots_of('AMF')
+        if len(_cf_slots) == 2 and len(_ss_slots) == 1 and len(_amf_slots) == 1:
+            _ss_slot, _amf_slot = _ss_slots[0], _amf_slots[0]
+            if {coords[_ss_slot], coords[_amf_slot]} == {(26, 38), (39, 62)} or \
+                    {coords[_ss_slot], coords[_amf_slot]} == {(39, 38), (26, 62)}:
+                _left, _right = sorted((_ss_slot, _amf_slot), key=lambda _i: coords[_i][1])
+                _arrange_slots(_left, _right, True, _shooting=True)
+                if _adjust_coords:
+                    # Heights follow the roles, not the slots: whichever
+                    # side the foot logic puts him on, the SS stands
+                    # higher (26) than the AMF (39).
+                    for _slot in (_left, _right):
+                        _role = str(_players[_slot].get('Position', '')).strip().upper()
+                        coords[_slot] = (26 if _role == 'SS' else 39, coords[_slot][1])
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
         elif len(_cb_slots) == 3:
             _arrange_triple(_cb_slots, False, _cb=True)
 
-    _arrange_xi(_front_players, _front_badge_slots, _front_usage_slots)
+    _arrange_xi(_front_players, _front_badge_slots, _front_usage_slots, _adjust_coords=True)
     _arrange_xi(_back_players, _back_badge_slots, _back_usage_slots)
 
     # Render với tọa độ cứng (đảm bảo đẹp). A slot flips whenever the H2
@@ -4427,12 +4463,23 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         else:
             _flip = dict(_back_raw)
             _flip['Position'] = _flip.get('Position') or _slot_positions[i]
+        # SS/AMF stagger: if the H2 arrangement puts the SS on the side
+        # where the AMF stood in H1 (or vice versa), shift the flipped
+        # card vertically so the SS is still higher in H2. Pitch is
+        # 720px tall, so 1% of height = 7.2px.
+        _flip_dy_px = 0
+        if _flip is not None and _slot_positions[i] in ('SS', 'AMF') and t in (26, 39):
+            _back_role = str(_flip.get('Position', '')).strip().upper()
+            if _back_role in ('SS', 'AMF'):
+                _desired_top = 26 if _back_role == 'SS' else 39
+                _flip_dy_px = round((_desired_top - t) * 7.2)
         html_starters += create_card_html(
             _front, t, l, flip_player=_flip,
             weak_badge=i in _front_badge_slots,
             flip_weak_badge=i in _back_badge_slots,
             weak_usage=i in _front_usage_slots,
-            flip_weak_usage=i in _back_usage_slots)
+            flip_weak_usage=i in _back_usage_slots,
+            flip_dy_px=_flip_dy_px)
 
     # =========================================================================
 
@@ -4463,7 +4510,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .flip-card { perspective: 700px; transition: transform 0.15s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
         .flip-card:hover { transform: translate(-50%, -50%) scale(1.08) !important; z-index: 100 !important; }
         .flip-card.flipped { z-index: 100 !important; }
-        .pitch.all-flipped .flip-card { z-index: 100 !important; }
+        .pitch.all-flipped .flip-card { z-index: 100 !important; transform: translate(-50%, calc(-50% + var(--flip-dy, 0px))); }
         .pitch.all-flipped .flip-inner { transform: rotateY(180deg); }
         .pitch.all-flipped .flip-front { opacity: 0; }
         .pitch.all-flipped .flip-back { opacity: 1; }
