@@ -2379,6 +2379,14 @@ def _generated_formation_coords(positions):
             cf_ss_seen += 1
             coords.append((20, left))
             continue
+        if position == 'AMF' and counts[position] == 2:
+            # Two AMFs sit a little wider than the usual central pair
+            # (28/72 instead of 35/65), so the AMF row does not line up
+            # in perfect symmetry with the striker row above and the
+            # DMF/CMF row below. Left/right is still arranged by
+            # preferred foot at render.
+            coords.append((top_by_position[position], 28 if index == 0 else 72))
+            continue
         if position in fixed_left:
             left = fixed_left[position]
         else:
