@@ -4654,15 +4654,25 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     for i in range(len(_slot_positions)):
         t, l = coords[i]
         _front = dict(_front_players[i])
-        # Keep the player's own slot role: a DMF/CMF pair arranged by foot
-        # swaps sides, and the DMF/CMF label must travel with the player.
-        _front['Position'] = _front.get('Position') or _slot_positions[i]
+        # Keep the player's own slot role for central pairs: a DMF/CMF
+        # pair arranged by foot swaps sides, and the DMF/CMF label must
+        # travel with the player. Wing labels are fixed to their natural
+        # side instead (LMF/LB/LWF always left, RMF/RB/RWF always right):
+        # when foot logic moves a right-footed LMF to the right, he is
+        # playing RMF there, so the slot label wins.
+        if _slot_positions[i] in ('LB', 'RB', 'LMF', 'RMF', 'LWF', 'RWF'):
+            _front['Position'] = _slot_positions[i]
+        else:
+            _front['Position'] = _front.get('Position') or _slot_positions[i]
         _back_raw = _back_players[i]
         if _back_raw.get('Player') == _front.get('Player'):
             _flip = None
         else:
             _flip = dict(_back_raw)
-            _flip['Position'] = _flip.get('Position') or _slot_positions[i]
+            if _slot_positions[i] in ('LB', 'RB', 'LMF', 'RMF', 'LWF', 'RWF'):
+                _flip['Position'] = _slot_positions[i]
+            else:
+                _flip['Position'] = _flip.get('Position') or _slot_positions[i]
         # SS/AMF stagger: if the H2 arrangement puts the SS on the side
         # where the AMF stood in H1 (or vice versa), shift the flipped
         # card vertically so the SS is still higher in H2. Pitch is
