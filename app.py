@@ -2241,55 +2241,47 @@ def _formation_counts(positions):
     return Counter(positions)
 
 
-# Formation preference (25 Dec 2026): at least two genuine central
-# midfielders (DMF/CMF). A shape with a lone DMF and only AMF(s) beside
-# him (no CMF) is penalised 2.5 rating points in formation ranking, so
-# it is only chosen when its XI total is at least 3 points higher than
-# the best shape with 2+ DMF/CMF — clearly highest, not merely ahead.
-LONE_DMF_AMF_PENALTY = 2.5
-# Formation preference (25 Dec 2026): a back four. Shapes with 3 or 5
-# defenders carry the same 2.5-point penalty, so a non-back-four shape
-# is only chosen when its XI total is at least 3 points higher than the
-# best back-four shape — clearly highest, not merely ahead. The two
-# penalties stack: a 3-defender lone-DMF+AMF shape carries 5.0.
-NON_BACK_FOUR_PENALTY = 2.5
-# Formation preference (25 Dec 2026): a striker pair and no LWF/RWF,
-# which he rarely plays, with a stronger preference for two CFs.
-# Tiered striker penalty:
-#   * 2+ CF and no LWF/RWF: no penalty (most preferred).
-#   * CF+SS or 2 SS and no LWF/RWF: 1.5 points, so it beats the best
-#     2-CF shape only when its XI total is at least 2 points higher.
-#   * Any LWF/RWF, or fewer than two CF/SS: 2.5 points (once, even if
-#     both apply), so it needs an XI total at least 3 points higher.
-# All preference penalties stack across categories.
-NON_TWO_CF_PENALTY = 1.5
-NON_STRIKER_PAIR_PENALTY = 2.5
+# Formation preferences (25 Dec 2026) are TIE-BREAKS ONLY. The XI
+# total is maximised first; these weights are compared only between
+# formations whose XI totals are exactly equal, so a preferred shape
+# can never beat a shape with a higher XI total. Lower weight wins.
+#   * 2+ genuine central midfielders (DMF/CMF), not a lone DMF with
+#     only AMF(s) beside him.
+#   * A back four rather than 3 or 5 defenders.
+#   * Two CFs and no LWF/RWF (most preferred); CF+SS or 2 SS without
+#     wings is next; any LWF/RWF or fewer than two CF/SS is last.
+# Weights stack across categories for ordering equal-total shapes.
+LONE_DMF_AMF_WEIGHT = 2.5
+NON_BACK_FOUR_WEIGHT = 2.5
+NON_TWO_CF_WEIGHT = 1.5
+NON_STRIKER_PAIR_WEIGHT = 2.5
 
 
-def _formation_midfield_penalty(positions):
+def _formation_midfield_weight(positions):
     counts = _formation_counts(positions)
     if counts['DMF'] + counts['CMF'] >= 2:
         return 0.0
-    return LONE_DMF_AMF_PENALTY
+    return LONE_DMF_AMF_WEIGHT
 
 
-def _formation_striker_penalty(positions):
+def _formation_striker_weight(positions):
     counts = _formation_counts(positions)
     if counts['LWF'] + counts['RWF'] > 0 or counts['CF'] + counts['SS'] < 2:
-        return NON_STRIKER_PAIR_PENALTY
+        return NON_STRIKER_PAIR_WEIGHT
     if counts['CF'] >= 2:
         return 0.0
-    return NON_TWO_CF_PENALTY
+    return NON_TWO_CF_WEIGHT
 
 
-def _formation_preference_penalty(positions):
+def _formation_preference_weight(positions):
+    """Preference ordering weight for equal-XI-total formations only."""
     counts = _formation_counts(positions)
-    penalty = _formation_midfield_penalty(positions)
+    weight = _formation_midfield_weight(positions)
     defenders = sum(counts[position] for position in DEFENDER_POSITIONS)
     if defenders != 4:
-        penalty += NON_BACK_FOUR_PENALTY
-    penalty += _formation_striker_penalty(positions)
-    return penalty
+        weight += NON_BACK_FOUR_WEIGHT
+    weight += _formation_striker_weight(positions)
+    return weight
 
 
 def _formation_line_counts(positions):
@@ -3917,17 +3909,25 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             available = min(count, position_eligible_counts[position_idx])
             missing += count - available
             upper_bound += position_prefix_scores[position_idx][available]
-        preference_penalty = (
-            _formation_preference_penalty(required_positions)
+        preference_weight = (
+            _formation_preference_weight(required_positions)
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
         )
+        # Lexicographic: completeness, then XI-total upper bound, then
+        # formation preference. Rating scores carry only sub-point
+        # tie-break bonuses, so round to the integer XI total before
+        # comparing preference; preference never offsets a point.
+        total_bound = (
+            round(upper_bound)
+            if sort_mode in ('rating_desc', 'rating_asc') else upper_bound
+        )
         upper_bound_ranked.append(
-            (upper_bound - preference_penalty - missing * 1_000_000, formation_name)
+            (-missing, total_bound, -preference_weight, upper_bound, formation_name)
         )
     upper_bound_ranked.sort(reverse=True)
 
     ranked = []
-    for _, formation_name in upper_bound_ranked[:128]:
+    for *_, formation_name in upper_bound_ranked[:128]:
         required_positions = ALL_FORMATIONS[formation_name]
         slot_indices = [position_index[position] for position in required_positions]
         cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
@@ -3943,14 +3943,20 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 missing += 1
             else:
                 objective -= cost_matrix[player_idx, slot_idx]
-        preference_penalty = (
-            _formation_preference_penalty(required_positions)
+        preference_weight = (
+            _formation_preference_weight(required_positions)
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
         )
-        ranked.append((objective - preference_penalty - missing * 1_000_000, formation_name))
+        total_objective = (
+            round(objective)
+            if sort_mode in ('rating_desc', 'rating_asc') else objective
+        )
+        ranked.append(
+            (-missing, total_objective, -preference_weight, objective, formation_name)
+        )
 
     ranked.sort(reverse=True)
-    return [formation_name for _, formation_name in ranked[:limit]]
+    return [formation_name for *_, formation_name in ranked[:limit]]
 
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     """
@@ -3963,7 +3969,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
     best_boosted_total = -float('inf')
     best_main_pos_count = -1
     best_barca_count = -1
-    best_preference_penalty = float('inf')
+    best_preference_weight = float('inf')
     best_squad = []
     best_formation_name = ""
 
@@ -4003,22 +4009,21 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
 
-        # Prefer 2+ DMF/CMF, a back four, and two CFs with no LWF/RWF.
-        # Unpreferred traits carry tiered penalties (stacking across
-        # categories): CF+SS/2SS carries 1.5, while wings or fewer than
-        # two CF/SS carries 2.5, as do the midfield/back-four traits.
-        current_preference_penalty = (
-            _formation_preference_penalty(ALL_FORMATIONS.get(form_name, []))
+        # Formation preference (2+ DMF/CMF, back four, two CFs, few
+        # LWF/RWF) is a tie-break only: it is compared below solely
+        # when XI totals are equal and is never subtracted from the
+        # objective, so it cannot overcome a higher XI total.
+        current_preference_weight = (
+            _formation_preference_weight(ALL_FORMATIONS.get(form_name, []))
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
         )
 
         # --- TÍNH ĐIỂM TỔNG HỢP ---
         if missing_count == 0:
-            current_total_score = current_objective - current_preference_penalty
+            current_total_score = current_objective
         else:
             current_total_score = (
-                current_objective - current_preference_penalty
-                - (missing_count * MISSING_PENALTY)
+                current_objective - (missing_count * MISSING_PENALTY)
             )
 
         # --- TÍNH TOÁN POSITION FIDELITY ---
@@ -4043,12 +4048,12 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             best_boosted_total = boosted_total
             best_main_pos_count = current_main_pos_count
             best_barca_count = current_barca_starters * 100 + current_barca_count
-            best_preference_penalty = current_preference_penalty
+            best_preference_weight = current_preference_weight
             best_squad = squad
             best_formation_name = form_name
         elif abs(current_total_score - best_score) <= 0.01:
-            if current_preference_penalty < best_preference_penalty or (
-                current_preference_penalty == best_preference_penalty and (
+            if current_preference_weight < best_preference_weight or (
+                current_preference_weight == best_preference_weight and (
                 boosted_total > best_boosted_total or (
                 boosted_total == best_boosted_total and (
                     current_barca_starters * 100 + current_barca_count > best_barca_count
@@ -4062,7 +4067,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
                 best_boosted_total = boosted_total
                 best_main_pos_count = current_main_pos_count
                 best_barca_count = current_barca_starters * 100 + current_barca_count
-                best_preference_penalty = current_preference_penalty
+                best_preference_weight = current_preference_weight
                 best_squad = squad
                 best_formation_name = form_name
 
@@ -7901,7 +7906,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · ưu tiên ≥2 DMF/CMF · ưu tiên hàng thủ 4 · ưu tiên 2 CF, ít LWF/RWF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, ít LWF/RWF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
