@@ -9220,6 +9220,7 @@ def main():
                 "nation": str(row.get('Nation', '')).strip(),
                 "league": str(row.get('League', '')).strip(),
                 "type": str(row.get('Player Type', '')).strip(),
+                "secondaryPositions": str(row.get('Secondary Positions', '') or '').strip(),
                 "build": str(row.get('Build', '') or '').strip(),
                 "baseStats": _row_build_cache(row)[0],
                 "cardMeta": _row_build_cache(row)[1],
