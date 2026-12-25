@@ -4557,11 +4557,31 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             return sorted(
                 [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
                 key=lambda _i: coords[_i][1])
-        def _arrange_slots(_left, _right, _inverted, _shooting=False, _cb=False):
+        def _eligible_positions(_player):
+            _data = _player.get('Data', {}) or {}
+            _positions = {str(_data.get('Position', '')).strip().upper()}
+            for _p in str(_data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(','):
+                _positions.add(_p.strip().upper())
+            _positions.discard('')
+            if not _positions:
+                _positions = {str(_player.get('Position', '')).strip().upper()}
+            return _positions
+        def _arrange_slots(_left, _right, _inverted, _shooting=False, _cb=False, _wing_pair=None):
             if _same_foot_pair([_players[_left], _players[_right]]):
                 _badge_slots.update((_left, _right))
                 if _weak_score(_players[_left]) == _weak_score(_players[_right]):
                     _usage_slots.update((_left, _right))
+            if _wing_pair is not None:
+                # Wing labels belong to the slot (LMF left, RMF right), so
+                # a foot-logic swap also changes each player's role. Only
+                # swap when BOTH can actually play the opposite wing:
+                # Barcola (LWF/LMF) and Giuly (RWF/RMF), both right-footed,
+                # must stay Barcola LMF / Giuly RMF instead of foot logic
+                # moving Giuly left and relabelling him LMF.
+                _left_pos, _right_pos = _wing_pair
+                if _right_pos not in _eligible_positions(_players[_left]) or \
+                        _left_pos not in _eligible_positions(_players[_right]):
+                    return
             if _pair_should_swap(_players[_left], _players[_right], _inverted, _shooting, _cb):
                 _players[_left], _players[_right] = _players[_right], _players[_left]
         def _arrange_triple(_slots, _inverted, _shooting=False, _cb=False):
@@ -4593,7 +4613,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
             _li, _ri = _slots_of(_lp), _slots_of(_rp)
             if len(_li) == 1 and len(_ri) == 1:
-                _arrange_slots(_li[0], _ri[0], _inv, _lp == 'LWF')
+                _arrange_slots(_li[0], _ri[0], _inv, _lp == 'LWF', _wing_pair=(_lp, _rp))
         # A lone DMF + CMF now stand side by side in one row, so they are
         # a central pair too: arrange left/right by preferred foot with
         # the inverted rule, like a 2-DMF or 2-CMF pair. The players swap
@@ -4657,9 +4677,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         # Keep the player's own slot role for central pairs: a DMF/CMF
         # pair arranged by foot swaps sides, and the DMF/CMF label must
         # travel with the player. Wing labels are fixed to their natural
-        # side instead (LMF/LB/LWF always left, RMF/RB/RWF always right):
-        # when foot logic moves a right-footed LMF to the right, he is
-        # playing RMF there, so the slot label wins.
+        # side instead (LMF/LB/LWF always left, RMF/RB/RWF always right).
+        # Foot logic may only move a wing player across when he is
+        # eligible for that opposite wing (see _arrange_slots), so the
+        # slot label always names a position he can actually play.
         if _slot_positions[i] in ('LB', 'RB', 'LMF', 'RMF', 'LWF', 'RWF'):
             _front['Position'] = _slot_positions[i]
         else:
