@@ -2419,6 +2419,10 @@ def _generated_formation_coords(positions):
     # slot just because DMF precedes CMF in the position order. The CMF
     # outer pair is then arranged left/right by preferred foot at render.
     sole_dmf_triple = counts['DMF'] == 1 and counts['CMF'] == 2
+    # Diamond midfield (1 DMF + 2 CMF + 1 AMF): the DMF sits a little
+    # lower than the CMF row, anchoring the base of the diamond instead
+    # of standing flush with the two CMFs.
+    diamond_midfield = sole_dmf_triple and counts['AMF'] == 1
     # A lone CF + SS form one attacking row, side by side, instead of
     # stacking CF above SS in the centre. Left/right is then arranged
     # by preferred foot (attacking inverted rule) at render.
@@ -2440,7 +2444,8 @@ def _generated_formation_coords(positions):
         seen[position] += 1
         if sole_dmf_triple and position in ('DMF', 'CMF'):
             left = 50 if position == 'DMF' else (25 if index == 0 else 75)
-            coords.append((61, left))
+            top = 65 if diamond_midfield and position == 'DMF' else 61
+            coords.append((top, left))
             continue
         if paired_midfield and position in ('DMF', 'CMF'):
             left = central_spread[paired_count][paired_seen]
