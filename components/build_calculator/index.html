@@ -33,6 +33,7 @@ body{margin:0;background:transparent;color:#eef2f7}
 .poschip{flex:0 0 auto;border:1px solid #33445f;background:#162136;color:#cbd7ea;border-radius:11px;padding:7px 10px;cursor:pointer;text-align:center;min-width:58px}
 .poschip b{display:block;font-size:13px}.poschip span{font-size:11px;opacity:.75}
 .poschip.on{background:linear-gradient(135deg,#f59e0b,#facc15);color:#1c1202;border-color:#fde68a}
+.poschip.star{border-color:rgba(251,191,36,.8);background:rgba(245,158,11,.16);color:#fcd34d;box-shadow:0 0 14px rgba(245,158,11,.45)}
 .pointsbar{height:13px;background:#1c2942;border-radius:999px;overflow:hidden;border:1px solid #33445f}
 .pointsfill{height:100%;background:linear-gradient(90deg,#22c55e,#a3e635);border-radius:999px;transition:width .15s}
 .pointsfill.over{background:linear-gradient(90deg,#ef4444,#f97316)}
@@ -560,6 +561,23 @@ function optimize(respect,useTargets){const points=Math.max(0,(S.level-1)*2);
   if(!best||r.precise>best.precise)best={...r,cand:c}});
  Object.assign(S.build,best.build);S.ratingAuto=true;S.maxOvrInfo=null;if(!respect&&!useTargets)S.manually=false;if(S.autoNormal&&canCraft())S.normal=best.cand;render()}
 
+// Auto Max rating tối ưu từng vị trí (build chia lại từ 0, cùng
+// booster/manager/level hiện tại); cache theo input để render/slider
+// không tính lại. Vị trí rating cao hơn vị trí gốc -> ⭐ + glow.
+let _optPosCache={key:"",val:null};
+function optimalPositionRatings(){
+ const key=JSON.stringify([S.base,S.spec,S.single,S.mgr1,S.mgr2,S.prof,S.level,
+  S.height,S.wfa,S.normal,S.autoNormal,A.payload.craft_slot,A.craftOptions]);
+ if(_optPosCache.key===key&&_optPosCache.val)return _optPosCache.val;
+ const points=Math.max(0,(S.level-1)*2);
+ const cands=(S.autoNormal&&canCraft())?["Không có",...A.craftOptions]:[S.normal];
+ const out={};
+ POS.forEach(pos=>{let best=null;
+  cands.forEach(c=>{try{const r=bestBuild(pos,points,fixedFor(c),{});
+   if(!best||r.precise>best.precise)best=r}catch(e){}});
+  if(best&&isFinite(best.precise))out[pos]={rating:Math.floor(best.precise),precise:best.precise}});
+ _optPosCache={key,val:out};return out}
+
 // 💎 Max90 + Target: rating > target đạt (ưu tiên cứng) > stats90 > stats80 > gần target > utility
 const MO_WEIGHTS={GK:{Goalkeeping:3,"GK Reflexes":3,"GK Reach":3,"GK Catching":2,"GK Parrying":2,Jump:1,"Low Pass":1,"Lofted Pass":1},CB:{"Defensive Awareness":3,Tackling:3,Speed:2.5,Acceleration:2,"Physical Contact":2,Jump:1.5,Heading:1.5,"Defensive Engagement":1,Aggression:1,"Low Pass":1,Stamina:1},LB:{Speed:3,Acceleration:3,Stamina:2.5,"Defensive Awareness":2,Tackling:2,"Lofted Pass":2,"Ball Control":1,Dribbling:1,"Low Pass":1,"Physical Contact":1},RB:{Speed:3,Acceleration:3,Stamina:2.5,"Defensive Awareness":2,Tackling:2,"Lofted Pass":2,"Ball Control":1,Dribbling:1,"Low Pass":1,"Physical Contact":1},DMF:{"Defensive Awareness":3,Tackling:3,"Physical Contact":2,"Defensive Engagement":1.5,Aggression:1,"Low Pass":2,Speed:1.5,Acceleration:1.5,Stamina:2,"Ball Control":1},CMF:{"Low Pass":3,"Ball Control":2.5,"Tight Possession":2.5,Stamina:2.5,"Defensive Awareness":1.5,Tackling:1.5,"Lofted Pass":2,Speed:1,Acceleration:1,Dribbling:1.5,"Physical Contact":1},LMF:{Speed:3,Acceleration:3,"Lofted Pass":2.5,Stamina:2.5,"Ball Control":2,Dribbling:2,"Low Pass":1.5,"Defensive Awareness":1,Tackling:1,Curl:1},RMF:{Speed:3,Acceleration:3,"Lofted Pass":2.5,Stamina:2.5,"Ball Control":2,Dribbling:2,"Low Pass":1.5,"Defensive Awareness":1,Tackling:1,Curl:1},AMF:{"Ball Control":3,"Low Pass":3,"Tight Possession":2.5,Dribbling:2.5,Finishing:2,"Kicking Power":1.5,"Offensive Awareness":2,Acceleration:1.5,Balance:1.5,"Lofted Pass":1.5,Curl:1},LWF:{Speed:3,Acceleration:3,"Ball Control":2.5,Dribbling:2.5,"Tight Possession":2.5,Finishing:2,Curl:1.5,"Low Pass":1,"Lofted Pass":1,Balance:1.5,"Offensive Awareness":1.5},RWF:{Speed:3,Acceleration:3,"Ball Control":2.5,Dribbling:2.5,"Tight Possession":2.5,Finishing:2,Curl:1.5,"Low Pass":1,"Lofted Pass":1,Balance:1.5,"Offensive Awareness":1.5},SS:{Finishing:3,"Ball Control":2.5,"Tight Possession":2.5,"Offensive Awareness":2.5,"Low Pass":2,Acceleration:2,Balance:1.5,Dribbling:2,Speed:1.5,"Kicking Power":1},CF:{Finishing:3,"Offensive Awareness":3,Acceleration:2.5,Speed:2.5,"Ball Control":2,"Tight Possession":2,Balance:1.5,"Kicking Power":1.5,"Physical Contact":1.5,Heading:1,Jump:1,Dribbling:1}};
 const MO_THRESH=new Set(["Speed","Acceleration","Offensive Awareness","Defensive Awareness","Finishing","Low Pass","Lofted Pass","Heading","Curl","Goalkeeping","GK Catching","GK Parrying","GK Reflexes","GK Reach"]);
@@ -848,7 +866,7 @@ function renderInner(){
       <select id="normalSel2" ${!canCraft()||S.autoNormal?"disabled":""} style="margin-top:7px">${optList(["Không có",...A.craftOptions],S.normal)}</select></div>
    </div></div>
   <div class="sec">📍 Vị trí · rating mọi vị trí</div>
-  <div class="posrow">${POS.map(p=>`<button class="poschip ${p===S.pos?"on":""}" data-pos="${p}"><b>${p}</b><span>${preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`).join("")}</div>
+  <div class="posrow">${(()=>{const opt=optimalPositionRatings();const reg=A.payload.position;const regOpt=opt[reg];return POS.map(p=>{const o=opt[p];const star=!!o&&!!regOpt&&p!==reg&&o.rating>regOpt.rating;return `<button class="poschip ${p===S.pos?"on":""} ${star?"star":""}" data-pos="${p}" title="${p}: Auto Max ${o?o.rating:"–"}${o?` (${o.precise.toFixed(2)})`:""}${regOpt?` · gốc ${reg} ${regOpt.rating}`:""}${star?" ⭐ cao hơn vị trí gốc":""}"><b>${p}${star?` ⭐${o.rating}`:""}</b><span>${o?o.precise.toFixed(2):preciseFor(p,S.build,fixed).precise.toFixed(2)}</span></button>`}).join("")})()}</div>
   <div class="sec">🎚️ Progression · còn ${points-used}/${points} điểm</div>
   <div class="pointsbar"><div class="pointsfill ${used>points?"over":""}" style="width:${points?Math.min(100,used/points*100):0}%"></div></div>
   <div class="pointsline"><span>Đã dùng <b>${used}</b></span><span>${used>points?"⚠️ vượt điểm!":`Còn <b>${points-used}</b> điểm`}</span><span>Lưu <b id="pointsRating">${S.edit.rating}</b></span></div>
