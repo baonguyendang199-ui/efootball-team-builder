@@ -2253,6 +2253,13 @@ LONE_DMF_AMF_PENALTY = 2.5
 # best back-four shape — clearly highest, not merely ahead. The two
 # penalties stack: a 3-defender lone-DMF+AMF shape carries 5.0.
 NON_BACK_FOUR_PENALTY = 2.5
+# Formation preference (25 Dec 2026): a striker pair — at least two
+# CF/SS in total — and no LWF/RWF, which he rarely plays. A shape with
+# any LWF/RWF, or with fewer than two CF/SS, carries the same 2.5-point
+# penalty (once, even if both apply), so it is only chosen when its XI
+# total is at least 3 points higher than the best preferred shape.
+# All preference penalties stack across categories.
+NON_STRIKER_PAIR_PENALTY = 2.5
 
 
 def _formation_midfield_penalty(positions):
@@ -2268,6 +2275,8 @@ def _formation_preference_penalty(positions):
     defenders = sum(counts[position] for position in DEFENDER_POSITIONS)
     if defenders != 4:
         penalty += NON_BACK_FOUR_PENALTY
+    if counts['LWF'] + counts['RWF'] > 0 or counts['CF'] + counts['SS'] < 2:
+        penalty += NON_STRIKER_PAIR_PENALTY
     return penalty
 
 
@@ -3872,10 +3881,11 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
 
-        # Prefer 2+ DMF/CMF and a back four: a lone DMF with only AMF(s)
-        # and no CMF, or a 3/5-defender shape, each carry a 2.5-point
-        # penalty (stacking), so such a shape wins only when its XI total
-        # is at least 3 points clear of the best preferred shape.
+        # Prefer 2+ DMF/CMF, a back four, and a CF/SS striker pair with
+        # no LWF/RWF: each unpreferred trait carries a 2.5-point penalty
+        # (stacking across categories), so such a shape wins only when
+        # its XI total is at least 3 points clear of the best preferred
+        # shape per penalty it carries.
         current_preference_penalty = (
             _formation_preference_penalty(ALL_FORMATIONS.get(form_name, []))
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
@@ -7733,7 +7743,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · ưu tiên ≥2 DMF/CMF · ưu tiên hàng thủ 4")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · ưu tiên ≥2 DMF/CMF · ưu tiên hàng thủ 4 · ưu tiên cặp CF/SS, ít LWF/RWF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
