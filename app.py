@@ -2252,12 +2252,65 @@ def _formation_counts(positions):
 #     wings is next; any LWF/RWF or fewer than two CF/SS is last.
 #   * Central AMF(s) rather than wide LMF/RMF (e.g. Lee Kang-in and
 #     Doué as two AMFs instead of an LMF/RMF pair).
+#   * A primary-CF player who can play both SS and AMF (e.g. Julián
+#     Alvarez) at SS rather than AMF: an equal-total shape with an SS
+#     slot for him beats one that parks him at AMF.
 # Weights stack across categories for ordering equal-total shapes.
 LONE_DMF_AMF_WEIGHT = 2.5
 NON_BACK_FOUR_WEIGHT = 2.5
 NON_TWO_CF_WEIGHT = 1.5
 NON_STRIKER_PAIR_WEIGHT = 2.5
 WIDE_MIDFIELD_WEIGHT = 2.5
+CF_PRIMARY_AT_AMF_WEIGHT = 1.0
+
+
+def _parse_secondary_positions(raw):
+    return {
+        pos.strip().upper()
+        for pos in str(raw or '').replace(';', ',').replace('/', ',').split(',')
+        if pos.strip()
+    }
+
+
+def _position_assignment_bonus(primary, secondary_positions, required_position):
+    """Sub-point assignment tie-break; never offsets a rating point.
+
+    Natural position wins, and a primary-CF player eligible for both SS
+    and AMF prefers the SS slot over AMF (SS stays below the natural-CF
+    bonus, so he is not pulled out of a CF slot into SS by this alone).
+    """
+    primary = str(primary or '').strip().upper()
+    required_position = str(required_position or '').strip().upper()
+    bonus = 0.0001 if required_position == primary else 0.0
+    if isinstance(secondary_positions, str):
+        secondary = _parse_secondary_positions(secondary_positions)
+    else:
+        secondary = {
+            str(pos).strip().upper() for pos in (secondary_positions or [])
+        }
+    if primary == 'CF' and {'SS', 'AMF'} <= secondary:
+        if required_position == 'SS':
+            bonus += 0.00005
+        elif required_position == 'AMF':
+            bonus -= 0.00005
+    return bonus
+
+
+def _cf_primary_at_amf_weight(starters):
+    """Equal-total penalty per primary-CF (SS/AMF-eligible) starter at AMF."""
+    count = 0
+    for player in starters or []:
+        if not player.get('Player') or player.get('Player') == '---':
+            continue
+        data = player.get('Data', {}) or {}
+        primary = str(
+            data.get('Position') or player.get('Real_Position') or ''
+        ).strip().upper()
+        assigned = str(player.get('Position', '')).strip().upper()
+        secondary = _parse_secondary_positions(data.get('Secondary Positions', ''))
+        if primary == 'CF' and assigned == 'AMF' and {'SS', 'AMF'} <= secondary:
+            count += 1
+    return count * CF_PRIMARY_AT_AMF_WEIGHT
 
 
 def _formation_midfield_weight(positions):
@@ -2589,6 +2642,11 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
     e.g. Ibrahimović (109, primary CF) at SS behind lower-rated primary
     CFs who could also play SS: the higher rating takes CF, the lower
     rating takes SS.
+
+    Exception: when the shape also has an AMF slot, a primary-CF player
+    eligible for both SS and AMF (Alvarez) keeps the SS slot instead of
+    being pulled up to CF -- his SS-over-AMF preference is what created
+    that slot, so the CF pair already in place stays.
     """
     from itertools import permutations
 
@@ -2633,6 +2691,7 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
         cf_ratings = []
         cf_score = 0.0
         primary_cf = 0
+        cf_primary_at_ss = 0
         for slot_pos, player_idx in enumerate(order):
             required = required_positions[striker_slots[slot_pos]]
             primary, positions = info[player_idx]
@@ -2643,11 +2702,16 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
                 cf_ratings.append(ratings[player_idx])
                 cf_score += scores[player_idx]
                 primary_cf += 1 if primary == 'CF' else 0
+            elif required == 'SS' and primary == 'CF' and {'SS', 'AMF'} <= positions:
+                cf_primary_at_ss += 1
         if not feasible:
             continue
-        # Lexicographic: highest CF rating first, then next CF, so the
-        # top-rated strikers occupy CF before any lower-rated one.
-        objective = (tuple(sorted(cf_ratings, reverse=True)), cf_score, primary_cf)
+        # Lexicographic: with an AMF slot present, primary-CF SS/AMF
+        # players at SS first (Alvarez); then highest CF rating, then
+        # next CF, so top-rated strikers occupy CF before lower ones.
+        ss_preference = cf_primary_at_ss if 'AMF' in required_positions else 0
+        objective = (ss_preference, tuple(sorted(cf_ratings, reverse=True)),
+                     cf_score, primary_cf)
         if best is None or objective > best[0]:
             best = (objective, order)
 
@@ -2729,9 +2793,11 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
 
         for slot_idx, required_position in enumerate(required_positions):
             if required_position in eligible_positions:
-                # Prefer the natural position only when final rating is identical.
-                natural_position_bonus = 0.0001 if required_position == primary else 0
-                cost_matrix[player_idx, slot_idx] = -(selection_score + natural_position_bonus)
+                # Prefer the natural position only when final rating is
+                # identical; a primary CF who can play SS/AMF prefers SS.
+                assignment_bonus = _position_assignment_bonus(
+                    primary, secondary, required_position)
+                cost_matrix[player_idx, slot_idx] = -(selection_score + assignment_bonus)
 
     try:
         row_indices, slot_indices = linear_sum_assignment(cost_matrix)
@@ -2829,7 +2895,8 @@ def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formatio
             for s_idx, req_pos in enumerate(required_positions):
                 can_play = req_pos in full_pos_list
                 if can_play:
-                    main_pos_bonus = 0.0001 if req_pos == p_main_pos else 0
+                    main_pos_bonus = _position_assignment_bonus(
+                        p_main_pos, p_sec_pos_list, req_pos)
                     cost_matrix[p_idx, s_idx] = -(score + main_pos_bonus)
 
         try:
@@ -3538,7 +3605,8 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             for s_idx, req_pos in enumerate(required_positions):
                 can_play = req_pos in full_pos_list
                 if can_play:
-                    main_pos_bonus = 0.0001 if req_pos == p_main_pos else 0
+                    main_pos_bonus = _position_assignment_bonus(
+                        p_main_pos, p_sec_pos_list, req_pos)
                     cost_matrix[p_idx, s_idx] = -(score + main_pos_bonus)
 
         try:
@@ -3879,6 +3947,7 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     position_index = {position: index for index, position in enumerate(position_names)}
     eligible = np.zeros((len(pool_df), len(position_names)), dtype=bool)
     primary = np.zeros((len(pool_df), len(position_names)), dtype=bool)
+    cf_primary_ss_amf = np.zeros(len(pool_df), dtype=bool)
     for player_idx, row in pool_df.iterrows():
         primary_position = str(row.get('Position', '')).strip().upper()
         positions = {primary_position}
@@ -3892,6 +3961,8 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 eligible[player_idx, position_index[position]] = True
         if primary_position in position_index:
             primary[player_idx, position_index[primary_position]] = True
+        cf_primary_ss_amf[player_idx] = (
+            primary_position == 'CF' and {'SS', 'AMF'} <= positions)
 
     # Rank all generated Edit Position shapes cheaply first. For each
     # position, the sum of its best eligible scores is an upper bound for any
@@ -3939,6 +4010,11 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
         for slot_idx, position_idx in enumerate(slot_indices):
             can_play = eligible[:, position_idx]
             main_bonus = primary[:, position_idx].astype(float) * 0.0001
+            # Primary CF eligible for SS+AMF prefers SS over AMF.
+            if required_positions[slot_idx] == 'SS':
+                main_bonus = main_bonus + cf_primary_ss_amf.astype(float) * 0.00005
+            elif required_positions[slot_idx] == 'AMF':
+                main_bonus = main_bonus - cf_primary_ss_amf.astype(float) * 0.00005
             cost_matrix[can_play, slot_idx] = -(scores[can_play] + main_bonus[can_play])
         row_indices, assigned_slots = linear_sum_assignment(cost_matrix)
         objective = 0.0
@@ -3952,6 +4028,16 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             _formation_preference_weight(required_positions)
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
         )
+        if sort_mode in ('rating_desc', 'rating_asc'):
+            # Equal-total: a primary CF parked at AMF though he can play
+            # SS (Alvarez) makes this shape less preferred than an
+            # equal-total shape giving him the SS slot.
+            preference_weight += CF_PRIMARY_AT_AMF_WEIGHT * sum(
+                1 for player_idx, slot_idx in zip(row_indices, assigned_slots)
+                if cost_matrix[player_idx, slot_idx] < 1e9 / 2
+                and required_positions[slot_idx] == 'AMF'
+                and cf_primary_ss_amf[player_idx]
+            )
         total_objective = (
             round(objective)
             if sort_mode in ('rating_desc', 'rating_asc') else objective
@@ -4015,11 +4101,13 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             current_objective = build_score
 
         # Formation preference (2+ DMF/CMF, back four, two CFs, few
-        # LWF/RWF, central AMF over LMF/RMF) is a tie-break only: it is compared below solely
+        # LWF/RWF, central AMF over LMF/RMF, primary CF at SS over AMF)
+        # is a tie-break only: it is compared below solely
         # when XI totals are equal and is never subtracted from the
         # objective, so it cannot overcome a higher XI total.
         current_preference_weight = (
             _formation_preference_weight(ALL_FORMATIONS.get(form_name, []))
+            + _cf_primary_at_amf_weight(valid_starters)
             if sort_mode in ('rating_desc', 'rating_asc') else 0.0
         )
 
@@ -7911,7 +7999,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, ít LWF/RWF, AMF trung tâm hơn LMF/RMF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, ít LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
