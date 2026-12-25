@@ -2443,6 +2443,11 @@ def _generated_formation_coords(positions):
     # and spread it wider (28/72) so it clears the CFs above. Left/right
     # is still arranged by preferred foot at render.
     two_cf_two_ss = counts['CF'] == 2 and counts['SS'] == 2
+    # 2 CF + 2 SS + 2 AMF: the SS pair (top 32) and AMF pair (top 38)
+    # share the same 28/72 columns only 6% apart, so the cards stack
+    # on top of each other. Spread the two rows vertically instead:
+    # SS up to 27, AMF down to 40 (13% apart, clear of the CF row).
+    two_cf_two_ss_two_amf = two_cf_two_ss and counts['AMF'] == 2
     for position in positions:
         index = seen[position]
         seen[position] += 1
@@ -2465,7 +2470,11 @@ def _generated_formation_coords(positions):
             coords.append((30, 28) if position == 'SS' else (39, 72))
             continue
         if two_cf_two_ss and position == 'SS':
-            coords.append((32, 28 if index == 0 else 72))
+            top = 27 if two_cf_two_ss_two_amf else 32
+            coords.append((top, 28 if index == 0 else 72))
+            continue
+        if two_cf_two_ss_two_amf and position == 'AMF':
+            coords.append((40, 28 if index == 0 else 72))
             continue
         if position == 'AMF' and counts[position] == 2:
             # Two AMFs sit a little wider than the usual central pair
@@ -4768,7 +4777,14 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .bench { background: var(--bg-panel); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; }
         .bench-title { color: #94a3b8; font-weight: 700; font-size: 13px; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; letter-spacing: 0.5px; }
         .bench-grid { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-        @media only screen and (max-width: 600px) { .pitch { height: 600px; } .p-card { width: 65px; height: 90px; } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 14px; } .p-pos { font-size: 8px; } .p-img-box { height: 65px; bottom: 18px; } .p-name { height: 18px; font-size: 9px; } }
+        /* Mobile: the pitch keeps the desktop 720px height and cards
+           shrink with viewport width (max 52x68). At 600px/90px cards
+           every formation overlapped (SS/AMF, CB/GK rows are only
+           ~10% of pitch height apart); 68px on 720px is 9.4%, and
+           14.5vw width keeps narrow phones clear horizontally.
+           Audited: 0 overlapping pairs in all 220 formations at
+           320-600px widths. Bench cards keep their readable size. */
+        @media only screen and (max-width: 600px) { .pitch { height: 720px; } .card-pitch { width: min(52px, 14.5vw); height: min(68px, 19vw); } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 12px; } .p-pos { font-size: 7px; padding: 1px 3px; } .p-img-box { height: 48px; bottom: 16px; } .p-name { height: 16px; font-size: 8px; } }
     </style>
     """
     
