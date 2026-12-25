@@ -190,10 +190,10 @@ button.save:active,button.cancel:active{transform:scale(.98)}
 .docksheet .boostgrid{gap:6px}
 @media(max-width:700px){
  html,body{height:100%;overflow:hidden}
- .wrap{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:416px}
+ .wrap{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:auto;padding-bottom:440px}
  .topmgrboost{display:none}
  #progressionSliders,.allocchips.inflow{display:none}
- .bottombar{display:block;position:fixed;left:8px;right:8px;bottom:calc(100px + env(safe-area-inset-bottom,0px));z-index:60;background:rgba(19,30,51,.97);backdrop-filter:blur(14px);border:1px solid rgba(245,158,11,.55);border-radius:14px;padding:6px 9px calc(5px + env(safe-area-inset-bottom,0px)*0);box-shadow:0 -8px 32px rgba(0,0,0,.65)}
+ .bottombar{display:block;position:fixed;left:8px;right:8px;bottom:var(--dock-bottom,100px);z-index:60;background:rgba(19,30,51,.97);backdrop-filter:blur(14px);border:1px solid rgba(245,158,11,.55);border-radius:14px;padding:6px 9px calc(5px + env(safe-area-inset-bottom,0px)*0);box-shadow:0 -8px 32px rgba(0,0,0,.65)}
  .bottombar .allocchips{flex-wrap:nowrap;overflow-x:auto;margin:5px 0 0;padding-bottom:1px;scrollbar-width:none}.bottombar .allocchips::-webkit-scrollbar{display:none}
  .bottombar .allocchip{flex:0 0 auto;padding:3px 7px;font-size:9.5px;border-radius:7px}
  .bottombar .bb-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:950;color:#fcd34d;text-transform:uppercase;letter-spacing:1px}
@@ -969,7 +969,7 @@ function render(){try{renderInner()}catch(err){
 function resize(){requestAnimationFrame(()=>{let h=$("root").scrollHeight+8;
  if(window.innerWidth<=700){let cap;try{const ph=window.parent.innerHeight;cap=ph>300?ph-12:Math.round((screen.height||800)*0.92)}catch(e){cap=Math.round((screen.height||800)*0.92)}
   cap=Math.max(480,Math.min(940,cap));h=Math.min(h,cap)}
- send("streamlit:setFrameHeight",{height:h})})}
+ send("streamlit:setFrameHeight",{height:h});dockBottom()})}
 function renderKeepFocus(el){const sel=el.id?"#"+el.id:
    el.dataset.specg!==undefined?`[data-specg="${el.dataset.specg}"]`:
    el.dataset.target!==undefined?`[data-target="${el.dataset.target}"]`:
@@ -1117,4 +1117,7 @@ window.addEventListener("message",e=>{
   try{if(newKey!==lastKey){lastKey=newKey;initState();render();scrollPanelTop()}
   else resize()}catch(err){render()}}});
 send("streamlit:componentReady",{apiVersion:1});
+function dockBottom(){try{const fe=window.frameElement;if(!fe)return;const r=fe.getBoundingClientRect();const reserve=72;const bottom=Math.max(8,Math.round(r.bottom-window.parent.innerHeight+reserve));document.documentElement.style.setProperty('--dock-bottom',bottom+'px')}catch(_){}}
+setInterval(dockBottom,120);try{window.parent.addEventListener('scroll',dockBottom,{passive:true});window.parent.addEventListener('resize',dockBottom)}catch(_){}
+dockBottom();
 </script></body></html>
