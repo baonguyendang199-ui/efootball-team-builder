@@ -9185,12 +9185,27 @@ def main():
             _cm = _b.get('cardMeta') if isinstance(_b.get('cardMeta'), dict) else {}
             return _bs, _cm
 
+        def _row_level(row):
+            try:
+                _b = json.loads(str(row.get('Build', '') or ''))
+            except Exception:
+                return None
+            if not isinstance(_b, dict):
+                return None
+            _cm = _b.get('cardMeta') if isinstance(_b.get('cardMeta'), dict) else {}
+            _lv = _b.get('level', _cm.get('level', _cm.get('levelCap')))
+            try:
+                return int(_lv)
+            except Exception:
+                return None
+
         _calculator_players = [
             {
                 "id": str(row.get('Player ID', '')).strip(),
                 "name": str(row.get('Player', '')).strip(),
                 "position": str(row.get('Position', '')).strip(),
-                "rating": int(row.get('Rating', 0) or 0),
+                "rating": int(pd.to_numeric(pd.Series([row.get('Rating')]), errors='coerce').fillna(0).iloc[0]),
+                "level": _row_level(row),
                 "club": str(row.get('Club', '')).strip(),
                 "nation": str(row.get('Nation', '')).strip(),
                 "league": str(row.get('League', '')).strip(),
@@ -9206,11 +9221,13 @@ def main():
                 "precise": _row_f_num(row, 'F Precise'),
             }
             for _, row in df.iterrows()
-            # POTW cards are all level 1 on PESDB, so keep them out of the
-            # Calculator Database list only. They remain in the sheet (with
-            # saved F stats) and everywhere else (Add/compare/squad/etc.).
+            # Calculator Database hides all POTW, plus any level-1 card
+            # rated 96+ (any type). They remain in the sheet (with saved
+            # F stats) and everywhere else (Add/compare/squad/etc.).
             if str(row.get('Player ID', '')).strip()
             and str(row.get('Player Type', '')).strip().upper() != 'POTW'
+            and not (_row_level(row) == 1 and int(pd.to_numeric(
+                pd.Series([row.get('Rating')]), errors='coerce').fillna(0).iloc[0]) >= 96)
         ]
         _owned_index = [
             {"id": str(r.get('Player ID','')).strip(), "name": str(r.get('Player','')).strip(),
