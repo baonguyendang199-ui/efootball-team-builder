@@ -2303,10 +2303,24 @@ def _generated_formation_coords(positions):
         2: [35, 65],
         3: [25, 50, 75],
         4: [20, 40, 60, 80],
+        5: [15, 32.5, 50, 67.5, 85],
+        6: [12, 27, 42, 58, 73, 88],
+        7: [10, 23, 36, 50, 64, 77, 90],
     }
+    # DMF + CMF form one central-midfield row when both are present:
+    # same height, spread side by side across the combined count instead
+    # of stacking DMF below CMF in the centre.
+    paired_midfield = counts['DMF'] > 0 and counts['CMF'] > 0
+    paired_count = counts['DMF'] + counts['CMF']
+    paired_seen = 0
     for position in positions:
         index = seen[position]
         seen[position] += 1
+        if paired_midfield and position in ('DMF', 'CMF'):
+            left = central_spread[paired_count][paired_seen]
+            paired_seen += 1
+            coords.append((61, left))
+            continue
         if position in fixed_left:
             left = fixed_left[position]
         else:
