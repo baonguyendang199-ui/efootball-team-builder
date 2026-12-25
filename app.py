@@ -3967,9 +3967,11 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
         booster_badge = ""
         if booster_type != 'None' and rating > base_rating:
+            # Below the position label (header row), never on top of it:
+            # the badge used to sit at top-left and covered e.g. "DMF".
             booster_badge = (
-                '<div style="position:absolute; top:2px; left:2px; background:#7c3aed; '
-                'color:white; font-size:7px; font-weight:bold; padding:1px 4px; '
+                '<div style="position:absolute; top:21px; left:3px; background:#7c3aed; '
+                'color:white; font-size:6px; font-weight:bold; line-height:1.4; padding:0 3px; '
                 'border-radius:3px; z-index:21;">&#9889;</div>'
             )
 
@@ -4368,7 +4370,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .flip-face .p-img-box img { filter: none; transition: none; }
         .flip-face .p-rating { text-shadow: none; }
         .p-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(30,41,59,0.9) 0%, rgba(15,23,42,1) 100%); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); border-bottom: 3px solid var(--accent); border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
-        .p-header { position: absolute; top: 3px; left: 3px; right: 3px; display: flex; justify-content: space-between; align-items: center; z-index: 3; }
+        .p-header { position: absolute; top: 3px; left: 3px; right: 3px; display: flex; justify-content: space-between; align-items: center; z-index: 22; }
         .p-pos { font-family: 'Exo 2'; font-size: 9px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.6); padding: 1px 4px; border-radius: 3px; }
         .p-rating { font-family: 'Exo 2'; font-size: 16px; font-weight: 800; line-height: 1; text-shadow: 0 2px 4px rgba(0,0,0,0.8); }
         .p-img-box { position: absolute; bottom: 20px; left: 0; width: 100%; height: 85px; z-index: 2; display: flex; justify-content: center; align-items: flex-end; overflow: hidden; border-radius: 0 0 6px 6px; }
