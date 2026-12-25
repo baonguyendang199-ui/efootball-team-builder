@@ -2397,10 +2397,14 @@ def _generated_formation_coords(positions):
     counts = Counter(positions)
     seen = Counter()
     coords = []
+    # Rows are spread so adjacent lines are ~10% of pitch height
+    # apart: on a 900px mobile pitch that is 90px, exactly the
+    # original 65x90 card height, so cards clear each other by
+    # position alone without shrinking the cards.
     top_by_position = {
-        'GK': 92, 'LB': 78, 'CB': 82, 'RB': 78,
-        'DMF': 66, 'LMF': 48, 'RMF': 48, 'CMF': 56, 'AMF': 38,
-        'LWF': 25, 'RWF': 25, 'SS': 28, 'CF': 15,
+        'GK': 94, 'LB': 74, 'CB': 84, 'RB': 74,
+        'DMF': 64, 'LMF': 46, 'RMF': 46, 'CMF': 56, 'AMF': 36,
+        'LWF': 17, 'RWF': 17, 'SS': 25, 'CF': 8,
     }
     fixed_left = {'GK': 50, 'LB': 10, 'RB': 90, 'LMF': 10, 'RMF': 90, 'LWF': 15, 'RWF': 85}
     central_spread = {
@@ -2453,28 +2457,36 @@ def _generated_formation_coords(positions):
         seen[position] += 1
         if sole_dmf_triple and position in ('DMF', 'CMF'):
             left = 50 if position == 'DMF' else (25 if index == 0 else 75)
-            top = 65 if diamond_midfield and position == 'DMF' else 61
+            top = 65 if diamond_midfield and position == 'DMF' else 60
             coords.append((top, left))
             continue
         if paired_midfield and position in ('DMF', 'CMF'):
             left = central_spread[paired_count][paired_seen]
+            # Five or six central midfielders cannot fit side by side
+            # at full card width on a phone, so alternate them between
+            # two rows 10% apart (90px on the mobile pitch) instead of
+            # shrinking the cards.
+            if paired_count >= 5:
+                top = 55 if paired_seen % 2 == 0 else 65
+            else:
+                top = 60
             paired_seen += 1
-            coords.append((61, left))
+            coords.append((top, left))
             continue
         if lone_cf_ss and position in ('CF', 'SS'):
             left = central_spread[2][cf_ss_seen]
             cf_ss_seen += 1
-            coords.append((20, left))
+            coords.append((16, left))
             continue
         if two_cf_ss_amf and position in ('SS', 'AMF'):
-            coords.append((30, 28) if position == 'SS' else (39, 72))
+            coords.append((29, 28) if position == 'SS' else (36, 72))
             continue
         if two_cf_two_ss and position == 'SS':
-            top = 27 if two_cf_two_ss_two_amf else 32
+            top = 25 if two_cf_two_ss_two_amf else 30
             coords.append((top, 28 if index == 0 else 72))
             continue
         if two_cf_two_ss_two_amf and position == 'AMF':
-            coords.append((40, 28 if index == 0 else 72))
+            coords.append((36, 28 if index == 0 else 72))
             continue
         if position == 'AMF' and counts[position] == 2:
             # Two AMFs sit a little wider than the usual central pair
@@ -4657,8 +4669,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         _amf_slots = _slots_of('AMF')
         if len(_cf_slots) == 2 and len(_ss_slots) == 1 and len(_amf_slots) == 1:
             _ss_slot, _amf_slot = _ss_slots[0], _amf_slots[0]
-            if {coords[_ss_slot], coords[_amf_slot]} == {(30, 28), (39, 72)} or \
-                    {coords[_ss_slot], coords[_amf_slot]} == {(39, 28), (30, 72)}:
+            if {coords[_ss_slot], coords[_amf_slot]} == {(29, 28), (36, 72)} or \
+                    {coords[_ss_slot], coords[_amf_slot]} == {(36, 28), (29, 72)}:
                 _left, _right = sorted((_ss_slot, _amf_slot), key=lambda _i: coords[_i][1])
                 _arrange_slots(_left, _right, True, _shooting=True)
                 if _adjust_coords:
@@ -4667,7 +4679,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                     # higher (30, lowered a little to clear the CFs) than the AMF (39).
                     for _slot in (_left, _right):
                         _role = str(_players[_slot].get('Position', '')).strip().upper()
-                        coords[_slot] = (30 if _role == 'SS' else 39, coords[_slot][1])
+                        coords[_slot] = (29 if _role == 'SS' else 36, coords[_slot][1])
         _cb_slots = _slots_of('CB')
         if len(_cb_slots) == 2:
             _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
@@ -4708,10 +4720,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         # card vertically so the SS is still higher in H2. Pitch is
         # 720px tall, so 1% of height = 7.2px.
         _flip_dy_px = 0
-        if _flip is not None and _slot_positions[i] in ('SS', 'AMF') and t in (30, 39):
+        if _flip is not None and _slot_positions[i] in ('SS', 'AMF') and t in (29, 36):
             _back_role = str(_flip.get('Position', '')).strip().upper()
             if _back_role in ('SS', 'AMF'):
-                _desired_top = 30 if _back_role == 'SS' else 39
+                _desired_top = 29 if _back_role == 'SS' else 36
                 _flip_dy_px = round((_desired_top - t) * 7.2)
         html_starters += create_card_html(
             _front, t, l, flip_player=_flip,
@@ -4725,7 +4737,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
     html_subs = "".join([create_card_html(p, is_sub=True) for p in subs])
     rows_desktop = math.ceil(len(subs) / 8)
-    final_iframe_height = 800 + 60 + (rows_desktop * 130)
+    final_iframe_height = 800 + 340 + (rows_desktop * 130)
 
     # CSS (Đã tinh chỉnh kích thước thẻ)
     css = """
@@ -4777,14 +4789,12 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .bench { background: var(--bg-panel); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; }
         .bench-title { color: #94a3b8; font-weight: 700; font-size: 13px; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; letter-spacing: 0.5px; }
         .bench-grid { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-        /* Mobile: the pitch keeps the desktop 720px height and cards
-           shrink with viewport width (max 52x68). At 600px/90px cards
-           every formation overlapped (SS/AMF, CB/GK rows are only
-           ~10% of pitch height apart); 68px on 720px is 9.4%, and
-           14.5vw width keeps narrow phones clear horizontally.
-           Audited: 0 overlapping pairs in all 220 formations at
-           320-600px widths. Bench cards keep their readable size. */
-        @media only screen and (max-width: 600px) { .pitch { height: 720px; } .card-pitch { width: min(52px, 14.5vw); height: min(68px, 19vw); } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 12px; } .p-pos { font-size: 7px; padding: 1px 3px; } .p-img-box { height: 48px; bottom: 16px; } .p-name { height: 16px; font-size: 8px; } }
+        /* Mobile: cards keep their original 65x90 size. Overlap is
+           fixed by position instead: formation rows are spread ~10%
+           of pitch height apart and the mobile pitch is 900px tall,
+           so adjacent rows sit 90px apart, exactly one card height.
+           Bench cards keep their readable size. */
+        @media only screen and (max-width: 600px) { .pitch { height: 900px; } .card-pitch { width: 65px; height: 90px; } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 14px; } .p-pos { font-size: 8px; padding: 1px 3px; } .p-img-box { height: 64px; bottom: 18px; } .p-name { height: 18px; font-size: 9px; } }
     </style>
     """
     
@@ -4800,6 +4810,20 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             </div>
             <div class="bench"><div class="bench-title">Substitutes ({len(subs)})</div><div class="bench-grid">{html_subs}</div></div>
         </div>
+        <script>
+        // Fit the iframe to the actual content: the mobile pitch is
+        // taller (900px) and the bench wraps to more rows, while the
+        // desktop pitch is 720px, so one fixed height cannot suit both.
+        function fitFrame() {{
+            try {{
+                var h = document.querySelector('.container').scrollHeight + 12;
+                if (window.frameElement) window.frameElement.style.height = h + 'px';
+            }} catch (e) {{}}
+        }}
+        window.addEventListener('load', fitFrame);
+        window.addEventListener('resize', fitFrame);
+        fitFrame();
+        </script>
     </body>
     </html>
     """
