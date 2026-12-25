@@ -30,16 +30,6 @@ formation_editor_component = st.components.v1.declare_component(
     path=str(Path(__file__).resolve().parent / "components" / "formation_editor"),
 )
 
-# eFootball.Run build calculator (React app built to a single static file)
-efootball_run_component = st.components.v1.declare_component(
-    "efootball_run",
-    path=str(Path(__file__).resolve().parent / "components" / "efootball_run"),
-)
-
-build_calculator_component = st.components.v1.declare_component(
-    "build_calculator",
-    path=str(Path(__file__).resolve().parent / "components" / "build_calculator"),
-)
 
 st.set_page_config(
     page_title="Efootball Team Builder",
@@ -5906,6 +5896,361 @@ def extract_full_player_info(player_url: str) -> dict:
 
 
 
+# ==================== NATIVE BUILD PANEL (no iframe) ====================
+_NATIVE_GROUPS = ['Shooting','Passing','Dribbling','Dexterity','Lower Body Strength','Aerial Strength','Defending','GK 1','GK 2','GK 3']
+_NATIVE_SHORT = {'Shooting':'SHO','Passing':'PAS','Dribbling':'DRI','Dexterity':'DEX','Lower Body Strength':'LOW','Aerial Strength':'AER','Defending':'DEF','GK 1':'GK1','GK 2':'GK2','GK 3':'GK3'}
+_NATIVE_STAT_GROUPS = [
+ ('ATTACKING',['Offensive Awareness','Ball Control','Dribbling','Tight Possession','Low Pass','Lofted Pass','Finishing','Heading','Place Kicking','Curl']),
+ ('DEFENDING',['Defensive Awareness','Defensive Engagement','Tackling','Aggression','Goalkeeping','GK Catching','GK Parrying','GK Reflexes','GK Reach']),
+ ('ATHLETICISM',['Speed','Acceleration','Kicking Power','Jump','Physical Contact','Balance','Stamina'])]
+
+def _native_groups_for(position):
+    return ['Aerial Strength','GK 1','GK 2','GK 3'] if position=='GK' else _NATIVE_GROUPS[:7]
+
+def _native_fixed_boosts(state, craft_override=None):
+    boosts={}
+    for s in (state.get('managerBoostStat1'),state.get('managerBoostStat2')):
+        if s: boosts[s]=boosts.get(s,0)+1
+    craft=state.get('craft','') if craft_override is None else craft_override
+    if craft:
+        for s in dict(_CALC_NORMAL_BOOSTERS).get(craft,[]): boosts[s]=boosts.get(s,0)+1
+    for sp in state.get('specials') or []:
+        for s in sp.get('stats') or []: boosts[s]=boosts.get(s,0)+int(sp.get('grade') or 0)
+    return boosts
+
+def _native_precise(state, build=None, craft_override=None):
+    return _calc_precise_for_build(state['baseStats'],state['position'],build or state['progression'],
+        _native_fixed_boosts(state,craft_override),int(state.get('height') or 180),
+        int(state.get('weakFootAccuracy',1)),state.get('proficiency','90'))
+
+def _native_points(state): return max(0,(int(state.get('level') or 1)-1)*2)
+def _native_cost(build): return sum(_calc_total_cost(int(build.get(g,0))) for g in _NATIVE_GROUPS)
+
+def _native_pareto(state, craft=''):
+    """All nondominated builds: (precise, finals, build)."""
+    groups=_native_groups_for(state['position']); boosts=_native_fixed_boosts(state,craft)
+    pos_idx=_CALC_POS_INDEX[state['position']]; targets=state.get('targetStats') or {}
+    # option sets, GK supergroup for Jump
+    option_sets=[]; handled=set()
+    def score(stat,prog):
+        final=_calc_final_stat(state['baseStats'][stat],prog,boosts.get(stat,0),state.get('proficiency','90'))
+        return final,(final-25)*_CALC_STAT_COEF[stat][pos_idx]
+    for group in groups:
+        if group in handled: continue
+        opts=[]
+        if state['position']=='GK' and group=='Aerial Strength':
+            for a in range(16):
+                for g in range(16):
+                    finals={}; sc=0
+                    for s in _CALC_GROUPS['Aerial Strength']:
+                        if s=='Jump': continue
+                        f,v=score(s,a); finals[s]=f; sc+=v
+                    f,v=score('Goalkeeping',g); finals['Goalkeeping']=f; sc+=v
+                    f,v=score('Jump',a+g); finals['Jump']=f; sc+=v
+                    opts.append((_calc_total_cost(a)+_calc_total_cost(g),sc,finals,{'Aerial Strength':a,'GK 1':g}))
+            handled.update(['Aerial Strength','GK 1'])
+        else:
+            for val in range(16):
+                finals={}; sc=0
+                for s in _CALC_GROUPS[group]:
+                    f,v=score(s,val); finals[s]=f; sc+=v
+                opts.append((_calc_total_cost(val),sc,finals,{group:val}))
+            handled.add(group)
+        option_sets.append(opts)
+    grouped={s for g in groups for s in _CALC_GROUPS[g]}
+    const_finals={}; const=0
+    for s in _CALC_ALL_STATS:
+        if s not in grouped:
+            f,v=score(s,0); const_finals[s]=f; const+=v
+    const+=(int(state.get('height') or 180)-136)*_CALC_HEIGHT_COEF[pos_idx]
+    const+=(math.floor(59*int(state.get('weakFootAccuracy',1))/3+40)-25)*4
+    dp={0:[(const,const_finals,{})]}; budget=_native_points(state)
+    for opts in option_sets:
+        ndp={}
+        for used,states in dp.items():
+            for sc0,fin0,b0 in states:
+                for cost,sc,fin,b in opts:
+                    u=used+cost
+                    if u>budget: continue
+                    ndp.setdefault(u,[]).append((sc0+sc,{**fin0,**fin},{**b0,**b}))
+        # prune dominated per cost
+        for u,states in ndp.items():
+            keyed=[]
+            for sc,fin,b in states:
+                met=sum(1 for s,t in targets.items() if fin.get(s,0)>=t)
+                close=-sum(max(0,t-fin.get(s,0)) for s,t in targets.items())
+                keyed.append((sc,sum(1 for v in fin.values() if v>=90),met,close,fin,b))
+            keep=[]
+            for item in sorted(keyed,key=lambda x:x[:4],reverse=True):
+                if any(k[0]>=item[0] and k[1]>=item[1] and k[2]>=item[2] and k[3]>=item[3] for k in keep): continue
+                keep.append(item)
+                if len(keep)>=160: break
+            ndp[u]=[(k[0],k[4],k[5]) for k in keep]
+        dp=ndp
+    out=[]
+    for states in dp.values():
+        for sc,fin,b in states:
+            full={g:int(b.get(g,0)) for g in _NATIVE_GROUPS}
+            out.append(((sc+500)/1000,fin,full))
+    return out
+
+def _native_optimize(state, mode):
+    crafts=['']
+    if state.get('hasCraftSlot'):
+        crafts = [n for n,_ in _CALC_NORMAL_BOOSTERS] if state.get('autoCraft') else [state.get('craft','')]
+    targets=state.get('targetStats') or {}
+    best=None
+    _global_max_rating=None
+    if mode=='diamond':
+        _global_max_rating=max(math.floor(_calc_best_build(state['baseStats'],state['position'],_native_points(state),_native_fixed_boosts(state,c),int(state.get('height') or 180),int(state.get('weakFootAccuracy',1)),state.get('proficiency','90'))[0]) for c in crafts)
+    for craft in crafts:
+        if mode=='max':
+            precise,build=_calc_best_build(state['baseStats'],state['position'],_native_points(state),
+                _native_fixed_boosts(state,craft),int(state.get('height') or 180),
+                int(state.get('weakFootAccuracy',1)),state.get('proficiency','90'))
+            build={g:int(build.get(g,0)) for g in _NATIVE_GROUPS}
+            _,finals=_native_precise(state,build,craft)
+            cand=(precise,finals,build,craft)
+            if best is None or cand[0]>best[0]: best=cand
+            continue
+        if mode=='fill':
+            precise,build=_calc_best_build(state['baseStats'],state['position'],_native_points(state),
+                _native_fixed_boosts(state,craft),int(state.get('height') or 180),
+                int(state.get('weakFootAccuracy',1)),state.get('proficiency','90'),
+                min_build={g:int(state['progression'].get(g,0)) for g in _native_groups_for(state['position'])})
+            build={g:int(build.get(g,state['progression'].get(g,0))) for g in _NATIVE_GROUPS}
+            _,finals=_native_precise(state,build,craft)
+            cand=(precise,finals,build,craft)
+            if best is None or cand[0]>best[0]: best=cand
+            continue
+        states=_native_pareto(state,craft)
+        if not states: continue
+        max_precise=max(s[0] for s in states); max_rating=math.floor(max_precise)
+        def met(fin): return sum(1 for s,t in targets.items() if fin.get(s,0)>=t)
+        def close(fin): return -sum(max(0,t-fin.get(s,0)) for s,t in targets.items())
+        if mode=='diamond':
+            pool=[s for s in states if math.floor(s[0])>=_global_max_rating]
+            if not pool: continue
+            # unreachable target: pure max90, that stat highest
+            if targets and max(met(s[1]) for s in pool)<len(targets):
+                key=lambda s:(sum(1 for v in s[1].values() if v>=90),max(s[1].get(k,0) for k in targets),s[0])
+            else:
+                key=lambda s:(met(s[1]),sum(1 for v in s[1].values() if v>=90),close(s[1]),s[0])
+        else: # target
+            pool=states
+            key=lambda s:(met(s[1]),close(s[1]),s[0])
+        chosen=max(pool,key=key)
+        cand=(chosen[0],chosen[1],chosen[2],craft)
+        if best is None or key((cand[0],cand[1],cand[2]))>key((best[0],best[1],best[2])): best=cand
+    if best:
+        state['progression']=best[2]
+        if state.get('hasCraftSlot'): state['craft']=best[3]
+    return best
+
+def _native_build_dict(state):
+    precise,finals=_native_precise(state)
+    groups=_native_groups_for(state['position'])
+    code='-'.join(str(int(state['progression'].get(g,0))) for g in groups)
+    specials=state.get('specials') or []
+    def sp(i): return specials[i] if len(specials)>i else {}
+    return {'v':1,'progression':{g:int(state['progression'].get(g,0)) for g in _NATIVE_GROUPS},
+      'normalBooster':state.get('craft',''),'autoNormalBooster':bool(state.get('autoCraft')),
+      'specialBooster':sp(0).get('name',''),'specialBoosterGrade':int(sp(0).get('grade') or 0),
+      'specialBoosterStats':sp(0).get('stats') or [],
+      'specialBooster2':sp(1).get('name',''),'specialBoosterGrade2':int(sp(1).get('grade') or 0),
+      'specialBooster2Stats':sp(1).get('stats') or [],
+      'specialBooster3Stat':'','specialBoosterGrade3':0,
+      'hasCraftSlot':bool(state.get('hasCraftSlot')),'proficiency':state.get('proficiency','90'),
+      'managerBoostStat1':state.get('managerBoostStat1','Finishing'),
+      'managerBoostStat2':state.get('managerBoostStat2','Offensive Awareness'),
+      'position':state['position'],'level':int(state.get('level') or 1),
+      'height':int(state.get('height') or 180),'customMaxPoints':None,
+      'weakFootAccuracy':int(state.get('weakFootAccuracy',1)),
+      'targetStats':state.get('targetStats') or {},'precise':round(precise,2),
+      'stats90':sum(1 for v in finals.values() if v>=90),
+      'stats80':sum(1 for v in finals.values() if v>=80),
+      'buildMode':'maxovr','code':code,'finalStats':finals,
+      'baseStats':state['baseStats'],'cardMeta':state.get('cardMeta') or {},
+      'savedAt':datetime.utcnow().isoformat()+'Z'}
+
+def _native_state_from_payload(payload, saved=None, card_meta=None, base_stats=None):
+    saved=saved if isinstance(saved,dict) else {}
+    meta=card_meta or saved.get('cardMeta') or {}
+    specials=[]
+    for sp in (payload or {}).get('specials') or []:
+        specials.append({'name':sp.get('name',''),'grade':int(sp.get('grade') or 0),
+                         'stats':sp.get('stats') or [],'type':sp.get('type','regular'),
+                         'squad_link':bool(sp.get('squad_link'))})
+    if not specials and saved.get('specialBooster'):
+        specials.append({'name':saved['specialBooster'],'grade':int(saved.get('specialBoosterGrade') or 0),
+                         'stats':saved.get('specialBoosterStats') or dict(_CALC_NORMAL_BOOSTERS).get(saved['specialBooster'],[])})
+        if saved.get('specialBooster2'):
+            specials.append({'name':saved['specialBooster2'],'grade':int(saved.get('specialBoosterGrade2') or 0),
+                             'stats':saved.get('specialBooster2Stats') or dict(_CALC_NORMAL_BOOSTERS).get(saved['specialBooster2'],[])})
+    prog={g:int((saved.get('progression') or {}).get(g,0)) for g in _NATIVE_GROUPS}
+    if not saved.get('progression') and payload:
+        for g,v in (payload.get('build') or {}).items(): prog[g]=int(v)
+    return {'baseStats':{s:int((base_stats or saved.get('baseStats') or (payload or {}).get('base_stats') or _CALC_DEFAULT_STATS).get(s,_CALC_DEFAULT_STATS[s])) for s in _CALC_ALL_STATS},
+      'position':saved.get('position') or meta.get('position') or (payload or {}).get('position') or 'CF',
+      'level':int(saved.get('level') or meta.get('level') or meta.get('levelCap') or (payload or {}).get('max_level') or 1),
+      'height':int(saved.get('height') or meta.get('height') or (payload or {}).get('height') or 180),
+      'weakFootAccuracy':int(saved.get('weakFootAccuracy',meta.get('weakFootAccuracy',(payload or {}).get('weak_foot_acc',1)))),
+      'progression':prog,'specials':specials,
+      'hasCraftSlot':bool(saved.get('hasCraftSlot',meta.get('hasCraftSlot',(payload or {}).get('craft_slot') is not None))),
+      'craft':saved.get('normalBooster') or (payload or {}).get('normal_booster') or '',
+      'autoCraft':bool(saved.get('autoNormalBooster',True)),
+      'proficiency':str(saved.get('proficiency') or '90'),
+      'managerBoostStat1':saved.get('managerBoostStat1') or 'Finishing',
+      'managerBoostStat2':saved.get('managerBoostStat2') or 'Offensive Awareness',
+      'targetStats':saved.get('targetStats') or {},'cardMeta':meta}
+
+def _native_stat_color(v):
+    return '#00e5e5' if v>=90 else '#3dff2e' if v>=80 else '#ffd21f' if v>=70 else '#ff2b2b'
+
+def render_native_build_panel(pfx, state, save_label='💾 SAVE', extra_action=None):
+    """Native (no iframe) build panel. Returns action string or None."""
+    st.markdown("""<style>
+    html,body{overflow-x:hidden!important;max-width:100vw}
+    [data-testid="stAppViewContainer"],[data-testid="stMain"],.main{overflow-x:hidden!important}
+    .native-stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+    .native-stat{display:flex;justify-content:space-between;align-items:center;background:#131e33;border-radius:8px;padding:3px 6px;margin:2px 0;font-size:12px}
+    .native-badge{border-radius:7px;padding:1px 7px;font-weight:900;color:#0b1120;min-width:30px;text-align:center}
+    </style>""",unsafe_allow_html=True)
+    precise,finals=_native_precise(state)
+    boosts=_native_fixed_boosts(state)
+    # stats, two columns: Attacking+Defending | Athleticism
+    def col_html(groups):
+        out=''
+        for title,stats in groups:
+            out+=f"<div style='font-weight:900;letter-spacing:2px;color:#8fa3c8;margin:8px 0 2px'>{title}</div>"
+            for s in stats:
+                v=finals[s]; c=_native_stat_color(v)
+                delta=f"<span style='color:#3dff2e;font-size:10px'>+{boosts[s]}</span>" if boosts.get(s) else ''
+                out+=(f"<div class='native-stat'><span style='color:{c}'>{s}</span>"
+                      f"<span>{delta} <span class='native-badge' style='background:{c}'>{v}</span></span></div>")
+        return out
+    st.markdown(f"<div class='native-stats'><div>{col_html(_NATIVE_STAT_GROUPS[:2])}</div>"
+                f"<div>{col_html(_NATIVE_STAT_GROUPS[2:])}</div></div>",unsafe_allow_html=True)
+    st.markdown("<div style='height:340px'></div>",unsafe_allow_html=True)
+    action=None
+    dock_key=f"{pfx}_dock"
+    st.markdown(f"""<style>
+    .st-key-{dock_key}{{position:fixed;left:6px;right:6px;bottom:76px;z-index:999;
+      background:#101827;border:1px solid #f59e0b;border-radius:16px;padding:8px 10px;
+      max-height:62vh;overflow-y:auto;overflow-x:hidden;box-shadow:0 8px 30px rgba(0,0,0,.55)}}
+    .st-key-{dock_key} button{{min-height:40px}}
+    </style>""",unsafe_allow_html=True)
+    hidden=st.session_state.get(pfx+'_dock_hidden',False)
+    with st.container(key=dock_key):
+        top=st.columns([1,5,1])
+        if top[2].button('▲' if hidden else '▼',key=pfx+'_hide'):
+            st.session_state[pfx+'_dock_hidden']=not hidden; st.rerun()
+        if hidden:
+            return None
+        used=_native_cost(state['progression']); budget=_native_points(state)
+        top[0].markdown(f"**{budget-used}/{budget} pts**")
+        top[1].markdown(f"<div style='text-align:right'><span style='color:#00e5e5'>{sum(1 for v in finals.values() if v>=90)} stat 90+</span> "
+                        f"<b style='color:#f59e0b;font-size:22px'>{precise:.2f}</b></div>",unsafe_allow_html=True)
+        groups=_native_groups_for(state['position'])
+        active=st.session_state.get(pfx+'_active',groups[0])
+        if active not in groups: active=groups[0]
+        chip_cols=st.columns(len(groups))
+        for i,g in enumerate(groups):
+            if chip_cols[i].button(f"{_NATIVE_SHORT[g]} {int(state['progression'].get(g,0))}",
+                                   key=f"{pfx}_chip_{g}",type='primary' if g==active else 'secondary',
+                                   use_container_width=True):
+                st.session_state[pfx+'_active']=g; st.rerun()
+        # active slider with steppers; cap by remaining points
+        cur=int(state['progression'].get(active,0))
+        others=used-_calc_total_cost(cur)
+        max_val=max([v for v in range(16) if others+_calc_total_cost(v)<=budget] or [0])
+        scols=st.columns([1,6,1,1])
+        if scols[0].button('−',key=pfx+'_minus',use_container_width=True) and cur>0:
+            state['progression'][active]=cur-1; st.rerun()
+        new_val=scols[1].slider(active,0,max(15,max_val),min(cur,max_val),key=f"{pfx}_slider_{active}_{cur}_{max_val}",
+                                label_visibility='collapsed')
+        if new_val!=cur and others+_calc_total_cost(new_val)<=budget:
+            state['progression'][active]=new_val; st.rerun()
+        scols[2].markdown(f"**{cur}**")
+        if scols[3].button('+',key=pfx+'_plus',use_container_width=True) and cur<max_val:
+            state['progression'][active]=cur+1; st.rerun()
+        st.caption(' · '.join(f"{s} {finals[s]}" for s in _CALC_GROUPS[active]))
+        if extra_action:
+            label,act,disabled=extra_action
+            if st.button(label,key=pfx+'_extra',disabled=disabled,use_container_width=True):
+                action=act
+        sheet=st.session_state.get(pfx+'_sheet','')
+        tcols=st.columns(3)
+        for i,(lab,name) in enumerate([(f"🧑‍🏫 Manager {state.get('proficiency','90')}",'manager'),
+                                       ('⚡ Booster','booster'),
+                                       (f"🎯 Target {len(state.get('targetStats') or {}) or ''}",'target')]):
+            if tcols[i].button(lab,key=f"{pfx}_tab_{name}",use_container_width=True,
+                               type='primary' if sheet==name else 'secondary'):
+                st.session_state[pfx+'_sheet']='' if sheet==name else name; st.rerun()
+        if sheet=='manager':
+            prof=st.radio('Proficiency',['none','85','88','89','90'],
+                          index=['none','85','88','89','90'].index(str(state.get('proficiency','90'))),
+                          horizontal=True,key=pfx+'_prof')
+            if prof!=str(state.get('proficiency','90')): state['proficiency']=prof; st.rerun()
+            mcols=st.columns(2)
+            for i,key in enumerate(['managerBoostStat1','managerBoostStat2']):
+                val=mcols[i].selectbox(f'Manager +1 #{i+1}',_CALC_ALL_STATS,
+                    index=_CALC_ALL_STATS.index(state.get(key) or _CALC_ALL_STATS[0]),key=f"{pfx}_mgr{i}")
+                if val!=state.get(key): state[key]=val; st.rerun()
+            lcols=st.columns(3)
+            pos=lcols[0].selectbox('Position',list(_CALC_POS_INDEX),
+                index=list(_CALC_POS_INDEX).index(state['position']),key=pfx+'_pos')
+            if pos!=state['position']: state['position']=pos; st.rerun()
+            lv=lcols[1].number_input('Level',1,60,int(state.get('level') or 1),key=pfx+'_level')
+            if lv!=state.get('level'): state['level']=int(lv); st.rerun()
+            ht=lcols[2].number_input('Height',140,220,int(state.get('height') or 180),key=pfx+'_height')
+            if ht!=state.get('height'): state['height']=int(ht); st.rerun()
+        elif sheet=='booster':
+            if state.get('hasCraftSlot'):
+                options=['']+[n for n,_ in _CALC_NORMAL_BOOSTERS]
+                craft=st.selectbox('Craft booster +1',options,
+                    index=options.index(state.get('craft','')) if state.get('craft','') in options else 0,
+                    key=pfx+'_craft',format_func=lambda x:x or 'None')
+                if craft!=state.get('craft',''): state['craft']=craft; st.rerun()
+                auto=st.checkbox('AUTO craft khi tối ưu',bool(state.get('autoCraft')),key=pfx+'_autocraft')
+                if auto!=bool(state.get('autoCraft')): state['autoCraft']=auto; st.rerun()
+            for i,sp in enumerate(state.get('specials') or []):
+                grade=st.slider(f"{sp.get('name','Booster')} grade",0,8,int(sp.get('grade') or 0),
+                                key=f"{pfx}_sp{i}_{sp.get('name')}")
+                if grade!=int(sp.get('grade') or 0): sp['grade']=grade; st.rerun()
+            if not state.get('hasCraftSlot') and not state.get('specials'):
+                st.caption('Thẻ này không có booster.')
+        elif sheet=='target':
+            targets=dict(state.get('targetStats') or {})
+            if st.button('Clear targets',key=pfx+'_tclear'):
+                state['targetStats']={}; st.rerun()
+            for s in _CALC_ALL_STATS:
+                row=st.columns([3,1,1,1,1,1])
+                row[0].markdown(f"{s} **{finals[s]}**")
+                for j,preset in enumerate([80,85,90,95]):
+                    if row[j+1].button(str(preset),key=f"{pfx}_t_{s}_{preset}",
+                                       type='primary' if targets.get(s)==preset else 'secondary',
+                                       use_container_width=True):
+                        targets[s]=preset; state['targetStats']=targets; st.rerun()
+                if row[5].button('✕',key=f"{pfx}_tx_{s}",use_container_width=True):
+                    targets.pop(s,None); state['targetStats']=targets; st.rerun()
+        acols=st.columns(6)
+        for i,(lab,mode) in enumerate([('⚡ MAX','max'),('📈 FILL','fill'),('🎯 TGT','target'),
+                                       ('💎 90+','diamond'),(save_label,'save'),('↺ Reset','reset')]):
+            if acols[i].button(lab,key=f"{pfx}_act_{mode}",use_container_width=True):
+                if mode in ('max','fill','target','diamond'):
+                    if mode=='target' and not state.get('targetStats'):
+                        st.session_state[pfx+'_sheet']='target'
+                    else:
+                        _native_optimize(state,mode)
+                    st.rerun()
+                elif mode=='reset':
+                    state['progression']={g:0 for g in _NATIVE_GROUPS}; st.rerun()
+                else:
+                    action='save'
+    return action
+
+
 def initialize_session_state():
     defaults = {
         'manual_reload_triggered': False,
@@ -8663,80 +9008,55 @@ def main():
                                          *_club_league_map.keys()})
                     _opt_leagues = sorted({*[x for x in df['League'].astype(str).unique() if str(x).strip()],
                                            *_club_league_map.values()})
-                    _comp_value = build_calculator_component(
-                        player={
-                            'name': data.get('Player') or 'Unknown Player',
-                            'club': data.get('Club') or '-', 'nation': data.get('Nation') or '-',
-                            'league': data.get('League') or '-',
-                            'secondary': data.get('Secondary Positions') or '—',
-                            'type': _type, 'img': _img_url, 'gradient': _grad,
-                            'chips': [f"📏 {data.get('Height') or '-'} cm", f"⚖️ {data.get('Weight') or '-'} kg",
-                                      f"🎂 {data.get('Age') or '-'}", f"🦶 {data.get('Foot') or '-'}",
-                                      f"📈 Form: {data.get('Form') or '-'}"],
-                        },
-                        payload=_payload, coef=_CALC_STAT_COEF, heightCoef=_CALC_HEIGHT_COEF,
-                        groups=_CALC_GROUPS, stats=_CALC_ALL_STATS, defaults=_CALC_DEFAULT_STATS,
-                        boosters=dict(_CALC_NORMAL_BOOSTERS), specialDefs=_special_defs,
-                        craftOptions=_payload.get('craft_options') or [n for n, _ in _CALC_NORMAL_BOOSTERS],
-                        edit=_cur_edit,
-                        editOptions={
-                            'positions': _existing_positions, 'styles': POSITION_STYLES,
-                            'posStyleMap': POSITIONS,
-                            'nations': sorted([x for x in df['Nation'].astype(str).unique() if str(x).strip()]),
-                            'clubs': _opt_clubs,
-                            'leagues': _opt_leagues,
-                            'cardTypes': ["NON-EPIC", "POTW", "EPIC"],
-                            'boosterTypes': ["None", "National", "Club", "League"],
-                        },
-                        initialBuild=st.session_state.get('calculator_import_build'),
-                        verdictData=build_verdict_payload(
-                            df, st.session_state.add_mode,
-                            {'name': data.get('Player', ''),
-                             'rating': int(data.get('Rating', 0) or 0),
-                             'position': data.get('Position', ''),
-                             'club': data.get('Club', ''), 'nation': data.get('Nation', ''),
-                             'league': data.get('League', ''),
-                             'cardType': _type}),
-                        clubLeagueMap=_club_league_map,
-                        clubLeagueSheetMap=_club_league_sheet_map,
-                        saveLabel="💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade",
-                        stateKey=f"{data.get('Player_ID') or data.get('Player')}_{_payload.get('precise')}_{(st.session_state.get('calculator_import_build') or {}).get('savedAt','')}",
-                        key=f"build_calc_{data.get('Player_ID') or data.get('Player')}",
-                        default=None,
-                    )
-                    if isinstance(_comp_value, dict) and isinstance(_comp_value.get('edit'), dict):
-                        # Học mapping club->league user sửa tay trong panel:
-                        # giữ trong session để preview sau tự điền; lưu cầu
-                        # thủ xong thì map suy ra từ sheet tự bao phủ.
-                        _learned_new = _comp_value['edit'].get('clubLeagueLearned')
-                        if isinstance(_learned_new, dict) and _learned_new:
-                            # Chỉ học club chưa có trong sheet; sửa tay
-                            # league của club đã biết (vd Barcelona +
-                            # English League) không thành mapping.
-                            _sheet_keys = {_norm_club_key(k)
-                                           for k in _club_league_sheet_map}
-                            _merged_learned = {
-                                k: v for k, v in
-                                (st.session_state.get('club_league_learned') or {}).items()
-                                if _norm_club_key(k) not in _sheet_keys}
-                            for _lc, _ll in list(_learned_new.items())[:50]:
-                                _lc, _ll = str(_lc).strip(), str(_ll).strip()
-                                if _lc and _ll and _norm_club_key(_lc) not in _sheet_keys:
-                                    _merged_learned[_lc] = _ll
-                            st.session_state['club_league_learned'] = _merged_learned
-                        st.session_state[_edit_key] = _comp_value['edit']
-                        if isinstance(_comp_value.get('build'), dict):
-                            st.session_state[_edit_key + '_build'] = _comp_value['build']
-                        _cur_edit = {**_edit_defaults, **_comp_value['edit']}
-                        _act = _comp_value.get('action')
-                        _nonce = _comp_value.get('nonce')
-                        if _act in ('save', 'cancel') and _nonce and _nonce != st.session_state.get(_edit_key + '_nonce'):
-                            st.session_state[_edit_key + '_nonce'] = _nonce
-                            _comp_action = _act
-                    # Verdict + cảnh báo trùng: component tự tính trong JS
-                    # từ verdictData (gộp một hộp trên cùng, cập nhật tức thì
-                    # khi chỉnh, không banner Python riêng, không rerun phụ).
-                    # Variables for shared verdict/save logic below
+                    # Native panel (no iframe): verdict + edit + build dock
+                    _verdict2 = evaluate_candidate_pick(
+                        {'Player': data.get('Player',''), 'Rating': int(data.get('Rating',0) or 0),
+                         'Position': data.get('Position',''), 'Club': data.get('Club',''),
+                         'Nation': data.get('Nation',''), 'League': data.get('League',''),
+                         'Player_Type': _type, 'Auto Max Payload': _payload},
+                        data.get('Player_URL',''), df)
+                    if _verdict2:
+                        _render_verdict_banner(_verdict2)
+                    _render_preview_card()
+                    with st.expander("✏️ Chỉnh thông tin cầu thủ", expanded=False):
+                        _ec = st.columns(3)
+                        _cur_edit['name'] = _ec[0].text_input("Tên", _cur_edit['name'], key=_edit_key+'_name')
+                        _cur_edit['rating'] = _ec[1].number_input("Rating", 1, 150, int(_cur_edit['rating'] or 90), key=_edit_key+'_rating')
+                        _cur_edit['cardType'] = _ec[2].selectbox("Loại thẻ", ["NON-EPIC","POTW","EPIC"],
+                            index=["NON-EPIC","POTW","EPIC"].index(_cur_edit['cardType']) if _cur_edit['cardType'] in ["NON-EPIC","POTW","EPIC"] else 0,
+                            key=_edit_key+'_type')
+                        _ec2 = st.columns(3)
+                        _cur_edit['club'] = _ec2[0].text_input("CLB", _cur_edit['club'], key=_edit_key+'_club')
+                        _cur_edit['nation'] = _ec2[1].text_input("Quốc gia", _cur_edit['nation'], key=_edit_key+'_nation')
+                        _league_default = _club_league_map.get(_cur_edit['club'], _cur_edit['league'])
+                        _cur_edit['league'] = _ec2[2].text_input("Giải", _league_default, key=_edit_key+'_league')
+                        _ec3 = st.columns(3)
+                        _cur_edit['position'] = _ec3[0].selectbox("Vị trí", list(_CALC_POS_INDEX),
+                            index=list(_CALC_POS_INDEX).index(_cur_edit['position']) if _cur_edit['position'] in _CALC_POS_INDEX else 12,
+                            key=_edit_key+'_pos')
+                        _cur_edit['secondary'] = _ec3[1].text_input("Vị trí phụ", _cur_edit['secondary'], key=_edit_key+'_sec')
+                        _cur_edit['skills'] = _ec3[2].text_input("Skills", _cur_edit['skills'], key=_edit_key+'_skills')
+                        st.session_state[_edit_key] = _cur_edit
+                    _add_state_key = _edit_key + '_native_state'
+                    if _add_state_key not in st.session_state:
+                        _saved_import = st.session_state.get('calculator_import_build')
+                        st.session_state[_add_state_key] = _native_state_from_payload(
+                            _payload, _saved_import if isinstance(_saved_import, dict) else None,
+                            {'name': data.get('Player',''), 'club': data.get('Club',''),
+                             'nation': data.get('Nation',''), 'league': data.get('League',''),
+                             'type': _type, 'position': data.get('Position',''),
+                             'level': _payload.get('max_level'),
+                             'hasCraftSlot': _payload.get('craft_slot') is not None})
+                    _add_state = st.session_state[_add_state_key]
+                    _add_state['position'] = _cur_edit['position']
+                    _save_label = "💾 Save player" if st.session_state.add_mode != 'upgrade' else "💾 Save upgrade"
+                    _native_action = render_native_build_panel('add', _add_state, save_label=_save_label)
+                    _panel_build = _native_build_dict(_add_state)
+                    st.session_state[_edit_key + '_build'] = _panel_build
+                    if st.button("❌ Cancel", key=_edit_key+'_cancel'):
+                        _comp_action = 'cancel'
+                    if _native_action == 'save':
+                        _comp_action = 'save'
                     player_name = _cur_edit['name']; rating = int(_cur_edit['rating'] or 0)
                     player_type = _cur_edit['cardType']; position = _cur_edit['position']
                     position_style = _cur_edit['positionStyle']; secondary_pos = _cur_edit['secondary']
@@ -8753,7 +9073,6 @@ def main():
                     is_bench_val = bool(_cur_edit.get('isBench', False))
                     cancel_btn = _comp_action == 'cancel'
                     save_btn = _comp_action == 'save'
-                    _panel_build = st.session_state.get(_edit_key + '_build')
 
                 if not _payload:
                     st.divider()
@@ -9162,159 +9481,147 @@ def main():
             
 
     elif current_tab == 'calculator':
-        def _row_f_stats(row):
-            out = {}
-            for _s in _F_STAT_ORDER:
-                _v = pd.to_numeric(pd.Series([row.get(f'F {_s}')]), errors='coerce').iloc[0]
-                if pd.notna(_v):
-                    out[_s] = int(_v)
-            return out
-
-        def _row_f_num(row, col):
-            _v = pd.to_numeric(pd.Series([row.get(col)]), errors='coerce').iloc[0]
-            return float(_v) if pd.notna(_v) else None
-
-        def _row_build_cache(row):
+        st.subheader("🧮 Build Calculator")
+        def _row_build(row):
             try:
-                _b = json.loads(str(row.get('Build', '') or ''))
+                b=json.loads(str(row.get('Build','') or ''))
+                return b if isinstance(b,dict) else {}
             except Exception:
-                return {}, {}
-            if not isinstance(_b, dict):
-                return {}, {}
-            _bs = _b.get('baseStats') if isinstance(_b.get('baseStats'), dict) else {}
-            _cm = _b.get('cardMeta') if isinstance(_b.get('cardMeta'), dict) else {}
-            return _bs, _cm
-
+                return {}
         def _row_level(row):
-            try:
-                _b = json.loads(str(row.get('Build', '') or ''))
-            except Exception:
-                return None
-            if not isinstance(_b, dict):
-                return None
-            _cm = _b.get('cardMeta') if isinstance(_b.get('cardMeta'), dict) else {}
-            _lv = _b.get('level', _cm.get('level', _cm.get('levelCap')))
-            try:
-                return int(_lv)
-            except Exception:
-                return None
-
-        _calculator_players = [
-            {
-                "id": str(row.get('Player ID', '')).strip(),
-                "name": str(row.get('Player', '')).strip(),
-                "position": str(row.get('Position', '')).strip(),
-                "rating": int(pd.to_numeric(pd.Series([row.get('Rating')]), errors='coerce').fillna(0).iloc[0]),
-                "level": _row_level(row),
-                "club": str(row.get('Club', '')).strip(),
-                "nation": str(row.get('Nation', '')).strip(),
-                "league": str(row.get('League', '')).strip(),
-                "type": str(row.get('Player Type', '')).strip(),
-                "build": str(row.get('Build', '') or '').strip(),
-                "baseStats": _row_build_cache(row)[0],
-                "cardMeta": _row_build_cache(row)[1],
-                "stats": _row_f_stats(row),
-                "stats90": _row_f_num(row, 'F Stats90'),
-                "stats85": (sum(1 for _v in _row_f_stats(row).values() if _v >= 85)
-                            if _row_f_stats(row) else None),
-                "stats80": _row_f_num(row, 'F Stats80'),
-                "precise": _row_f_num(row, 'F Precise'),
-            }
-            for _, row in df.iterrows()
-            # Calculator Database hides all POTW, plus any level-1 card
-            # rated 96+ (any type). They remain in the sheet (with saved
-            # F stats) and everywhere else (Add/compare/squad/etc.).
-            if str(row.get('Player ID', '')).strip()
-            and str(row.get('Player Type', '')).strip().upper() != 'POTW'
-            and not (_row_level(row) == 1 and int(pd.to_numeric(
-                pd.Series([row.get('Rating')]), errors='coerce').fillna(0).iloc[0]) >= 96)
-        ]
-        _owned_index = [
-            {"id": str(r.get('Player ID','')).strip(), "name": str(r.get('Player','')).strip(),
-             "club": str(r.get('Club','')).strip(), "nation": str(r.get('Nation','')).strip(),
-             "league": str(r.get('League','')).strip(),
-             "rating": int(pd.to_numeric(pd.Series([r.get('Rating')]), errors='coerce').fillna(0).iloc[0])}
-            for _, r in df.iterrows() if str(r.get('Player ID','')).strip()]
-        _calc_value = efootball_run_component(
-            players=_calculator_players,
-            owned=_owned_index,
-            proxy_result=st.session_state.get('calculator_proxy_result'),
-            key="efootball_run",
-        )
-        # The calculator asks the backend to fetch PESDB pages (public CORS
-        # proxies are unreliable); fetch server-side and pass the HTML back.
-        if isinstance(_calc_value, dict) and _calc_value.get('fetchUrl'):
-            _nonce = _calc_value.get('nonce')
-            if _nonce != st.session_state.get('calculator_proxy_nonce'):
-                st.session_state.calculator_proxy_nonce = _nonce
-                _target = str(_calc_value['fetchUrl'])
-                try:
-                    try:
-                        _resp = requests.get(_target, headers=HEADERS, timeout=25)
-                        _resp.raise_for_status()
-                        _proxy_html = _resp.text
-                        if 'page not found' in _proxy_html.lower():
-                            raise ValueError('PESDB player page not found')
-                    except Exception:
-                        _proxy_html = fetch_efhub_fallback_html(
-                            extract_pesdb_player_id(_target))
-                        if not _proxy_html:
-                            raise
-                    st.session_state.calculator_proxy_result = {
-                        'nonce': _nonce, 'html': _proxy_html,
-                    }
-                except Exception as _exc:
-                    st.session_state.calculator_proxy_result = {
-                        'nonce': _nonce, 'error': str(_exc),
-                    }
-                st.rerun()
-
-        # Nút Thêm ngay/Upgrade ngay trong Calculator: sang tab Add với
-        # build settings hiện tại được giữ nguyên.
-        if isinstance(_calc_value, dict) and isinstance(_calc_value.get('openAdd'), dict):
-            _oa_nonce = _calc_value.get('nonce')
-            if _oa_nonce != st.session_state.get('calculator_open_add_nonce'):
-                st.session_state.calculator_open_add_nonce = _oa_nonce
-                _oa = _calc_value['openAdd']
-                st.session_state.compare_quick_add = {
-                    'url': _oa.get('url') or _oa.get('playerId'),
-                    'is_upgrade': _oa.get('isUpgrade'),
-                    'sheet_name': _oa.get('sheetName', ''),
-                    'build': _oa.get('build'),
-                }
-                st.session_state.current_tab = 'add'
-                st.session_state.pending_nav = 'add'
-                st.rerun()
-
-        # Cache base stats sau lần fetch PESDB đầu tiên của cầu thủ đã có:
-        # merge vào Build JSON, không rerun để không mất trạng thái đang xem.
-        if isinstance(_calc_value, dict) and isinstance(_calc_value.get('cacheBase'), dict):
-            _cb_nonce = _calc_value.get('nonce')
-            if _cb_nonce != st.session_state.get('calculator_cache_nonce'):
-                st.session_state.calculator_cache_nonce = _cb_nonce
-                _cb = _calc_value['cacheBase']
-                _new_df, _cb_name = apply_base_cache(
-                    df, _cb.get('playerId'), _cb.get('baseStats'), _cb.get('cardMeta'))
-                if _new_df is not None and save_data_to_gsheet(_new_df):
-                    st.toast(f"⚡ Đã lưu cache chỉ số gốc cho {_cb_name} — lần sau load không qua PESDB.")
-                    st.cache_data.clear()
-
-        # Nút SAVE BUILD trong tab calculator: lưu build vào cột Build
-        # của đúng cầu thủ trong sheet, mở lại tự nạp.
-        if isinstance(_calc_value, dict) and isinstance(_calc_value.get('saveBuild'), dict):
-            _sb_nonce = _calc_value.get('nonce')
-            if _sb_nonce != st.session_state.get('calculator_save_nonce'):
-                st.session_state.calculator_save_nonce = _sb_nonce
-                _sb = _calc_value['saveBuild']
-                _new_df, _sb_name = apply_saved_build(df, _sb.get('playerId'), _sb.get('build'))
-                if _new_df is None:
-                    st.toast("⚠️ Không tìm thấy cầu thủ này trong kho để lưu build.")
-                elif save_data_to_gsheet(_new_df):
-                    st.toast(f"💾 Đã lưu build cho {_sb_name} vào sheet.")
-                    st.cache_data.clear()
+            b=_row_build(row); meta=b.get('cardMeta') or {}
+            try: return int(b.get('level',meta.get('level',meta.get('levelCap'))))
+            except Exception: return None
+        # Database (native, no autofocus/keyboard)
+        with st.expander("🗄 Database",expanded=st.session_state.get('calc_db_open',False)):
+            _q=st.text_input("Tìm cầu thủ / CLB / quốc gia",key="calc_db_q")
+            _pos_filter=st.selectbox("Vị trí",["Tất cả"]+list(_CALC_POS_INDEX),key="calc_db_pos")
+            _sort=st.selectbox("Sắp xếp",["Rating","Precise","Stats 90+"],key="calc_db_sort")
+            _rows=[]
+            for _,row in df.iterrows():
+                if not str(row.get('Player ID','')).strip(): continue
+                if str(row.get('Player Type','')).strip().upper()=='POTW': continue
+                rating=int(pd.to_numeric(pd.Series([row.get('Rating')]),errors='coerce').fillna(0).iloc[0])
+                if _row_level(row)==1 and rating>=96: continue
+                if _pos_filter!="Tất cả" and str(row.get('Position',''))!=_pos_filter: continue
+                hay=f"{row.get('Player','')} {row.get('Club','')} {row.get('Nation','')}".lower()
+                if _q and _q.lower() not in hay: continue
+                _rows.append(row)
+            def _sort_val(row):
+                if _sort=="Precise": return pd.to_numeric(pd.Series([row.get('F Precise')]),errors='coerce').fillna(0).iloc[0]
+                if _sort=="Stats 90+": return pd.to_numeric(pd.Series([row.get('F Stats90')]),errors='coerce').fillna(0).iloc[0]
+                return pd.to_numeric(pd.Series([row.get('Rating')]),errors='coerce').fillna(0).iloc[0]
+            _rows=sorted(_rows,key=_sort_val,reverse=True)[:100]
+            _labels=[f"{r.get('Player')} · {r.get('Position')} · {r.get('Rating')} · {r.get('Club')}" for r in _rows]
+            if _labels:
+                _pick=st.selectbox("Cầu thủ",_labels,key="calc_db_pick")
+                if st.button("📥 Load cầu thủ",key="calc_db_load",use_container_width=True):
+                    row=_rows[_labels.index(_pick)]; saved=_row_build(row)
+                    meta=saved.get('cardMeta') or {}
+                    meta={**meta,'name':str(row.get('Player','')),'club':str(row.get('Club','')),
+                          'nation':str(row.get('Nation','')),'league':str(row.get('League','')),
+                          'type':str(row.get('Player Type','')),'position':str(row.get('Position','')),
+                          'height':saved.get('height') or meta.get('height') or row.get('Height')}
+                    if saved.get('baseStats'):
+                        state=_native_state_from_payload(None,saved,meta,saved.get('baseStats'))
+                    else:
+                        # fetch once, then cache
+                        _pid=str(row.get('Player ID','')).strip()
+                        _html=None
+                        try:
+                            _resp=requests.get(_build_pesdb_player_url(_pid),headers=HEADERS,timeout=25)
+                            _resp.raise_for_status(); _html=_resp.text
+                            if 'page not found' in _html.lower(): raise ValueError('not found')
+                        except Exception:
+                            _html=fetch_efhub_fallback_html(_pid)
+                        _payload=compute_auto_max_rating(_html,str(row.get('Position','CF')),
+                            height=row.get('Height'),weak_foot_accuracy=row.get('Weak Foot Accuracy',''),
+                            zero_special_boosters=str(row.get('Player Type','')).upper()=='POTW') if _html else None
+                        state=_native_state_from_payload(_payload,saved,meta)
+                        if _payload:
+                            _nd,_nm=apply_base_cache(df,_pid,state['baseStats'],
+                                {**meta,'level':state['level'],'hasCraftSlot':state['hasCraftSlot']})
+                            if _nd is not None and save_data_to_gsheet(_nd):
+                                st.toast(f"⚡ Đã lưu cache chỉ số gốc cho {_nm}."); st.cache_data.clear()
+                    st.session_state['calc_native_state']=state
+                    st.session_state['calc_native_player']={'id':str(row.get('Player ID','')).strip(),
+                        'name':str(row.get('Player','')),'club':str(row.get('Club','')),
+                        'nation':str(row.get('Nation','')),'league':str(row.get('League','')),
+                        'type':str(row.get('Player Type','')),'rating':int(row.get('Rating') or 0)}
+                    st.session_state['calc_db_open']=False
                     st.rerun()
+            else:
+                st.caption("Không có cầu thủ khớp.")
+        with st.expander("⬇ Import PESDB / eFHUB",expanded=False):
+            _url=st.text_input("Link PESDB hoặc eFHUB",key="calc_import_url")
+            if st.button("Import",key="calc_import_btn",use_container_width=True) and _url.strip():
+                _pid=extract_pesdb_player_id(_url)
+                _info=extract_full_player_info(_build_pesdb_player_url(_pid) if _pid else _url)
+                _payload=_info.get('Auto Max Payload')
+                if not _payload:
+                    st.error("Không import được thẻ này.")
+                else:
+                    saved={}
+                    _match=df[df['Player ID'].astype(str).str.strip()==_pid]
+                    if not _match.empty: saved=_row_build(_match.iloc[0])
+                    meta={'name':_info.get('Player',''),'club':_info.get('Club',''),
+                          'nation':_info.get('Nation',''),'league':_info.get('League',''),
+                          'type':_info.get('Player_Type',''),'position':_info.get('Position',''),
+                          'level':_payload.get('max_level'),'hasCraftSlot':_payload.get('craft_slot') is not None}
+                    st.session_state['calc_native_state']=_native_state_from_payload(_payload,saved,meta)
+                    st.session_state['calc_native_player']={'id':_pid,'name':_info.get('Player',''),
+                        'club':_info.get('Club',''),'nation':_info.get('Nation',''),
+                        'league':_info.get('League',''),'type':_info.get('Player_Type',''),
+                        'rating':int(_info.get('Rating') or 0)}
+                    st.rerun()
+        state=st.session_state.get('calc_native_state')
+        player=st.session_state.get('calc_native_player') or {}
+        if not state:
+            state=_native_state_from_payload(None)
+            st.session_state['calc_native_state']=state
+        st.markdown(f"### {player.get('name') or 'Player Name'} · {state['position']}")
+        if player:
+            st.caption(f"{player.get('club','')} · {player.get('nation','')} · {player.get('league','')} · Lv.{state['level']} · {state['height']}cm")
+        # Thêm/Upgrade gate
+        _extra=None
+        if player.get('id'):
+            _same=df[(df['Player'].astype(str).str.lower()==str(player.get('name','')).lower())&
+                     (df['Club'].astype(str)==str(player.get('club','')))&
+                     (df['Nation'].astype(str)==str(player.get('nation','')))]
+            _exact=not df[df['Player ID'].astype(str).str.strip()==player['id']].empty
+            _precise_now,_=_native_precise(state)
+            if _exact:
+                _extra=("✅ Đã có",'none',True)
+            elif not _same.empty:
+                _bench=int(_same['Rating'].max())
+                _extra=(f"🔄 Upgrade ngay" if math.floor(_precise_now)>=_bench else f"⚠️ OVR {math.floor(_precise_now)}/{_bench}",
+                        'open_add',math.floor(_precise_now)<_bench)
+            else:
+                _bench_state=dict(state); _bench_state['progression']={g:0 for g in _NATIVE_GROUPS}
+                _best=_native_optimize(dict(_bench_state),'max')
+                _bench=math.floor(_best[0]) if _best else 0
+                _extra=(f"➕ Thêm ngay" if math.floor(_precise_now)>=_bench else f"⚠️ OVR {math.floor(_precise_now)}/{_bench}",
+                        'open_add',math.floor(_precise_now)<_bench)
+        _action=render_native_build_panel('calc',state,save_label='💾 SAVE',extra_action=_extra)
+        if _action=='save':
+            if not player.get('id'):
+                st.toast("⚠️ Chọn/import cầu thủ trước khi lưu build.")
+            else:
+                _build=_native_build_dict(state)
+                _nd,_nm=apply_saved_build(df,player['id'],_build)
+                if _nd is None:
+                    st.toast("⚠️ Không tìm thấy cầu thủ này trong kho để lưu build.")
+                elif save_data_to_gsheet(_nd):
+                    st.toast(f"💾 Đã lưu build cho {_nm} vào sheet."); st.cache_data.clear(); st.rerun()
                 else:
                     st.toast("⚠️ Lưu build thất bại, thử lại sau.")
+        elif _action=='open_add':
+            st.session_state.compare_quick_add={'url':player.get('id'),
+                'is_upgrade':bool(_extra and 'Upgrade' in _extra[0]),
+                'sheet_name':player.get('name',''),'build':_native_build_dict(state)}
+            st.session_state.calculator_import_build=_native_build_dict(state)
+            st.session_state.current_tab='add'; st.session_state.pending_nav='add'; st.rerun()
+
 
 if __name__ == "__main__":
     main()
