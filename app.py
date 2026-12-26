@@ -5961,7 +5961,7 @@ def main():
         # 3. Menu điều hướng
         main_menu = st.radio(
             "📑 Navigation",
-            ["📊 Overview", "👥 Manage Players", "🗺️ Khám phá kho", "🎮 Manage Skills", "🧮 Build Calculator"],
+            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🧮 Build Calculator"],
             index=0, key="main_menu_radio"
         )
 
@@ -5983,9 +5983,6 @@ def main():
                 st.session_state.current_tab = "add"
             else:
                 st.session_state.current_tab = "players"
-
-        elif main_menu == "🗺️ Khám phá kho":
-            st.session_state.current_tab = "explore"
 
         elif main_menu == "🎮 Manage Skills":
             st.session_state.current_tab = "skills"
@@ -8721,10 +8718,6 @@ def main():
                             except Exception as e:
                                 st.error(f"❌ Error saving: {e}")
             
-
-    elif current_tab == 'explore':
-        from exploration_map import render_exploration_map
-        render_exploration_map(df)
 
     elif current_tab == 'calculator':
         def _row_f_stats(row):
