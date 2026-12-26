@@ -87,7 +87,7 @@ def _prepare(rows_json):
         reps[j] = [int(i) for i in order]
     for i, r in enumerate(rows):
         r.update(x=float(P[i, 0]), y=float(P[i, 1]), region=int(labels[i]),
-                 outlier=bool(knn[i] >= outlier_cut),
+                 outlier=bool(knn[i] >= outlier_cut), rarity=float((knn<knn[i]).mean()),
                  nearest=[int(v) for v in nearest[i]])
         r['stats']=[int(round(r['stats'][s])) for s in STATS]
     regions = []
@@ -161,7 +161,7 @@ body{margin:0;background:#0b1120;color:#e5e7eb;overflow:hidden}
 .muted{color:#94a3b8}
 </style>
 <div id="bar">
- <select id="mode"><option value="overall">🌐 Tổng thể</option><option value="stat">📊 Theo chỉ số</option><option value="group">🧩 Theo nhóm</option><option value="position">📍 Theo vị trí</option><option value="archetype">🎭 Archetype</option><option value="centered">🎯 Quanh 1 cầu thủ mẫu</option><option value="twostat">✚ Trục 2 chỉ số</option></select>
+ <select id="mode"><option value="overall">🌐 Tổng thể</option><option value="stat">📊 Theo chỉ số</option><option value="group">🧩 Theo nhóm</option><option value="position">📍 Theo vị trí</option><option value="archetype">🎭 Archetype</option><option value="centered">🎯 Quanh 1 cầu thủ mẫu</option><option value="twostat">✚ Trục 2 chỉ số</option><option value="balance">⚖️ Toàn diện / Chuyên gia</option><option value="rarity">💎 Độ hiếm</option></select>
  <select id="statSel" style="display:none"></select>
  <select id="groupSel" style="display:none"></select>
  <select id="centerSel" style="display:none;max-width:220px"></select>
@@ -195,6 +195,13 @@ const score=(p)=>{
   if(modeSel.value==='group'){const ix=groupIdx();return ix.reduce((a,i)=>a+p.stats[i],0)/ix.length}
   return null;
 };
+function balanceVals(p){
+  const ix=p.pos==='GK'?D.groups['Thủ môn'].map(s=>D.stats.indexOf(s))
+    :D.stats.map((_,j)=>j).filter(j=>!D.groups['Thủ môn'].includes(D.stats[j]));
+  const vals=ix.map(j=>p.stats[j]), mean=vals.reduce((a,b)=>a+b,0)/vals.length;
+  const sd=Math.sqrt(vals.reduce((a,v)=>a+(v-mean)**2,0)/vals.length);
+  return{mean,sd};
+}
 function bandLayout(vals){
   const by={};vals.forEach((v,i)=>{const k=Math.round(v);(by[k]=by[k]||[]).push(i)});
   const out=new Array(vals.length);
@@ -242,6 +249,22 @@ function layout(){
       pts[i]={x:Math.min(.97,Math.max(.03,(p.stats[+xSel.value]-35)/70+r*Math.cos(ang))),
               y:Math.min(.97,Math.max(.03,1-(p.stats[+ySel.value]-35)/70+r*Math.sin(ang)))};
     }));
+  }else if(m==='balance'){
+    const by={};D.players.forEach((p,i)=>{const b=balanceVals(p);const k=Math.round(b.sd)+'-'+Math.round(b.mean);(by[k]=by[k]||[]).push(i)});
+    pts=new Array(D.players.length);
+    Object.values(by).forEach(idx=>idx.forEach((i,j)=>{
+      const b=balanceVals(D.players[i]),ang=j*2.399,r=idx.length===1?0:.012*Math.sqrt(j);
+      pts[i]={x:Math.min(.97,Math.max(.03,(b.sd-4)/16+r*Math.cos(ang))),
+              y:Math.min(.97,Math.max(.03,1-(b.mean-55)/35+r*Math.sin(ang)))};
+    }));
+  }else if(m==='rarity'){
+    const by={};D.players.forEach((p,i)=>{const k=Math.round(p.rarity*20)+'-'+p.rating;(by[k]=by[k]||[]).push(i)});
+    pts=new Array(D.players.length);
+    Object.values(by).forEach(idx=>idx.forEach((i,j)=>{
+      const p=D.players[i],ang=j*2.399,r=idx.length===1?0:.012*Math.sqrt(j);
+      pts[i]={x:Math.min(.97,Math.max(.03,.05+.9*p.rarity+r*Math.cos(ang))),
+              y:Math.min(.97,Math.max(.03,1-(p.rating-80)/32+r*Math.sin(ang)))};
+    }));
   }else pts=D.players.map(p=>({x:p.x,y:p.y}));
   pts.forEach((pt,i)=>{cards[i].style.left=(pt.x*W)+'px';cards[i].style.top=(pt.y*H)+'px'});
   drawLabels();
@@ -255,7 +278,15 @@ function makeLabel(text,x,y,key,reps){
 function drawLabels(){
   labelEls.forEach(e=>e.remove());labelEls.length=0;
   const m=modeSel.value;
-  if(m==='twostat'){
+  if(m==='balance'){
+    const reps=D.players.map((p,i)=>[balanceVals(p).mean,i]).sort((a,b)=>b[0]-a[0]).slice(0,5).map(([,i])=>i);
+    makeLabel('Toàn diện',.14,.5,'axes',reps);makeLabel('Chuyên gia',.86,.5,'axes',reps);
+    makeLabel('Mạnh ↑',.5,.04,'axes',reps);
+  }else if(m==='rarity'){
+    const reps=D.players.map((p,i)=>[p.rarity,i]).sort((a,b)=>b[0]-a[0]).slice(0,5).map(([,i])=>i);
+    makeLabel('Phổ biến',.14,.5,'axes',reps);makeLabel('Hiếm',.86,.5,'axes',reps);
+    makeLabel('Rating cao ↑',.5,.04,'axes',reps);
+  }else if(m==='twostat'){
     const top=D.players.map((p,i)=>[p.stats[+xSel.value]+p.stats[+ySel.value],i])
       .sort((a,b)=>b[0]-a[0]).slice(0,5).map(([,i])=>i);
     makeLabel(D.stats[+ySel.value]+' ↑',.5,.04,'axes',top);
@@ -334,6 +365,8 @@ function modeValue(p){
   if(m==='group')return `<span>${groupSel.value} <b>${score(p).toFixed(1)}</b></span>`;
   if(m==='archetype')return `<span>${D.regions[p.region].name}</span>`;
   if(m==='twostat')return `<span>${D.stats[+xSel.value]} <b>${p.stats[+xSel.value]}</b> · ${D.stats[+ySel.value]} <b>${p.stats[+ySel.value]}</b></span>`;
+  if(m==='balance'){const b=balanceVals(p);return `<span>TB <b>${b.mean.toFixed(1)}</b> · lệch <b>${b.sd.toFixed(1)}</b></span>`}
+  if(m==='rarity')return `<span>Hiếm hơn <b>${Math.round(p.rarity*100)}%</b> kho</span>`;
   return '';
 }
 function select(i){
