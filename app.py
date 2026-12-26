@@ -2937,7 +2937,7 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
         player.pop('Real_Position', None)
         bench.append(player)
 
-    if sort_mode == 'rating_desc':
+    if sort_mode in ('rating_desc', 'united_nations'):
         starters = _prefer_higher_rated_strikers_at_cf(starters, required_positions)
     return starters + bench
 
@@ -3528,6 +3528,196 @@ def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
     return new_starters + demoted + remaining_bench, swaps
 
 
+def _united_nations_effective_rating(row):
+    """Final rating of a card inside a United Nations squad.
+
+    At most one player per nation is selected, so every depth key the
+    booster tiers use -- nation, (club, nation) and (league, nation) --
+    has depth exactly 1. Peak squad-link cards keep their peak rating
+    (the standing Top-23 rule); other Club/League booster cards land on
+    their 1-7 tier. The value is therefore fixed before selection, which
+    is what makes an exact XI+bench optimisation possible.
+    """
+    if _is_peak_booster_card(row):
+        return _peak_booster_rating(row)
+    if _normalize_booster_type(row.get('Booster Type', 'None')) in ('Club', 'League'):
+        try:
+            tier = int(float(row.get('Booster Rating 1-7', 0) or 0))
+        except (TypeError, ValueError):
+            tier = 0
+        if tier > 0:
+            return tier
+    try:
+        return int(float(row.get('Rating', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _united_nations_candidates(pool_df):
+    """Every card in the pool as a United Nations candidate.
+
+    No representative is locked in per nation and duplicate-name cards
+    are kept: a lower-rated card of a nation (or of the same player)
+    may fit the formation while the nation's highest card does not, so
+    the choice belongs to the optimiser, not to a pre-filter.
+    """
+    candidates = []
+    for row_pos in range(len(pool_df)):
+        row = pool_df.iloc[row_pos]
+        primary = str(row.get('Position', '') or '').strip().upper()
+        secondary = _parse_secondary_positions(row.get('Secondary Positions', ''))
+        try:
+            epic_priority = int(float(row.get('Epic_Priority', 1) or 1))
+        except (TypeError, ValueError):
+            epic_priority = 1
+        candidates.append({
+            'row_pos': row_pos,
+            'player': str(row.get('Player', '') or '').strip(),
+            'nation': str(row.get('Nation', '') or '').strip(),
+            'primary': primary,
+            'secondary': secondary,
+            'eligible': {primary, *secondary} - {''},
+            'rating': _united_nations_effective_rating(row),
+            'epic': epic_priority == 0,
+        })
+    return candidates
+
+
+def _solve_united_nations_assignment(candidates, required_positions, bench_slots=12):
+    """Exact United Nations XI + bench for one formation.
+
+    Binary programme (HiGHS via scipy.optimize.milp): one variable per
+    card/starter-slot edge and per card/bench place, constrained by at
+    most one selected card per nation, at most one card per player,
+    one player per starter slot, ``bench_slots`` bench places and at
+    most one primary-GK on the bench (bench cards must fit a formation
+    position, the standing strict-fit rule).
+
+    Objective is lexicographic by coefficient scale: a starter rating
+    point outweighs the whole bench, a bench rating point outweighs
+    every sub-point tie-break (natural position, primary-CF at SS,
+    Epic). So the result maximises the XI total first, then the bench
+    total, with any card of a nation allowed to be the representative.
+    """
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    from scipy.sparse import coo_matrix
+
+    formation_positions = set(required_positions)
+    variables = []  # (kind, candidate index, slot index or -1)
+    coefficients = []
+    for cand_idx, cand in enumerate(candidates):
+        for slot_idx, required in enumerate(required_positions):
+            if required in cand['eligible']:
+                bonus = _position_assignment_bonus(
+                    cand['primary'], cand['secondary'], required)
+                variables.append(('starter', cand_idx, slot_idx))
+                coefficients.append(
+                    -(cand['rating'] * 1_000_000
+                      + round(bonus * 100_000)
+                      + (1 if cand['epic'] else 0))
+                )
+        if cand['eligible'] & formation_positions:
+            variables.append(('bench', cand_idx, -1))
+            coefficients.append(
+                -(cand['rating'] * 1_000
+                  + (10 if cand['primary'] in formation_positions else 0)
+                  + (1 if cand['epic'] else 0))
+            )
+    if not variables:
+        return None
+
+    constraint_rows = []
+    constraint_cols = []
+    upper_bounds = []
+
+    def add_constraint(var_indices, upper):
+        row_idx = len(upper_bounds)
+        for var_idx in var_indices:
+            constraint_rows.append(row_idx)
+            constraint_cols.append(var_idx)
+        upper_bounds.append(float(upper))
+
+    by_nation = {}
+    by_player = {}
+    by_slot = {}
+    bench_vars = []
+    bench_gk_vars = []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        cand = candidates[cand_idx]
+        by_nation.setdefault(cand['nation'], []).append(var_idx)
+        if cand['player']:
+            by_player.setdefault(cand['player'], []).append(var_idx)
+        if kind == 'starter':
+            by_slot.setdefault(slot_idx, []).append(var_idx)
+        else:
+            bench_vars.append(var_idx)
+            if cand['primary'] == 'GK':
+                bench_gk_vars.append(var_idx)
+
+    for var_indices in by_nation.values():
+        add_constraint(var_indices, 1)
+    for var_indices in by_player.values():
+        add_constraint(var_indices, 1)
+    for var_indices in by_slot.values():
+        add_constraint(var_indices, 1)
+    if bench_vars:
+        add_constraint(bench_vars, bench_slots)
+    if bench_gk_vars:
+        add_constraint(bench_gk_vars, 1)
+
+    matrix = coo_matrix(
+        ([1.0] * len(constraint_rows), (constraint_rows, constraint_cols)),
+        shape=(len(upper_bounds), len(variables)),
+    )
+    result = milp(
+        c=np.array(coefficients, dtype=float),
+        integrality=np.ones(len(variables)),
+        bounds=Bounds(0, 1),
+        constraints=LinearConstraint(
+            matrix, lb=-np.inf, ub=np.array(upper_bounds, dtype=float)),
+    )
+    if not result.success or result.x is None:
+        return None
+
+    starters = [None] * len(required_positions)
+    bench = []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        if result.x[var_idx] < 0.5:
+            continue
+        if kind == 'starter':
+            starters[slot_idx] = cand_idx
+        else:
+            bench.append(cand_idx)
+    bench.sort(key=lambda idx: (-candidates[idx]['rating'], candidates[idx]['player']))
+
+    return {
+        'starters': starters,
+        'bench': bench,
+        'missing': sum(1 for cand_idx in starters if cand_idx is None),
+        'xi_total': sum(
+            candidates[cand_idx]['rating']
+            for cand_idx in starters if cand_idx is not None
+        ),
+        'bench_total': sum(candidates[cand_idx]['rating'] for cand_idx in bench),
+        'primary_bonus': sum(
+            _position_assignment_bonus(
+                candidates[cand_idx]['primary'],
+                candidates[cand_idx]['secondary'],
+                required_positions[slot_idx],
+            )
+            for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+        ),
+        'cf_primary_at_amf': sum(
+            1 for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+            and required_positions[slot_idx] == 'AMF'
+            and candidates[cand_idx]['primary'] == 'CF'
+            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']
+        ),
+    }
+
+
 def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None):
     """
     Tự động xây dựng đội hình tối ưu.
@@ -3566,8 +3756,15 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     # Start from each card's base rating. Booster ratings depend on the 23 players
     # that are actually selected, so collection-wide effective ratings are not a
     # valid objective for the first squad build.
-    pool_df['_build_rating'] = pool_df.apply(
-        lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r) else r['Rating'], axis=1)
+    if sort_mode == 'united_nations':
+        # Fixed final rating inside a one-per-nation squad (see
+        # _united_nations_effective_rating); the exact solver below
+        # maximises XI then bench over every card of every nation.
+        pool_df['_build_rating'] = pool_df.apply(
+            _united_nations_effective_rating, axis=1)
+    else:
+        pool_df['_build_rating'] = pool_df.apply(
+            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r) else r['Rating'], axis=1)
 
     if sort_mode == 'random':
         # Randomize both which card is kept for duplicate names and player priority.
@@ -3577,28 +3774,15 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         rng = random.Random(random_seed)
         pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
     else:
-        # Sort sơ bộ
+        # Sort sơ bộ. United Nations keeps every card: locking in each
+        # nation's highest card (or each player's highest card) before
+        # looking at the formation threw away representatives who fit
+        # the slots, so the one-per-nation choice is made by the exact
+        # solver in _select_squad instead of a pre-filter.
         pool_df = pool_df.sort_values(['_build_rating', 'Epic_Priority'], ascending=[False, True])
-        pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
+        if sort_mode != 'united_nations':
+            pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
         pool_df = pool_df.reset_index(drop=True)
-
-    # --- LOGIC UNITED NATIONS ---
-    if sort_mode == 'united_nations':
-        # BƯỚC 1: Sort toàn bộ theo Rating
-        pool_df = pool_df.sort_values(['Rating', 'Epic_Priority'], ascending=[False, True])
-
-        # BƯỚC 2: Lấy đại diện XUẤT SẮC NHẤT mỗi quốc gia
-        pool_df_nations = pool_df.drop_duplicates(subset=['Nation'], keep='first').copy()
-
-        # BƯỚC 3: Đảm bảo có GK
-        if 'GK' not in pool_df_nations['Position'].values:
-            current_nations = pool_df_nations['Nation'].unique()
-            extra_gks = pool_df[(pool_df['Position'] == 'GK') &
-                               (~pool_df['Nation'].isin(current_nations))]
-            extra_gks = extra_gks.sort_values('Rating', ascending=False).head(3)
-            pool_df_nations = pd.concat([pool_df_nations, extra_gks]).reset_index(drop=True)
-
-        pool_df = pool_df_nations.reset_index(drop=True)
 
     required_positions = ALL_FORMATIONS.get(formation_name, [])
     if not required_positions:
@@ -3665,6 +3849,12 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             ptype = str(row.get('Player Type', '')).upper()
             is_potw = 'POTW' in ptype or 'TRENDING' in ptype
             return (10000 if is_potw else 0) + eff_rating
+        elif sort_mode == 'united_nations':
+            # Rating objective. This branch must stay ahead of the
+            # generic '_' branch below, which used to parse the mode
+            # name as field 'united' / direction 'nations' and reduced
+            # every card to ~1 + rating/100000.
+            return eff_rating
         elif '_' in sort_mode:
             field, direction = _resolve_sort_field(sort_mode)
             if field is None:
@@ -3688,6 +3878,48 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             return max(1.0, scale - val) + rating_bonus
 
     def _select_squad(pdf):
+        if sort_mode == 'united_nations':
+            candidates = _united_nations_candidates(pdf)
+            solution = _solve_united_nations_assignment(
+                candidates, required_positions)
+            if solution is None:
+                return [], pdf
+
+            def _un_player_dict(cand_idx, is_starter, slot_idx=None):
+                row = pdf.iloc[candidates[cand_idx]['row_pos']]
+                pid = str(row.get('Player ID', '')).strip()
+                purl = str(row.get('Player URL', '')).strip()
+                if not pid and purl:
+                    m = re.search(r'(\d{14,})', purl)
+                    pid = m.group(1) if m else ""
+                return {
+                    "Is_Starter": is_starter,
+                    "Position": (required_positions[slot_idx] if is_starter
+                                 else row['Position']),
+                    "Real_Position": row['Position'],
+                    "Player": row['Player'],
+                    "Rating": row['Rating'], "Type": row['Player Type'],
+                    "Image": f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None,
+                    "Height": row.get('Height', ''), "Weight": row.get('Weight', ''),
+                    "Age": row.get('Age', ''), "Score": row['Build_Score'],
+                    "Data": row.to_dict(),
+                }
+
+            fsquad = []
+            for slot_idx, cand_idx in enumerate(solution['starters']):
+                if cand_idx is None:
+                    fsquad.append({
+                        "Is_Starter": True,
+                        "Position": required_positions[slot_idx],
+                        "Player": "---", "Rating": 0, "Type": "N/A",
+                        "Score": -9999, "Image": None,
+                    })
+                else:
+                    fsquad.append(_un_player_dict(cand_idx, True, slot_idx))
+            for cand_idx in solution['bench']:
+                fsquad.append(_un_player_dict(cand_idx, False))
+            return fsquad, pdf
+
         num_players = len(pdf)
         num_slots = len(required_positions)
         BIG_PENALTY = 1e9
@@ -3897,6 +4129,10 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             if p.get('Player') and p['Player'] != '---'
         ))
 
+        if sort_mode == 'united_nations':
+            # Effective ratings are fixed at depth 1 (one per nation),
+            # so the exact solution cannot change on a second pass.
+            break
         if signature == prev_signature:
             break
         if signature in seen_signatures:
@@ -3992,18 +4228,37 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     if pool_df.empty:
         return list(ALL_FORMATIONS.keys())[:limit]
 
+    if sort_mode == 'united_nations':
+        # Exact one-per-nation XI+bench for every generated shape, over
+        # every card of every nation. Ranking mirrors the final choice
+        # (XI total, then formation preference, then bench total), so
+        # the optimum shape cannot be preselected away -- the old
+        # representative pool both locked each nation's highest card
+        # and ignored the nation constraint in the assignment.
+        candidates = _united_nations_candidates(pool_df.reset_index(drop=True))
+        ranked = []
+        for formation_name, required_positions in ALL_FORMATIONS.items():
+            solution = _solve_united_nations_assignment(
+                candidates, required_positions)
+            if solution is None:
+                continue
+            preference_weight = (
+                _formation_preference_weight(required_positions)
+                + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
+            )
+            ranked.append((
+                -solution['missing'],
+                solution['xi_total'],
+                -preference_weight,
+                solution['bench_total'],
+                solution['primary_bonus'],
+                formation_name,
+            ))
+        ranked.sort(reverse=True)
+        return [formation_name for *_, formation_name in ranked[:limit]]
+
     pool_df = pool_df.sort_values(['Rating', 'Epic_Priority'], ascending=[False, True])
     pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
-
-    if sort_mode == 'united_nations':
-        representatives = pool_df.drop_duplicates(subset=['Nation'], keep='first')
-        if 'GK' not in representatives['Position'].values:
-            current_nations = representatives['Nation'].unique()
-            extra_gks = pool_df[
-                (pool_df['Position'] == 'GK') & (~pool_df['Nation'].isin(current_nations))
-            ].head(3)
-            representatives = pd.concat([representatives, extra_gks])
-        pool_df = representatives.reset_index(drop=True)
 
     def numeric(column):
         return pd.to_numeric(pool_df[column], errors='coerce').fillna(0).to_numpy(dtype=float)
@@ -4198,7 +4453,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             if player.get('Is_Starter', False) and player.get('Player') != '---'
         )
         build_score = sum(p.get('Score', 0) for p in valid_starters)
-        if sort_mode == 'rating_desc':
+        if sort_mode in ('rating_desc', 'united_nations'):
             # Choose the formation with the strongest legal XI first. The
             # complete 23-player rating remains the tie-breaker below.
             current_objective = starter_boosted_total
