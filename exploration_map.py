@@ -124,7 +124,26 @@ def _prepare(rows_json):
                             'players': list(idx)})
         if len(rare_combos) >= 12:
             break
-    return rows, regions, similar_pairs, unique_players, rare_combos
+    # Tương quan chỉ số: cặp thường cùng cao / thường ngược nhau (Pearson toàn kho)
+    corr = np.corrcoef(X, rowvar=False)
+    pairs = []
+    for a, b in combinations(range(len(STATS)), 2):
+        r = float(corr[a, b])
+        if not np.isfinite(r):
+            continue
+        if r >= 0:
+            score = np.minimum(Z[:, a], Z[:, b])
+        else:
+            score = Z[:, a] - Z[:, b]
+        top = np.argsort(score)[::-1][:12]
+        pairs.append({'a': a, 'b': b, 'r': r,
+                      'players': [int(i) for i in top]})
+    pos_pairs = sorted((p for p in pairs if p['r'] >= 0),
+                       key=lambda p: -p['r'])[:12]
+    neg_pairs = sorted((p for p in pairs if p['r'] < 0),
+                       key=lambda p: p['r'])[:6]
+    correlations = {'positive': pos_pairs, 'negative': neg_pairs}
+    return rows, regions, similar_pairs, unique_players, rare_combos, correlations
 
 
 def render_exploration_map(df):
@@ -152,8 +171,8 @@ def render_exploration_map(df):
             'color': POS_COLOR.get(str(r.get('Position', '')), '#94a3b8'),
             'stats': {s: float(r[f'F {s}']) for s in STATS},
         })
-    players, regions, similar_pairs, unique_players, rare_combos = _prepare(json.dumps(rows, ensure_ascii=False))
-    payload = json.dumps({'players': players, 'regions': regions, 'stats': STATS, 'groups': GROUPS, 'similarPairs': similar_pairs, 'uniquePlayers': unique_players, 'rareCombos': rare_combos}, ensure_ascii=False)
+    players, regions, similar_pairs, unique_players, rare_combos, correlations = _prepare(json.dumps(rows, ensure_ascii=False))
+    payload = json.dumps({'players': players, 'regions': regions, 'stats': STATS, 'groups': GROUPS, 'similarPairs': similar_pairs, 'uniquePlayers': unique_players, 'rareCombos': rare_combos, 'correlations': correlations}, ensure_ascii=False)
     positions = sorted({p['pos'] for p in players if p['pos']})
     html = _HTML.replace('__DATA__', payload).replace(
         '__POSITIONS__', json.dumps(positions, ensure_ascii=False))
@@ -204,6 +223,7 @@ body{margin:0;background:#0b1120;color:#e5e7eb;overflow:hidden}
  <button id="pairsBtn">👯 Cặp giống nhất</button>
  <button id="uniqueBtn">🦄 Độc nhất</button>
  <button id="rareBtn">💎 Tổ hợp hiếm</button>
+ <button id="corrBtn">🔗 Đi cùng nhau</button>
  <button id="reset">↺ Toàn cảnh</button>
  <span class="muted" id="hint">Kéo để di chuyển · cuộn/chụm để zoom · chạm thẻ hoặc tên vùng</span>
 </div>
@@ -474,6 +494,22 @@ document.getElementById('rareBtn').onclick=()=>{
   info.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
     const c=D.rareCombos[+ch.dataset.k];highlightSet=new Set(c.players);sel=c.players[0];
     info.innerHTML=`<span class="big">${c.stats.join(' + ')}</span><span>${c.count} thẻ đạt cả 3 chỉ số 90+</span><div class="chips">`+
+      c.players.map(i=>`<span class="chip" data-i="${i}">${playerLabel(i)}</span>`).join('')+'</div>';
+    info.querySelectorAll('.chip').forEach(x=>x.onclick=()=>{select(+x.dataset.i);apply()});
+    apply();});
+};
+document.getElementById('corrBtn').onclick=()=>{
+  const chip=(c,kind,k)=>`<span class="chip" data-kind="${kind}" data-k="${k}">${D.stats[c.a]} + ${D.stats[c.b]} · r=${c.r.toFixed(2)}</span>`;
+  info.innerHTML='<span class="big">🔗 Thường cùng cao</span><div class="chips">'+
+    D.correlations.positive.map((c,k)=>chip(c,'positive',k)).join('')+'</div>'+
+    '<span class="big">↔️ Thường ngược nhau</span><div class="chips">'+
+    D.correlations.negative.map((c,k)=>chip(c,'negative',k)).join('')+'</div>';
+  info.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
+    const c=D.correlations[ch.dataset.kind][+ch.dataset.k];
+    modeSel.value='twostat';xSel.value=c.a;ySel.value=c.b;
+    highlightSet=new Set(c.players);sel=-1;refreshMode();
+    const note=c.r>=0?'sáng lên là người cao cả hai chỉ số':'sáng lên là người cao chỉ số đầu, thấp chỉ số sau';
+    info.innerHTML=`<span class="big">${D.stats[c.a]} + ${D.stats[c.b]}</span><span>r=${c.r.toFixed(2)} · ${note}</span><div class="chips">`+
       c.players.map(i=>`<span class="chip" data-i="${i}">${playerLabel(i)}</span>`).join('')+'</div>';
     info.querySelectorAll('.chip').forEach(x=>x.onclick=()=>{select(+x.dataset.i);apply()});
     apply();});
