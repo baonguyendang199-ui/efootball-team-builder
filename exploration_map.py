@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Bản đồ khám phá kho: 1 màn hình, thẻ đứng gần nhau nếu 26 F stats giống nhau."""
 import json
+from itertools import combinations
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -95,7 +96,35 @@ def _prepare(rows_json):
         idx = np.where(labels == j)[0]
         regions.append({'id': j, 'name': names[j], 'x': float(P[idx, 0].mean()),
                         'y': float(P[idx, 1].mean()), 'reps': reps[j], 'count': int(len(idx))})
-    return rows, regions
+    # Cặp giống nhất (khác tên cầu thủ)
+    pair_idx = [(D[i, j], i, j) for i in range(len(rows)) for j in range(i + 1, len(rows))
+                if rows[i]['name'] != rows[j]['name']]
+    pair_idx.sort(key=lambda t: t[0])
+    similar_pairs = [{'a': int(i), 'b': int(j), 'dist': float(d)} for d, i, j in pair_idx[:12]]
+    # Độc nhất: xa 5 người gần nhất nhất
+    unique_order = np.argsort(knn)[::-1][:12]
+    unique_players = [{'i': int(i), 'score': float(knn[i])} for i in unique_order]
+    # Tổ hợp hiếm: 3 chỉ số cùng >=90 mà ít thẻ đạt được nhất
+    high = X >= 90
+    rare = []
+    for combo in combinations(range(len(STATS)), 3):
+        mask = high[:, combo[0]] & high[:, combo[1]] & high[:, combo[2]]
+        count = int(mask.sum())
+        if 1 <= count <= 5:
+            idx = np.where(mask)[0]
+            strength = float(X[np.ix_(idx, list(combo))].sum())
+            rare.append((count, -strength, combo, tuple(int(i) for i in idx)))
+    rare.sort()
+    seen_sets, rare_combos = set(), []
+    for count, _neg, combo, idx in rare:
+        if idx in seen_sets:
+            continue
+        seen_sets.add(idx)
+        rare_combos.append({'stats': [STATS[c] for c in combo], 'count': count,
+                            'players': list(idx)})
+        if len(rare_combos) >= 12:
+            break
+    return rows, regions, similar_pairs, unique_players, rare_combos
 
 
 def render_exploration_map(df):
@@ -123,8 +152,8 @@ def render_exploration_map(df):
             'color': POS_COLOR.get(str(r.get('Position', '')), '#94a3b8'),
             'stats': {s: float(r[f'F {s}']) for s in STATS},
         })
-    players, regions = _prepare(json.dumps(rows, ensure_ascii=False))
-    payload = json.dumps({'players': players, 'regions': regions, 'stats': STATS, 'groups': GROUPS}, ensure_ascii=False)
+    players, regions, similar_pairs, unique_players, rare_combos = _prepare(json.dumps(rows, ensure_ascii=False))
+    payload = json.dumps({'players': players, 'regions': regions, 'stats': STATS, 'groups': GROUPS, 'similarPairs': similar_pairs, 'uniquePlayers': unique_players, 'rareCombos': rare_combos}, ensure_ascii=False)
     positions = sorted({p['pos'] for p in players if p['pos']})
     html = _HTML.replace('__DATA__', payload).replace(
         '__POSITIONS__', json.dumps(positions, ensure_ascii=False))
@@ -159,6 +188,9 @@ body{margin:0;background:#0b1120;color:#e5e7eb;overflow:hidden}
 .rep img{width:44px;height:60px;object-fit:cover;border-radius:6px;border:2px solid}
 .rep figcaption{font-size:11px;max-width:76px}
 .muted{color:#94a3b8}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:#131e33;border:1px solid #334155;border-radius:12px;padding:8px 10px;cursor:pointer;font-size:13px}
+.chip:hover{border-color:#f59e0b}
 </style>
 <div id="bar">
  <select id="mode"><option value="overall">🌐 Tổng thể</option><option value="stat">📊 Theo chỉ số</option><option value="group">🧩 Theo nhóm</option><option value="position">📍 Theo vị trí</option><option value="archetype">🎭 Archetype</option><option value="centered">🎯 Quanh 1 cầu thủ mẫu</option><option value="twostat">✚ Trục 2 chỉ số</option><option value="balance">⚖️ Toàn diện / Chuyên gia</option><option value="rarity">💎 Độ hiếm</option></select>
@@ -169,6 +201,9 @@ body{margin:0;background:#0b1120;color:#e5e7eb;overflow:hidden}
  <input id="q" placeholder="🔍 Tìm cầu thủ">
  <select id="pos"><option value="">Mọi vị trí</option></select>
  <button id="outBtn">✨ Chỉ dị biệt</button>
+ <button id="pairsBtn">👯 Cặp giống nhất</button>
+ <button id="uniqueBtn">🦄 Độc nhất</button>
+ <button id="rareBtn">💎 Tổ hợp hiếm</button>
  <button id="reset">↺ Toàn cảnh</button>
  <span class="muted" id="hint">Kéo để di chuyển · cuộn/chụm để zoom · chạm thẻ hoặc tên vùng</span>
 </div>
@@ -185,7 +220,7 @@ xSel.value=D.stats.indexOf('Speed');ySel.value=D.stats.indexOf('Finishing');
 Object.keys(D.groups).forEach(g=>{const o=document.createElement('option');o.value=o.textContent=g;groupSel.appendChild(o)});
 D.players.map((p,i)=>[p,i]).sort((a,b)=>b[0].rating-a[0].rating).forEach(([p,i])=>{
   const o=document.createElement('option');o.value=i;o.textContent=`${p.name} · ${p.pos} · ⭐ ${p.rating}`;centerSel.appendChild(o)});
-let scale=1,tx=0,ty=0,sel=-1,filterKey=null,outlierOnly=false;
+let scale=1,tx=0,ty=0,sel=-1,filterKey=null,outlierOnly=false,highlightSet=new Set();
 const cards=[], labelEls=[];
 const W=2400,H=1600;
 const hash=i=>{let x=Math.sin(i*127.1)*43758.5453;return x-Math.floor(x)};
@@ -356,7 +391,7 @@ function apply(){
     cards[i].classList.toggle('outlier',isOutlier(p));
     cards[i].classList.toggle('hit',!!q&&p.name.toLowerCase().includes(q));
     cards[i].classList.toggle('sel',i===sel);
-    cards[i].classList.toggle('near',near.includes(i));
+    cards[i].classList.toggle('near',near.includes(i)||highlightSet.has(i));
   });
 }
 function modeValue(p){
@@ -397,7 +432,7 @@ function refreshMode(){
   if(sel>=0)select(sel);
 }
 modeSel.onchange=refreshMode;statSel.onchange=refreshMode;groupSel.onchange=refreshMode;centerSel.onchange=()=>{refreshMode();select(+centerSel.value)};xSel.onchange=refreshMode;ySel.onchange=refreshMode;
-document.getElementById('reset').onclick=()=>{filterKey=null;sel=-1;fit();apply()};
+document.getElementById('reset').onclick=()=>{filterKey=null;sel=-1;highlightSet.clear();fit();apply()};
 document.getElementById('outBtn').onclick=e=>{outlierOnly=!outlierOnly;e.target.classList.toggle('on',outlierOnly);apply()};
 document.getElementById('q').oninput=apply;posSel.onchange=apply;
 let drag=null;
@@ -419,6 +454,30 @@ map.ontouchmove=e=>{
   }
 };
 map.ontouchend=()=>pinch=0;
+
+function playerLabel(i){const p=D.players[i];return `${p.name} · ${p.pos} · ⭐ ${p.rating}`}
+document.getElementById('pairsBtn').onclick=()=>{
+  info.innerHTML='<span class="big">👯 Cặp giống nhất</span><div class="chips">'+
+    D.similarPairs.map((pr,k)=>`<span class="chip" data-k="${k}">${playerLabel(pr.a)} ⇄ ${playerLabel(pr.b)}</span>`).join('')+'</div>';
+  info.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
+    const pr=D.similarPairs[+ch.dataset.k];highlightSet=new Set([pr.a,pr.b]);select(pr.a);apply();});
+};
+document.getElementById('uniqueBtn').onclick=()=>{
+  info.innerHTML='<span class="big">🦄 Độc nhất</span><div class="chips">'+
+    D.uniquePlayers.map(u=>`<span class="chip" data-i="${u.i}">${playerLabel(u.i)}</span>`).join('')+'</div>';
+  info.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
+    highlightSet=new Set([+ch.dataset.i]);select(+ch.dataset.i);apply();});
+};
+document.getElementById('rareBtn').onclick=()=>{
+  info.innerHTML='<span class="big">💎 Tổ hợp hiếm</span><span class="muted">3 chỉ số cùng 90+</span><div class="chips">'+
+    D.rareCombos.map((c,k)=>`<span class="chip" data-k="${k}">${c.stats.join(' + ')} · ${c.count} thẻ</span>`).join('')+'</div>';
+  info.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
+    const c=D.rareCombos[+ch.dataset.k];highlightSet=new Set(c.players);sel=c.players[0];
+    info.innerHTML=`<span class="big">${c.stats.join(' + ')}</span><span>${c.count} thẻ đạt cả 3 chỉ số 90+</span><div class="chips">`+
+      c.players.map(i=>`<span class="chip" data-i="${i}">${playerLabel(i)}</span>`).join('')+'</div>';
+    info.querySelectorAll('.chip').forEach(x=>x.onclick=()=>{select(+x.dataset.i);apply()});
+    apply();});
+};
 layout();fit();apply();
 </script>
 """
