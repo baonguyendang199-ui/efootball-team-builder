@@ -4062,14 +4062,12 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             available = min(count, position_eligible_counts[position_idx])
             missing += count - available
             upper_bound += position_prefix_scores[position_idx][available]
-        preference_weight = (
-            _formation_preference_weight(required_positions)
-            if sort_mode in ('rating_desc', 'rating_asc') else 0.0
-        )
-        # Lexicographic: completeness, then XI-total upper bound, then
-        # formation preference. Rating scores carry only sub-point
-        # tie-break bonuses, so round to the integer XI total before
-        # comparing preference; preference never offsets a point.
+        preference_weight = _formation_preference_weight(required_positions)
+        # Lexicographic in every squad mode: completeness, then the
+        # mode objective upper bound, then formation preference.
+        # Rating scores carry only sub-point tie-break bonuses, so
+        # round to the integer XI total before comparing preference;
+        # preference never offsets the objective.
         total_bound = (
             round(upper_bound)
             if sort_mode in ('rating_desc', 'rating_asc') else upper_bound
@@ -4101,20 +4099,16 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 missing += 1
             else:
                 objective -= cost_matrix[player_idx, slot_idx]
-        preference_weight = (
-            _formation_preference_weight(required_positions)
-            if sort_mode in ('rating_desc', 'rating_asc') else 0.0
+        preference_weight = _formation_preference_weight(required_positions)
+        # Equal objective in every mode: a primary CF parked at AMF
+        # though he can play SS (Alvarez) makes this shape less
+        # preferred than an equal-objective shape giving him SS.
+        preference_weight += CF_PRIMARY_AT_AMF_WEIGHT * sum(
+            1 for player_idx, slot_idx in zip(row_indices, assigned_slots)
+            if cost_matrix[player_idx, slot_idx] < 1e9 / 2
+            and required_positions[slot_idx] == 'AMF'
+            and cf_primary_ss_amf[player_idx]
         )
-        if sort_mode in ('rating_desc', 'rating_asc'):
-            # Equal-total: a primary CF parked at AMF though he can play
-            # SS (Alvarez) makes this shape less preferred than an
-            # equal-total shape giving him the SS slot.
-            preference_weight += CF_PRIMARY_AT_AMF_WEIGHT * sum(
-                1 for player_idx, slot_idx in zip(row_indices, assigned_slots)
-                if cost_matrix[player_idx, slot_idx] < 1e9 / 2
-                and required_positions[slot_idx] == 'AMF'
-                and cf_primary_ss_amf[player_idx]
-            )
         total_objective = (
             round(objective)
             if sort_mode in ('rating_desc', 'rating_asc') else objective
@@ -4186,7 +4180,6 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
         current_preference_weight = (
             _formation_preference_weight(ALL_FORMATIONS.get(form_name, []))
             + _cf_primary_at_amf_weight(valid_starters)
-            if sort_mode in ('rating_desc', 'rating_asc') else 0.0
         )
 
         # --- TÍNH ĐIỂM TỔNG HỢP ---
@@ -8159,7 +8152,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · tổng XI cao nhất trước · bằng tổng mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, LMF/RMF hơn LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · mục tiêu của mode cao nhất trước · bằng nhau mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, LMF/RMF hơn LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
