@@ -5961,7 +5961,7 @@ def main():
         # 3. Menu điều hướng
         main_menu = st.radio(
             "📑 Navigation",
-            ["📊 Overview", "👥 Manage Players", "📈 Phân tích Stats", "🎮 Manage Skills", "🧮 Build Calculator"],
+            ["📊 Overview", "👥 Manage Players", "🎮 Manage Skills", "🧮 Build Calculator"],
             index=0, key="main_menu_radio"
         )
 
@@ -5983,9 +5983,6 @@ def main():
                 st.session_state.current_tab = "add"
             else:
                 st.session_state.current_tab = "players"
-
-        elif main_menu == "📈 Phân tích Stats":
-            st.session_state.current_tab = "analysis"
 
         elif main_menu == "🎮 Manage Skills":
             st.session_state.current_tab = "skills"
@@ -6986,10 +6983,6 @@ def main():
                                     st.rerun()
                             except Exception as e:
                                 st.error(f"Error: {e}")
-
-    elif current_tab == 'analysis':
-        from analysis_stats import render_analysis
-        render_analysis(df)
 
     elif current_tab == 'skills':
         st.header("🎮 Skill gợi ý cho cầu thủ")
