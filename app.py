@@ -4097,12 +4097,27 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             cost_matrix[can_play, slot_idx] = -(scores[can_play] + main_bonus[can_play])
         row_indices, assigned_slots = linear_sum_assignment(cost_matrix)
         objective = 0.0
+        primary_bonus = 0.0
         missing = 0
         for player_idx, slot_idx in zip(row_indices, assigned_slots):
             if cost_matrix[player_idx, slot_idx] >= 1e9 / 2:
                 missing += 1
             else:
                 objective -= cost_matrix[player_idx, slot_idx]
+                position_idx = slot_indices[slot_idx]
+                slot_bonus = 0.0001 if primary[player_idx, position_idx] else 0.0
+                if cf_primary_ss_amf[player_idx]:
+                    if required_positions[slot_idx] == 'SS':
+                        slot_bonus += 0.00005
+                    elif required_positions[slot_idx] == 'AMF':
+                        slot_bonus -= 0.00005
+                primary_bonus += slot_bonus
+        # The assignment bonus is only a last tie-break: strip it from
+        # the objective so equal-objective formations are ordered by
+        # formation preference before primary-position bonus. (It had
+        # pushed the equal-objective 2 CF ambidextrous shape to rank
+        # 31, outside the 16 fully built candidates.)
+        objective -= primary_bonus
         preference_weight = _formation_preference_weight(required_positions)
         # Equal objective in every mode: a primary CF parked at AMF
         # though he can play SS (Alvarez) makes this shape less
@@ -4118,7 +4133,8 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             if sort_mode in ('rating_desc', 'rating_asc') else objective
         )
         ranked.append(
-            (-missing, total_objective, -preference_weight, objective, formation_name)
+            (-missing, total_objective, -preference_weight, primary_bonus,
+             objective, formation_name)
         )
 
     ranked.sort(reverse=True)
