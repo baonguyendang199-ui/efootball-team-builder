@@ -2402,9 +2402,9 @@ def _generated_formation_coords(positions):
     seen = Counter()
     coords = []
     # Rows are spread so adjacent lines are ~10% of pitch height
-    # apart. On mobile _mobile_pitch_coords remaps these rows for
-    # the shorter 780px pitch, keeping the original 65x90 cards
-    # clear of each other by position alone.
+    # apart. On mobile _mobile_pitch_layout packs the rows present
+    # into a shorter pitch, keeping the original 65x90 cards clear
+    # of each other by position alone.
     top_by_position = {
         'GK': 94, 'LB': 74, 'CB': 84, 'RB': 74,
         'DMF': 64, 'LMF': 46, 'RMF': 46, 'CMF': 56, 'AMF': 36,
@@ -2508,51 +2508,68 @@ def _generated_formation_coords(positions):
     return coords
 
 
-def _mobile_pitch_coords(coords):
-    """Compact generated coords for the 780px mobile pitch.
+def _mobile_pitch_layout(coords):
+    """Compact mobile coords and pitch height for the rows present.
 
-    Card size stays the original 65x90. Distinct formation rows are
-    remapped into 6.5%-93.5% of pitch height with at least 12%
-    between neighbouring rows: 12% of 780px is 93.6px, more than the
-    90px card height, so cards in adjacent rows clear each other by
-    position alone. A row of five or more is also spread across
-    10%-90% so neighbouring cards clear each other horizontally on
-    phone widths. Desktop keeps the generated coords unchanged.
+    Card size stays the original 65x90. Instead of stretching every
+    formation over a fixed-height pitch, row centres are packed from
+    the top: neighbouring rows keep a small stagger based on their
+    generated spacing, and any two rows whose cards would overlap
+    horizontally (centres closer than a card width on a narrow phone)
+    are forced at least 94px apart vertically, more than the 90px
+    card height. The pitch height then follows the rows actually
+    present, so a five-line formation is much shorter than a
+    seven-line one and needs far less scrolling. A row of five or
+    more is also spread across 10%-90% horizontally. Hand-dragged
+    custom coords with too many distinct rows fall back to an even
+    spread over 780px. Desktop keeps the generated coords unchanged.
     """
-    tops = sorted({float(top) for top, _left in coords})
-    lo, hi, min_gap = 6.5, 93.5, 12.0
-    if len(tops) == 1:
-        mapped = {tops[0]: 50.0}
-    elif (len(tops) - 1) * min_gap > hi - lo:
-        # More distinct rows than can clear a 90px card on 780px
-        # (only from hand-dragged custom coords): spread evenly.
-        mapped = {
-            top: lo + index * (hi - lo) / (len(tops) - 1)
-            for index, top in enumerate(tops)
-        }
-    else:
-        values = [
-            lo + (top - tops[0]) * (hi - lo) / (tops[-1] - tops[0])
-            for top in tops
-        ]
-        for _ in range(100):
-            for index in range(1, len(values)):
-                values[index] = max(values[index], values[index - 1] + min_gap)
-            values[-1] = min(values[-1], hi)
-            for index in range(len(values) - 2, -1, -1):
-                values[index] = min(values[index], values[index + 1] - min_gap)
-            values[0] = max(values[0], lo)
-        mapped = dict(zip(tops, values))
-    mobile = [[mapped[float(top)], float(left)] for top, left in coords]
     rows = {}
     for index, (top, _left) in enumerate(coords):
         rows.setdefault(float(top), []).append(index)
+    tops = sorted(rows)
+    mobile_left = [float(left) for _top, left in coords]
     for indexes in rows.values():
         if len(indexes) >= 5:
             ordered = sorted(indexes, key=lambda index: coords[index][1])
             for rank, index in enumerate(ordered):
-                mobile[index][1] = 10 + rank * 80 / (len(ordered) - 1)
-    return [(round(top, 2), round(left, 2)) for top, left in mobile]
+                mobile_left[index] = 10 + rank * 80 / (len(ordered) - 1)
+    # Pack row centres in pixels from the top of the pitch.
+    centres = []
+    for rank, top in enumerate(tops):
+        if rank == 0:
+            centres.append(50.0)
+            continue
+        desired = max(34.0, min(96.0, (top - tops[rank - 1]) * 5.5))
+        centre = centres[-1] + desired
+        for prev_rank in range(rank):
+            conflict = any(
+                abs(mobile_left[i] - mobile_left[j]) <= 21
+                for i in rows[tops[prev_rank]] for j in rows[top])
+            if conflict:
+                centre = max(centre, centres[prev_rank] + 94.0)
+        centres.append(centre)
+    height = int(centres[-1] + 50 + 0.999) if centres else 780
+    if height > 780:
+        # Too many distinct rows to pack (hand-dragged custom coords):
+        # spread evenly over the old fixed 780px pitch.
+        height = 780
+        if len(tops) == 1:
+            centres = [390.0]
+        else:
+            centres = [50 + rank * (height - 100) / (len(tops) - 1)
+                       for rank in range(len(tops))]
+    centre_by_top = dict(zip(tops, centres))
+    mobile = [
+        (round(centre_by_top[float(top)] * 100 / height, 2),
+         round(mobile_left[index], 2))
+        for index, (top, _left) in enumerate(coords)
+    ]
+    return mobile, height
+
+
+def _mobile_pitch_coords(coords):
+    return _mobile_pitch_layout(coords)[0]
 
 
 def _build_edit_position_formations():
@@ -4757,9 +4774,11 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
     _arrange_xi(_front_players, _front_badge_slots, _front_usage_slots, _adjust_coords=True)
     _arrange_xi(_back_players, _back_badge_slots, _back_usage_slots)
-    # Compact coords for the 780px mobile pitch, derived from the final
-    # arranged coords so foot-logic side swaps carry over.
-    _mobile_coords = _mobile_pitch_coords(coords)
+    # Compact coords and height for the mobile pitch, derived from
+    # the final arranged coords so foot-logic side swaps carry over.
+    # Height follows the rows present instead of a fixed 780px, so
+    # formations with fewer lines need far less scrolling.
+    _mobile_coords, _mobile_pitch_height = _mobile_pitch_layout(coords)
 
     # Render với tọa độ cứng (đảm bảo đẹp). A slot flips whenever the H2
     # player there differs from the H1 player: a substitute coming on, or a
@@ -4798,11 +4817,12 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             if _back_role in ('SS', 'AMF'):
                 _desired_top = 29 if _back_role == 'SS' else 36
                 _flip_dy_px = round((_desired_top - t) * 7.2)
-                # Same shift on the 780px mobile pitch (1% = 7.8px),
-                # between the remapped SS/AMF row heights.
+                # Same shift on the mobile pitch, between the packed
+                # SS/AMF row heights at its dynamic height.
                 _role_slot = _slot_positions.index(_back_role)
                 _flip_dy_mobile_px = round(
-                    (_mobile_coords[_role_slot][0] - _mobile_coords[i][0]) * 7.8)
+                    (_mobile_coords[_role_slot][0] - _mobile_coords[i][0])
+                    * _mobile_pitch_height / 100)
         html_starters += create_card_html(
             _front, t, l, flip_player=_flip,
             weak_badge=i in _front_badge_slots,
@@ -4870,12 +4890,13 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .bench { background: var(--bg-panel); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; }
         .bench-title { color: #94a3b8; font-weight: 700; font-size: 13px; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; letter-spacing: 0.5px; }
         .bench-grid { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-        /* Mobile: cards keep their original 65x90 size on a shorter
-           780px pitch (less scrolling). Overlap is fixed by position
-           instead: the pitch script swaps in compact mobile coords
-           whose rows sit at least 12% of pitch height (93.6px) apart,
-           more than one card height. Bench cards keep their size. */
-        @media only screen and (max-width: 600px) { .pitch { height: 780px; } .card-pitch { width: 65px; height: 90px; } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 14px; } .p-pos { font-size: 8px; padding: 1px 3px; } .p-img-box { height: 64px; bottom: 18px; } .p-name { height: 18px; font-size: 9px; } .pitch.all-flipped .flip-card { transform: translate(-50%, calc(-50% + var(--flip-dy-mobile, 0px))); } }
+        /* Mobile: cards keep their original 65x90 size on a pitch
+           whose height follows the rows present (less scrolling).
+           Overlap is fixed by position instead: the pitch script
+           swaps in compact mobile coords packed so cards that would
+           overlap horizontally sit more than one card height apart
+           vertically. Bench cards keep their size. */
+        @media only screen and (max-width: 600px) { .pitch { height: var(--pitch-h-mobile, 780px); } .card-pitch { width: 65px; height: 90px; } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 14px; } .p-pos { font-size: 8px; padding: 1px 3px; } .p-img-box { height: 64px; bottom: 18px; } .p-name { height: 18px; font-size: 9px; } .pitch.all-flipped .flip-card { transform: translate(-50%, calc(-50% + var(--flip-dy-mobile, 0px))); } }
     </style>
     """
     
@@ -4885,16 +4906,17 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     <head><meta name="viewport" content="width=device-width, initial-scale=1.0">{css}</head>
     <body>
         <div class="container">
-            <div class="pitch">
+            <div class="pitch" style="--pitch-h-mobile: {_mobile_pitch_height}px">
                 <div class="lines"><div class="center-circle"></div><div class="half-line"></div><div class="box-top"></div><div class="box-bot"></div></div>
                 {html_starters}
             </div>
             <div class="bench"><div class="bench-title">Substitutes ({len(subs)})</div><div class="bench-grid">{html_subs}</div></div>
         </div>
         <script>
-        // Phone widths use the compact mobile coords (780px pitch,
-        // rows remapped so 65x90 cards never overlap); wider screens
-        // keep the generated desktop coords on the 720px pitch.
+        // Phone widths use the compact mobile coords (pitch height
+        // follows the rows present, packed so 65x90 cards never
+        // overlap); wider screens keep the generated desktop coords
+        // on the 720px pitch.
         function applyPitchCoords() {{
             var mobile = window.innerWidth <= 600;
             document.querySelectorAll('.card-pitch[data-top]').forEach(function (card) {{
@@ -4902,9 +4924,10 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 card.style.left = (mobile ? card.dataset.mobileLeft : card.dataset.left) + '%';
             }});
         }}
-        // Fit the iframe to the actual content: the mobile pitch is
-        // 780px and the bench wraps to more rows, while the desktop
-        // pitch is 720px, so one fixed height cannot suit both.
+        // Fit the iframe to the actual content: the mobile pitch
+        // height varies with the formation and the bench wraps to
+        // more rows, while the desktop pitch is 720px, so one fixed
+        // height cannot suit both.
         function fitFrame() {{
             try {{
                 var h = document.querySelector('.container').scrollHeight + 12;
