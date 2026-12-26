@@ -2245,9 +2245,10 @@ def _formation_counts(positions):
 # total is maximised first; these weights are compared only between
 # formations whose XI totals are exactly equal, so a preferred shape
 # can never beat a shape with a higher XI total. Lower weight wins.
+#   * A back four rather than 3 or 5 defenders (first preference
+#     after the mode objective).
 #   * 2+ genuine central midfielders (DMF/CMF), not a lone DMF with
 #     only AMF(s) beside him.
-#   * A back four rather than 3 or 5 defenders.
 #   * Two CFs and no LWF/RWF (most preferred); CF+SS or 2 SS without
 #     wings is next; any LWF/RWF or fewer than two CF/SS is last.
 #   * Central AMF(s) rather than wide LMF/RMF (e.g. Lee Kang-in and
@@ -2259,12 +2260,15 @@ def _formation_counts(positions):
 #   * A primary-CF player who can play both SS and AMF (e.g. Julián
 #     Alvarez) at SS rather than AMF: an equal-total shape with an SS
 #     slot for him beats one that parks him at AMF.
-# Weights stack across categories for ordering equal-total shapes.
-LONE_DMF_AMF_WEIGHT = 2.5
-NON_BACK_FOUR_WEIGHT = 2.5
-NON_TWO_CF_WEIGHT = 1.5
-NON_STRIKER_PAIR_WEIGHT = 2.5
-WIDE_MIDFIELD_WEIGHT = 2.4
+# Weights are lexicographic tiers, not a flat sum: each tier outweighs
+# every lower tier combined, giving the order back four -> 2+ DMF/CMF
+# -> two CFs -> central AMF over LMF/RMF over LWF/RWF -> primary CF
+# at SS over AMF.
+NON_BACK_FOUR_WEIGHT = 200.0
+LONE_DMF_AMF_WEIGHT = 100.0
+NON_TWO_CF_WEIGHT = 20.0
+NON_STRIKER_PAIR_WEIGHT = 40.0
+WIDE_MIDFIELD_WEIGHT = 10.0
 CF_PRIMARY_AT_AMF_WEIGHT = 1.0
 
 
@@ -4171,7 +4175,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
             # Preserve the requested non-rating criterion (height, age, etc.).
             current_objective = build_score
 
-        # Formation preference (2+ DMF/CMF, back four, two CFs,
+        # Formation preference (back four, 2+ DMF/CMF, two CFs,
         # LMF/RMF over LWF/RWF, central AMF over LMF/RMF, primary CF
         # at SS over AMF)
         # is a tie-break only: it is compared below solely
@@ -8152,7 +8156,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · mục tiêu của mode cao nhất trước · bằng nhau mới ưu tiên ≥2 DMF/CMF, hàng thủ 4, 2 CF, LMF/RMF hơn LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
+        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · mục tiêu của mode cao nhất trước · bằng nhau mới ưu tiên hàng thủ 4, ≥2 DMF/CMF, 2 CF, LMF/RMF hơn LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
