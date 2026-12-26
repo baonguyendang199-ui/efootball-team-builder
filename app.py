@@ -261,12 +261,6 @@ GENERIC_SORT_DIRECTIONS = [
     ("Highest first", "desc"),
     ("Lowest first", "asc"),
 ]
-MAX_GENERIC_FIELD_VALUES = {
-    'height': 250,
-    'weight': 150,
-    'age': 100,
-    'rating': 150,
-}
 
 
 def inject_modern_ui_theme():
@@ -1896,6 +1890,21 @@ def _peak_booster_rating(row):
     return val if val > 0 else int(row.get('Rating', 0) or 0)
 
 
+def _booster_tier_rating(row, depth):
+    """Booster rating at a squad depth (single tier definition)."""
+    tier = '1-7' if depth <= 7 else '8-10' if depth <= 10 else '11-23'
+    try:
+        val = int(float(row.get(f'Booster Rating {tier}', 0) or 0))
+    except (TypeError, ValueError):
+        val = 0
+    if val > 0:
+        return val
+    try:
+        return int(float(row.get('Rating', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def apply_national_booster(df: pd.DataFrame) -> pd.DataFrame:
     """
     Compute Effective_Nation_Rating for each player.
@@ -1923,14 +1932,7 @@ def apply_national_booster(df: pd.DataFrame) -> pd.DataFrame:
             return _peak_booster_rating(row)
         if row.get('Booster Type', 'None') != 'National':
             return row['Rating']
-        depth = int(nation_depth.get(row['Nation'], 0))
-        if depth <= 7:
-            val = row['Booster Rating 1-7']
-        elif depth <= 10:
-            val = row['Booster Rating 8-10']
-        else:
-            val = row['Booster Rating 11-23']
-        return int(val) if val > 0 else row['Rating']
+        return _booster_tier_rating(row, int(nation_depth.get(row['Nation'], 0)))
 
     df['Effective_Nation_Rating'] = df.apply(_boosted_rating, axis=1)
     return df
@@ -1952,13 +1954,7 @@ def apply_club_league_booster(df: pd.DataFrame) -> pd.DataFrame:
             return _peak_booster_rating(row)
         if row.get('Booster Type', 'None') != booster_type:
             return row['Rating']
-        if depth <= 7:
-            val = row['Booster Rating 1-7']
-        elif depth <= 10:
-            val = row['Booster Rating 8-10']
-        else:
-            val = row['Booster Rating 11-23']
-        return int(val) if val > 0 else row['Rating']
+        return _booster_tier_rating(row, depth)
 
     df['Effective_Club_Rating'] = df.apply(
         lambda r: _boosted(r, int(club_depth.get((r['Club'], r['Nation']), 0)), 'Club'), axis=1
@@ -1969,68 +1965,14 @@ def apply_club_league_booster(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def apply_squad_national_boosters(squad, nation_build=False, filter_col=None):
-    """
-    Show effective rating on pitch cards based on the ACTUAL squad depth
-    within the built 23-man squad (starters + bench) - not the whole player pool.
-    This supports National, Club, and League booster types.
-    """
-    nation_count_in_squad = {}
-    club_count_in_squad = {}
-    league_count_in_squad = {}
-
-    for p in squad:
-        if p.get('Player') and p['Player'] != '---':
-            data = p.get('Data', {})
-            nation = str(data.get('Nation', '')).strip()
-            club = str(data.get('Club', '')).strip()
-            league = str(data.get('League', '')).strip()
-            if nation:
-                nation_count_in_squad[nation] = nation_count_in_squad.get(nation, 0) + 1
-            if club and nation:
-                club_count_in_squad[(club, nation)] = club_count_in_squad.get((club, nation), 0) + 1
-            if league and nation:
-                league_count_in_squad[(league, nation)] = league_count_in_squad.get((league, nation), 0) + 1
-
-    def _tier_value(data_dict, depth):
-        if depth <= 7:
-            val = data_dict.get('Booster Rating 1-7', 0)
-        elif depth <= 10:
-            val = data_dict.get('Booster Rating 8-10', 0)
-        else:
-            val = data_dict.get('Booster Rating 11-23', 0)
-        try:
-            val = int(val)
-        except (TypeError, ValueError):
-            val = 0
-        base = data_dict.get('Rating', 0)
-        return val if val > 0 else int(base)
-
-    for p in squad:
-        if p.get('Player') and p['Player'] != '---':
-            data = p.get('Data', {})
-            if _is_peak_booster_card(data):
-                # Always compared at +3 peak in category/target context,
-                # even if current squad has few from that league.
-                p['Rating'] = _peak_booster_rating(data)
-                continue
-            booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
-            if booster_type == 'None':
-                continue
-
-            nation = str(data.get('Nation', '')).strip()
-            if booster_type == 'National':
-                depth = nation_count_in_squad.get(nation, 0)
-            elif booster_type == 'Club':
-                depth = club_count_in_squad.get((str(data.get('Club', '')).strip(), nation), 0)
-            elif booster_type == 'League':
-                depth = league_count_in_squad.get((str(data.get('League', '')).strip(), nation), 0)
-            else:
-                depth = 0
-
-            p['Rating'] = _tier_value(data, depth)
+def apply_squad_national_boosters(squad):
+    """Set pitch-card ratings from actual depth inside the built 23."""
+    nation_depth, club_depth, league_depth = _calculate_squad_depths(squad)
+    for player in squad:
+        if player.get('Player') and player['Player'] != '---':
+            player['Rating'] = _get_player_boosted_rating(
+                player, nation_depth, club_depth, league_depth)
     return squad
-
 
 def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.DataFrame:
     """
@@ -2073,19 +2015,6 @@ def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.Dat
                 depth[key] = depth.get(key, 0) + 1
         return depth
 
-    def _tier_value(data_dict, depth):
-        if depth <= 7:
-            val = data_dict.get('Booster Rating 1-7', 0)
-        elif depth <= 10:
-            val = data_dict.get('Booster Rating 8-10', 0)
-        else:
-            val = data_dict.get('Booster Rating 11-23', 0)
-        try:
-            val = int(val)
-        except (TypeError, ValueError):
-            val = 0
-        base = data_dict.get('Rating', 0)
-        return val if val > 0 else base
 
     def _effective_for(row, group_col, depth_map, booster_type):
         if _is_peak_booster_card(row):
@@ -2093,8 +2022,9 @@ def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.Dat
         if str(row.get('Booster Type', 'None')).strip().title() != booster_type:
             return row.get('Rating', 0)
         value = str(row.get(group_col, '')).strip()
-        depth = int(depth_map.get(value, 0))
-        return _tier_value(row.to_dict(), depth)
+        nation = str(row.get('Nation', '')).strip()
+        key = value if group_col == 'Nation' else (value, nation)
+        return _booster_tier_rating(row, int(depth_map.get(key, 0)))
 
     nation_depth = _depth_map_for('Nation')
     club_depth = _depth_map_for('Club')
@@ -2197,19 +2127,6 @@ POSITIONS = {
 
 POSITION_STYLES = ["Goalkeeper", "Defender", "Midfielder", "Forward"]
 
-# Sort orders
-POSITION_ORDER = {
-    "GK": 1, "CB": 2, "LB": 3, "RB": 4,
-    "DMF": 5, "CMF": 6, "AMF": 7, "LMF": 8, "RMF": 9,
-    "LWF": 10, "RWF": 11, "SS": 12, "CF": 13
-}
-
-POSITION_STYLE_ORDER = {
-    "Forward": 1,
-    "Midfielder": 2,
-    "Defender": 3,
-    "Goalkeeper": 4,
-}
 
 # ==========================================
 # FORMATION MODEL — eFootball Mobile Edit Position
@@ -2278,6 +2195,81 @@ def _parse_secondary_positions(raw):
         for pos in str(raw or '').replace(';', ',').replace('/', ',').split(',')
         if pos.strip()
     }
+
+
+def _weak_foot_value(text):
+    """Weak-foot label -> 1..4 (single parser for every squad mode)."""
+    value = str(text or '').strip().lower()
+    if any(key in value for key in ('regularly', 'very high', '4')):
+        return 4
+    if any(key in value for key in ('occasionally', 'high', '3')):
+        return 3
+    if any(key in value for key in ('medium', 'rarely', '2')):
+        return 2
+    return 1
+
+
+def _squad_numeric(row, *keys):
+    for key in keys:
+        raw = row.get(key) if hasattr(row, 'get') else None
+        if raw is None or (isinstance(raw, float) and raw != raw):
+            continue
+        try:
+            return float(re.sub(r'[^\d.-]', '', str(raw).replace(',', '.')) or 0)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
+
+
+def _squad_objective_score(row, sort_mode, effective_rating=None):
+    """Primary objective of a squad mode for one card (higher is better).
+
+    This is the single objective definition shared by preselection, XI +
+    bench selection, strongest-XI reassignment and formation comparison.
+    Rating is only a sub-point tie-break outside rating modes, so it is
+    deliberately not folded in here: formation preference must be compared
+    after the primary objective and before rating tie-breaks.
+    """
+    if effective_rating is None:
+        effective_rating = _squad_numeric(row, '_build_rating', 'Rating')
+    rating = float(effective_rating or 0)
+    if sort_mode in ('rating_desc', 'united_nations'):
+        return rating
+    if sort_mode == 'rating_asc':
+        return -rating
+    if sort_mode in ('height_desc', 'height_asc'):
+        value = _squad_numeric(row, 'Height_num', 'Height')
+        return value if sort_mode.endswith('desc') else -value
+    if sort_mode in ('weight_desc', 'weight_asc'):
+        value = _squad_numeric(row, 'Weight_num', 'Weight')
+        return value if sort_mode.endswith('desc') else -value
+    if sort_mode in ('age_desc', 'age_asc'):
+        value = _squad_numeric(row, 'Age_num', 'Age')
+        return value if sort_mode.endswith('desc') else -value
+    if sort_mode == 'ambidextrous':
+        accuracy = _weak_foot_value(row.get('Weak Foot Accuracy', ''))
+        usage = _weak_foot_value(row.get('Weak Foot Usage', ''))
+        tier = {4: 4 if usage == 4 else 3, 3: 2, 2: 1}.get(accuracy, 0)
+        return tier * 10000 + usage * 1000 + rating
+    if sort_mode == 'potw_only':
+        player_type = str(row.get('Player Type', '') or '').upper()
+        return (10000 if ('POTW' in player_type or 'TRENDING' in player_type) else 0) + rating
+    if sort_mode == 'random':
+        return float(row.get('_random_score', 0) or 0)
+    return rating
+
+
+def _max_possible_booster_rating(row):
+    """Highest rating a card can reach in any squad (preselection bound)."""
+    if _is_peak_booster_card(row):
+        return _peak_booster_rating(row)
+    values = [_squad_numeric(row, 'Rating')]
+    if _normalize_booster_type(row.get('Booster Type', 'None')) != 'None':
+        values.extend(
+            _squad_numeric(row, f'Booster Rating {tier}')
+            for tier in ('1-7', '8-10', '11-23')
+        )
+    return max(values)
 
 
 def _position_assignment_bonus(primary, secondary_positions, required_position):
@@ -2568,8 +2560,6 @@ def _mobile_pitch_layout(coords):
     return mobile, height
 
 
-def _mobile_pitch_coords(coords):
-    return _mobile_pitch_layout(coords)[0]
 
 
 def _build_edit_position_formations():
@@ -2597,24 +2587,34 @@ def _build_edit_position_formations():
 
 
 ALL_FORMATIONS, ALL_FORMATION_COORDS = _build_edit_position_formations()
+CUSTOM_FORMATION_NAMES = set()
+GENERATED_FORMATION_NAMES = tuple(ALL_FORMATIONS)
 
 
 def register_custom_formation(positions, coords=None):
-    """Return the generated name for a valid user-built Edit Position shape."""
+    """Register a user-built shape without mutating generated shapes.
+
+    Custom shapes live under their own name and are excluded from auto
+    formation scans and Randomize; only an explicit lock uses them.
+    Dragged coordinates therefore never overwrite a generated shape.
+    """
     if not is_valid_edit_position_formation(positions):
         return None
-    name = None
-    for existing_name, existing_positions in ALL_FORMATIONS.items():
-        if existing_positions == positions:
-            name = existing_name
-            break
-    if name is None:
-        name = formation_name_for_positions(positions, prefix='Custom')
-        ALL_FORMATIONS[name] = positions
-        ALL_FORMATION_COORDS[name] = _generated_formation_coords(positions)
+    base_name = formation_name_for_positions(positions, prefix='Custom')
+    name = base_name
+    suffix = 2
+    while name in ALL_FORMATIONS and (
+        ALL_FORMATIONS[name] != positions
+        or (coords and ALL_FORMATION_COORDS.get(name) != [(float(t), float(l)) for t, l in coords])
+    ):
+        name = f"{base_name} #{suffix}"
+        suffix += 1
+    ALL_FORMATIONS[name] = list(positions)
+    CUSTOM_FORMATION_NAMES.add(name)
     if coords and len(coords) == len(positions):
-        # Keep the exact spots the user dragged tokens to on the pitch.
         ALL_FORMATION_COORDS[name] = [(float(top), float(left)) for top, left in coords]
+    else:
+        ALL_FORMATION_COORDS.setdefault(name, _generated_formation_coords(positions))
     return name
 
 # ==========================================
@@ -2686,16 +2686,7 @@ def _get_player_boosted_rating(player_dict, nation_depth, club_depth, league_dep
     else:
         return base_rating
     
-    # Get boosted value based on tier (1-7, 8-10, 11-23)
-    if depth <= 7:
-        boosted = int(data.get('Booster Rating 1-7', 0))
-    elif depth <= 10:
-        boosted = int(data.get('Booster Rating 8-10', 0))
-    else:
-        boosted = int(data.get('Booster Rating 11-23', 0))
-    
-    # Return boosted rating if > 0, else base rating
-    return boosted if boosted > 0 else base_rating
+    return _booster_tier_rating(data, depth)
 
 
 
@@ -2709,8 +2700,6 @@ def _get_squad_total_boosted_rating(squad):
     return sum(rating for _, rating in final_ratings)
 
 
-def _get_squad_target_stat_score(squad, sort_mode):
-    return _get_squad_total_boosted_rating(squad)
 
 
 def _calculate_squad_final_ratings(squad):
@@ -2766,14 +2755,7 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
             data.get('Position') or player.get('Real_Position')
             or player.get('Position', '')
         ).strip().upper()
-        positions = {primary}
-        positions.update(
-            pos.strip().upper()
-            for pos in str(data.get('Secondary Positions', '') or '')
-            .replace(';', ',').replace('/', ',').split(',')
-            if pos.strip()
-        )
-        return primary, positions
+        return primary, {primary, *_parse_secondary_positions(data.get('Secondary Positions', ''))}
 
     info = [eligible_positions(player) for player in players]
     ratings = [float(player.get('Rating', 0) or 0) for player in players]
@@ -2828,9 +2810,11 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
 def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='rating_desc'):
     """Reassign the selected 23 into the strongest legal starting XI.
 
-    Booster tiers are determined by the complete 23-player squad, so this runs
-    after the final ratings have been applied. It never adds or removes a player;
-    it only promotes the highest-rated eligible players from the bench.
+    Booster tiers are determined by the complete 23-player squad, so this
+    runs after final ratings are applied. Selection uses the current mode
+    objective recomputed from final ratings -- never a stale Build_Score
+    from an earlier booster-depth iteration. It never adds or removes a
+    player; it only promotes eligible bench players.
     """
     valid_players = [
         player for player in squad
@@ -2839,63 +2823,34 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
     if not valid_players or not required_positions:
         return squad
 
-    big_penalty = 1e9
+    big_penalty = 1e12
     cost_matrix = np.full((len(valid_players), len(required_positions)), big_penalty)
-
-    def get_primary_and_secondary_positions(player):
-        data = player.get('Data', {}) or {}
-        primary = str(
-            data.get('Position') or player.get('Real_Position') or player.get('Position', '')
-        ).strip().upper()
-        secondary_raw = data.get('Secondary Positions', '')
-        secondary = [
-            pos.strip().upper() for pos in str(secondary_raw).split(',') if pos.strip()
-        ]
-        return primary, secondary
-
     player_positions = []
     for player_idx, player in enumerate(valid_players):
         data = player.get('Data', {}) or {}
-        primary, secondary = get_primary_and_secondary_positions(player)
+        primary = str(
+            data.get('Position') or player.get('Real_Position')
+            or player.get('Position', '')
+        ).strip().upper()
+        secondary = _parse_secondary_positions(data.get('Secondary Positions', ''))
         player_positions.append(primary)
-        eligible_positions = {primary, *secondary}
-        final_rating = int(player.get('Rating', 0) or 0)
-        build_score = float(player.get('Build_Score', player.get('Score', final_rating)))
-        selection_score = build_score if build_score != 0 else final_rating
-        if sort_mode == 'ambidextrous':
-            usage = str(data.get('Weak Foot Usage', '')).strip().lower()
-            accuracy = str(data.get('Weak Foot Accuracy', '')).strip().lower()
-
-            def weak_foot_value(text):
-                if any(value in text for value in ['regularly', 'very high']):
-                    return 4
-                if any(value in text for value in ['occasionally', 'high']):
-                    return 3
-                if any(value in text for value in ['medium', 'rarely']):
-                    return 2
-                return 1
-
-            usage_value = weak_foot_value(usage)
-            accuracy_value = weak_foot_value(accuracy)
-            if usage_value == 4 and accuracy_value == 4:
-                tier_priority = 4000000000
-            elif accuracy_value == 4:
-                tier_priority = 3000000000
-            elif accuracy_value == 3:
-                tier_priority = 2000000000
-            elif accuracy_value == 2:
-                tier_priority = 1000000000
-            else:
-                tier_priority = 0
-            selection_score = tier_priority + build_score + usage_value * 100
-
+        final_rating = float(player.get('Rating', 0) or 0)
+        if sort_mode == 'random':
+            selection_score = float(player.get('Score', 0) or 0)
+        else:
+            # Primary objective first, final rating as sub-point tie-break.
+            selection_score = (
+                _squad_objective_score(data, sort_mode, final_rating) * 1000
+                + final_rating
+                + (0.5 if str(data.get('Club', '')) == 'FC Barcelona'
+                   and sort_mode == 'rating_desc' else 0.0)
+            )
         for slot_idx, required_position in enumerate(required_positions):
-            if required_position in eligible_positions:
-                # Prefer the natural position only when final rating is
-                # identical; a primary CF who can play SS/AMF prefers SS.
-                assignment_bonus = _position_assignment_bonus(
-                    primary, secondary, required_position)
-                cost_matrix[player_idx, slot_idx] = -(selection_score + assignment_bonus)
+            if required_position in {primary, *secondary}:
+                cost_matrix[player_idx, slot_idx] = -(
+                    selection_score
+                    + _position_assignment_bonus(primary, secondary, required_position)
+                )
 
     try:
         row_indices, slot_indices = linear_sum_assignment(cost_matrix)
@@ -2907,7 +2862,6 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
     for player_idx, slot_idx in zip(row_indices, slot_indices):
         if cost_matrix[player_idx, slot_idx] >= big_penalty / 2:
             continue
-
         player = dict(valid_players[player_idx])
         player['Is_Starter'] = True
         player['Position'] = required_positions[slot_idx]
@@ -2918,13 +2872,9 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
     for slot_idx, required_position in enumerate(required_positions):
         if starters[slot_idx] is None:
             starters[slot_idx] = {
-                'Is_Starter': True,
-                'Position': required_position,
-                'Player': '---',
-                'Rating': 0,
-                'Type': 'N/A',
-                'Score': -9999,
-                'Image': None,
+                'Is_Starter': True, 'Position': required_position,
+                'Player': '---', 'Rating': 0, 'Type': 'N/A',
+                'Score': -9999, 'Image': None,
             }
 
     bench = []
@@ -2937,379 +2887,9 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
         player.pop('Real_Position', None)
         bench.append(player)
 
-    if sort_mode in ('rating_desc', 'united_nations'):
-        starters = _prefer_higher_rated_strikers_at_cf(starters, required_positions)
+    starters = _prefer_higher_rated_strikers_at_cf(starters, required_positions)
     return starters + bench
 
-
-def _beam_search_squad_optimization(pdf, required_positions, sort_mode, formation_name, beam_width=3, max_iterations=2):
-    """
-    Beam Search for squad optimization (OPTIMIZED for large pools).
-    
-    AGGRESSIVE OPTIMIZATION (2024-08):
-    - Reduced beam_width: 10 → 3 (explore fewer branches)
-    - Reduced iterations: 5 → 2 (shallow search)
-    - Reduced pre-filter: 20-30 → 5 (evaluate only top candidates)
-    - Added time limit: 60 seconds per formation (safety net)
-    
-    Search strategy:
-    1. Generate 5 diverse initial candidates using different priorities
-    2. For each iteration: replace only best candidates' weakest players with best pool alternatives
-    3. Evaluate entire squad using final total boosted rating (23 players)
-    4. Keep top 3 candidates and repeat
-    5. Return best squad found
-    
-    Preserves: position constraints, formation requirements, booster scope (23-player squad).
-    """
-    import copy
-    import time
-    ERROR_SCORE = -999999
-    TIME_LIMIT = 60  # Safety net: abort after 60 seconds
-    start_time = time.time()
-    unique_formation_positions = set(required_positions)
-
-    # Ensure every candidate row has the build-rating field used by score prioritization.
-    for col in ['Height_num', 'Weight_num', 'Age_num']:
-        if col not in pdf.columns:
-            pdf[col] = 0.0
-    if '_build_rating' not in pdf.columns:
-        pdf['_build_rating'] = pd.to_numeric(pdf['Rating'], errors='coerce').fillna(0)
-    
-    def _select_squad_hungarian(pdf_input):
-        """Hungarian Algorithm selection preserving position constraints."""
-        num_players = len(pdf_input)
-        num_slots = len(required_positions)
-        BIG_PENALTY = 1e9
-        cost_matrix = np.full((num_players, num_slots), BIG_PENALTY)
-
-        for p_idx, (idx, row) in enumerate(pdf_input.iterrows()):
-            p_main_pos = str(row['Position']).strip().upper()
-            p_sec_pos_list = [s.strip() for s in str(row.get('Secondary Positions', '')).split(',') if s.strip()]
-            full_pos_list = [p_main_pos] + p_sec_pos_list
-            score = row.get('Build_Score', ERROR_SCORE)
-            if score == ERROR_SCORE: 
-                continue
-
-            for s_idx, req_pos in enumerate(required_positions):
-                can_play = req_pos in full_pos_list
-                if can_play:
-                    main_pos_bonus = _position_assignment_bonus(
-                        p_main_pos, p_sec_pos_list, req_pos)
-                    cost_matrix[p_idx, s_idx] = -(score + main_pos_bonus)
-
-        try:
-            row_ind, col_ind = linear_sum_assignment(cost_matrix)
-        except Exception:
-            return None
-
-        fsquad = [None] * 11
-        used_idx = set()
-
-        for i in range(len(row_ind)):
-            p_idx = row_ind[i]
-            s_idx = col_ind[i]
-            if cost_matrix[p_idx, s_idx] < (BIG_PENALTY / 2):
-                row = pdf_input.iloc[p_idx]
-                pid = str(row.get('Player ID', '')).strip()
-                purl = str(row.get('Player URL', '')).strip()
-                if not pid and purl:
-                    m = re.search(r"(\d{14,})", purl)
-                    pid = m.group(1) if m else ""
-                img_url = f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None
-
-                fsquad[s_idx] = {
-                    "Is_Starter": True, "Position": required_positions[s_idx],
-                    "Real_Position": row['Position'], "Player": row['Player'],
-                    "Rating": row['Rating'], "Type": row['Player Type'], "Image": img_url,
-                    "Height": row.get('Height', ''), "Weight": row.get('Weight', ''),
-                    "Age": row.get('Age', ''), "Score": row['Build_Score'], "Data": row.to_dict()
-                }
-                used_idx.add(p_idx)
-
-        for i in range(11):
-            if fsquad[i] is None:
-                fsquad[i] = {"Is_Starter": True, "Position": required_positions[i], "Player": "---", "Rating": 0, "Type": "N/A", "Score": -9999, "Image": None}
-
-        return fsquad, used_idx
-    
-    def _build_full_squad_with_bench(starters, remaining_pool):
-        """Build full 23-man squad with bench using greedy approach."""
-        bench_picks = []
-        bench_pos_counts = {}
-        gk_on_bench_count = 0
-        MAX_BENCH = 12
-        
-        num_starting_cbs = required_positions.count('CB')
-        max_cb_subs_allowed = 3 if num_starting_cbs >= 3 else 2
-        
-        for _ in range(MAX_BENCH):
-            if remaining_pool.empty:
-                break
-            
-            # Fit formation + don't duplicate GK + respect CB limit
-            candidates = remaining_pool.copy()
-            pos_col = candidates['Position'].astype(str).str.strip().str.upper()
-            
-            if gk_on_bench_count >= 1:
-                candidates = candidates[pos_col != 'GK']
-            
-            cb_count = bench_pos_counts.get('CB', 0)
-            if cb_count >= max_cb_subs_allowed:
-                sec_pos_list = candidates.get('Secondary Positions', '').astype(str).str.split(',')
-                candidates = candidates[~((pos_col == 'CB') & ~sec_pos_list.str.contains('CB', na=False))]
-            
-            if candidates.empty:
-                break
-            
-            # Pick best by Build_Score
-            best_pick = candidates.nlargest(1, 'Build_Score').iloc[0]
-            bench_picks.append(best_pick)
-            
-            picked_pos = str(best_pick['Position']).strip().upper()
-            bench_pos_counts[picked_pos] = bench_pos_counts.get(picked_pos, 0) + 1
-            if picked_pos == 'GK':
-                gk_on_bench_count += 1
-            
-            remaining_pool = remaining_pool.drop(best_pick.name)
-        
-        # Fill remaining slots
-        while len(bench_picks) < 12 and not remaining_pool.empty:
-            top = remaining_pool.iloc[0]
-            bench_picks.append(top)
-            remaining_pool = remaining_pool.iloc[1:]
-        
-        # Convert to squad dict
-        fsquad = starters.copy() if isinstance(starters, list) else [s for s in starters]
-        for row in bench_picks:
-            pid = str(row.get('Player ID', '')).strip()
-            purl = str(row.get('Player URL', '')).strip()
-            if not pid and purl:
-                m = re.search(r"(\d{14,})", purl)
-                pid = m.group(1) if m else ""
-            img_url = f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None
-
-            fsquad.append({
-                "Is_Starter": False, "Position": row['Position'], "Player": row['Player'],
-                "Rating": row['Rating'], "Type": row['Player Type'], "Image": img_url,
-                "Height": row.get('Height', ''), "Weight": row.get('Weight', ''), "Age": row.get('Age', ''),
-                "Score": row['Build_Score'], "Data": row.to_dict()
-            })
-        
-        return fsquad
-    
-    # === BEAM SEARCH MAIN LOOP ===
-    candidates = []  # List of (objective_score, full_squad)
-
-    def _resolve_generic_sort_field(mode_name):
-        if mode_name in ['rating_desc', 'rating_asc']:
-            return 'Rating', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['height_desc', 'height_asc']:
-            return 'Height_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['weight_desc', 'weight_asc']:
-            return 'Weight_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['age_desc', 'age_asc']:
-            return 'Age_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if '_' in mode_name:
-            field, direction = mode_name.rsplit('_', 1)
-            field = field.lower()
-            return field, direction.lower()
-        return None, 'desc'
-
-    def _score_with_priority(row, priority_mode='rating'):
-        eff_rating = row.get('_build_rating', row.get('Rating', 0))
-        nation = str(row.get('Nation', '')).strip()
-        club = str(row.get('Club', '')).strip()
-        league = str(row.get('League', '')).strip()
-        booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
-
-        field_name, direction = _resolve_generic_sort_field(sort_mode)
-        max_value = float(row.get('_sort_field_max', 1000.0) or 1000.0)
-        rating_bonus = eff_rating / 100000.0
-
-        if sort_mode == 'rating_desc':
-            base = eff_rating
-        elif sort_mode == 'rating_asc':
-            base = max(1.0, max_value - eff_rating) + rating_bonus
-        elif sort_mode == 'height_desc':
-            base = row.get('Height_num', 0) + rating_bonus
-        elif sort_mode == 'height_asc':
-            base = max(1.0, max_value - row.get('Height_num', 0)) + rating_bonus
-        elif sort_mode == 'weight_desc':
-            base = row.get('Weight_num', 0) + rating_bonus
-        elif sort_mode == 'weight_asc':
-            base = max(1.0, max_value - row.get('Weight_num', 0)) + rating_bonus
-        elif sort_mode == 'age_desc':
-            base = row.get('Age_num', 0) + rating_bonus
-        elif sort_mode == 'age_asc':
-            base = max(1.0, max_value - row.get('Age_num', 0)) + rating_bonus
-        elif sort_mode == 'ambidextrous':
-            base = eff_rating
-        elif field_name is not None:
-            raw_val = row.get(field_name)
-            if raw_val is None:
-                raw_val = row.get(field_name.replace('_', ' '))
-            if raw_val is None:
-                raw_val = row.get(field_name.upper())
-            try:
-                val = float(re.sub(r'[^\d.]', '', str(raw_val).replace(',', '.')))
-            except (ValueError, TypeError):
-                val = 0.0
-            if direction == 'desc':
-                base = val + rating_bonus
-            else:
-                base = max(1.0, max_value - val) + rating_bonus
-        else:
-            base = eff_rating
-
-        if priority_mode == 'nation_synergy':
-            return base + (500 if nation else 0)
-        elif priority_mode == 'club_synergy':
-            return base + (300 if club else 0)
-        elif priority_mode == 'league_synergy':
-            return base + (200 if league else 0)
-        elif priority_mode == 'booster_first':
-            return base + (1000 if booster_type != 'None' else 0)
-        else:
-            return base
-    
-    # Generate diverse initial candidates with different priority strategies
-    priority_strategies = ['rating', 'nation_synergy', 'club_synergy', 'league_synergy', 'booster_first']
-    for priority in priority_strategies:
-        test_pdf = pdf.copy()
-        test_pdf['Build_Score'] = test_pdf.apply(
-            lambda row: _score_with_priority(row, priority_mode=priority), axis=1
-        )
-        
-        result = _select_squad_hungarian(test_pdf)
-        if result is None:
-            continue
-        
-        starters, used_idx = result
-        remaining = test_pdf[~test_pdf.index.isin(used_idx)].copy()
-        full_squad = _build_full_squad_with_bench(starters, remaining)
-        
-        total_rating = _get_squad_target_stat_score(full_squad, sort_mode)
-        candidates.append((total_rating, copy.deepcopy(full_squad)))
-    
-    # Helper: Calculate cheap replacement score (pre-filter)
-    def _cheap_replacement_score(out_player, in_player, current_squad):
-        """
-        Quick estimate of replacement benefit without full evaluation.
-        Only considers base rating diff and booster type presence.
-        Not exact, but fast for filtering.
-        """
-        base_diff = in_player.get('Rating', 0) - out_player.get('Rating', 0)
-        in_booster = _normalize_booster_type(in_player.get('Booster Type', 'None'))
-        out_booster = _normalize_booster_type(out_player.get('Booster Type', 'None'))
-        booster_bonus = 100 if in_booster != 'None' else 0
-        booster_penalty = -50 if out_booster != 'None' else 0
-        return base_diff + booster_bonus + booster_penalty
-    
-    # Keep top K and iterate
-    for iteration in range(max_iterations):
-        # SAFETY NET: Abort if taking too long
-        if time.time() - start_time > TIME_LIMIT:
-            print(f"⏱️  Beam search timeout ({TIME_LIMIT}s) - returning best found so far")
-            break
-        
-        if not candidates:
-            break
-        
-        # Sort by total boosted rating (descending)
-        candidates.sort(key=lambda x: x[0], reverse=True)
-        candidates = candidates[:beam_width]
-        
-        new_candidates = []
-        
-        for total_rating, squad in candidates:
-            # OPTIMIZATION: Only try replacing bottom-10% rated players (not all 23)
-            squad_with_ratings = [(i, p, _get_player_boosted_rating(p, *_calculate_squad_depths(squad))) 
-                                  for i, p in enumerate(squad) if p['Player'] != '---']
-            squad_with_ratings.sort(key=lambda x: x[2])  # Sort by rating ascending
-            
-            # Only optimize weakest 30% of squad (most likely to improve)
-            candidates_to_try = squad_with_ratings[:max(2, len(squad_with_ratings) // 3)]
-            
-            # Generate replacement moves: weak squad players vs best pool players
-            squad_player_names = {p.get('Player') for p in squad if p.get('Player') != '---'}
-            pool_available = pdf[~pdf['Player'].isin(squad_player_names)].copy()
-            
-            if pool_available.empty:
-                new_candidates.append((total_rating, copy.deepcopy(squad)))
-                continue
-            
-            replacement_candidates = []
-            
-            # Try replacing ONLY weakest squad players with ONLY best pool players
-            for squad_idx, squad_player, _ in candidates_to_try:
-                squad_pos = squad_player.get('Position', '').strip().upper()
-                
-                # Only consider top 20 pool players by rating for each position
-                pool_for_pos = pool_available[
-                    pool_available['Position'].astype(str).str.strip().str.upper() == squad_pos
-                ].nlargest(20, 'Rating')
-                
-                for _, pool_player in pool_for_pos.iterrows():
-                    cheap_score = _cheap_replacement_score(squad_player, pool_player, squad)
-                    replacement_candidates.append((cheap_score, squad_idx, pool_player))
-            
-            # Sort by cheap score and keep VERY TOP few for full evaluation
-            replacement_candidates.sort(reverse=True, key=lambda x: x[0])
-            top_n_replacements = min(len(replacement_candidates), 5)  # AGGRESSIVE: only 5, not 20-30
-            
-            # Full evaluation only for top candidates
-            for cheap_score, squad_idx, pool_player in replacement_candidates[:top_n_replacements]:
-                new_squad = copy.deepcopy(squad)
-                
-                # Convert pool_player row to squad player dict
-                pid = str(pool_player.get('Player ID', '')).strip()
-                purl = str(pool_player.get('Player URL', '')).strip()
-                if not pid and purl:
-                    m = re.search(r"(\d{14,})", purl)
-                    pid = m.group(1) if m else ""
-                img_url = f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None
-                
-                replacement_dict = {
-                    "Is_Starter": new_squad[squad_idx]['Is_Starter'],
-                    "Position": new_squad[squad_idx]['Position'],
-                    "Real_Position": pool_player['Position'],
-                    "Player": pool_player['Player'],
-                    "Rating": pool_player['Rating'],
-                    "Type": pool_player['Player Type'],
-                    "Image": img_url,
-                    "Height": pool_player.get('Height', ''),
-                    "Weight": pool_player.get('Weight', ''),
-                    "Age": pool_player.get('Age', ''),
-                    "Score": pool_player.get('Build_Score', 0),
-                    "Data": pool_player.to_dict()
-                }
-                
-                new_squad[squad_idx] = replacement_dict
-                
-                # Full boosted evaluation
-                new_rating = _get_squad_target_stat_score(new_squad, sort_mode)
-                new_candidates.append((new_rating, copy.deepcopy(new_squad)))
-        
-        # Add original top candidates (keep diversity across iterations)
-        for total_rating, squad in candidates[:beam_width]:
-            new_candidates.append((total_rating, copy.deepcopy(squad)))
-        
-        if not new_candidates:
-            break
-        
-        candidates = new_candidates
-    
-    # Return best squad found
-    if candidates:
-        candidates.sort(key=lambda x: x[0], reverse=True)
-        return candidates[0][1]
-    
-    return None
-
-
-# ==========================================
-# CẬP NHẬT LOGIC: AUTO BUILD
-# ==========================================
 
 def _pool_eligible_positions(df, filter_col=None, filter_val=None):
     pool_df = df.copy()
@@ -3317,19 +2897,17 @@ def _pool_eligible_positions(df, filter_col=None, filter_val=None):
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
     if pool_df.empty:
         return []
-    pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
-    if len(pool_df) < 23:
-        return []
-    eligible_positions = []
+    # One entry per player, unioning positions across all his cards:
+    # deduping to the first card could declare a shape infeasible even
+    # though another version of the same player fits a slot.
+    by_player = {}
     for _, row in pool_df.iterrows():
-        positions = {str(row.get('Position', '')).strip().upper()}
-        positions.update(
-            pos.strip().upper()
-            for pos in str(row.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
-            if pos.strip()
-        )
-        eligible_positions.append(positions)
-    return eligible_positions
+        positions = {str(row.get('Position', '')).strip().upper(),
+                     *_parse_secondary_positions(row.get('Secondary Positions', ''))}
+        by_player.setdefault(str(row.get('Player', '')).strip(), set()).update(positions)
+    if len(by_player) < 23:
+        return []
+    return list(by_player.values())
 
 
 def _formation_is_feasible(required_positions, eligible_positions):
@@ -3376,7 +2954,7 @@ def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=
     eligible_positions = _pool_eligible_positions(df, filter_col, filter_val)
     if not eligible_positions:
         return None
-    names = [name for name in ALL_FORMATIONS if name != exclude]
+    names = [name for name in GENERATED_FORMATION_NAMES if name != exclude]
     random.Random(seed).shuffle(names)
     for name in names:
         if _formation_is_feasible(ALL_FORMATIONS[name], eligible_positions):
@@ -3403,13 +2981,8 @@ def _plan_second_half(squad, required_positions, seed=None, swap_count=5):
 
     def eligible_positions(player):
         data = player.get('Data', {}) or {}
-        positions = {primary_position(player)}
-        positions.update(
-            pos.strip().upper()
-            for pos in str(data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
-            if pos.strip()
-        )
-        return positions
+        return {primary_position(player),
+                *_parse_secondary_positions(data.get('Secondary Positions', ''))}
 
     rng = random.Random(seed)
     # Goalkeeper plays the whole match: never plan a GK substitution.
@@ -3487,60 +3060,19 @@ def second_half_replacements(squad, required_positions, seed=None, swap_count=5)
         swaps.append((promoted.get('Player'), starters[slot_idx].get('Player'), required_positions[slot_idx]))
     return replacements, swaps
 
-
-def apply_second_half_swaps(squad, required_positions, seed=None, swap_count=5):
-    """Promote random bench players into random starter slots for the second half.
-
-    Exactly ``swap_count`` bench players enter the starting XI and the starters
-    they replace move to the bench, provided a position-valid matching exists.
-    Returns ``(new_squad, swaps)`` where each swap is
-    ``(bench_player_name, starter_player_name, position)``.
-    """
-    plan = _plan_second_half(squad, required_positions, seed=seed, swap_count=swap_count)
-    if plan is None:
-        return squad, []
-    starters, bench, promoted_by_slot = plan
-    promoted_names = {player.get('Player') for player in promoted_by_slot.values()}
-    new_starters = []
-    demoted = []
-    swaps = []
-    for slot_idx, starter in enumerate(starters):
-        promoted = promoted_by_slot.get(slot_idx)
-        if promoted is None:
-            new_starters.append(dict(starter))
-            continue
-        promoted_copy = dict(promoted)
-        promoted_copy['Is_Starter'] = True
-        promoted_copy['Position'] = required_positions[slot_idx]
-        promoted_copy['Real_Position'] = _primary_position_of(promoted)
-        promoted_copy['Second_Half_Status'] = 'IN'
-        new_starters.append(promoted_copy)
-
-        demoted_copy = dict(starter)
-        demoted_copy['Is_Starter'] = False
-        demoted_copy['Position'] = _primary_position_of(starter)
-        demoted_copy.pop('Real_Position', None)
-        demoted_copy['Second_Half_Status'] = 'OUT'
-        demoted.append(demoted_copy)
-        swaps.append((promoted.get('Player'), starter.get('Player'), required_positions[slot_idx]))
-
-    remaining_bench = [dict(player) for player in bench if player.get('Player') not in promoted_names]
-    return new_starters + demoted + remaining_bench, swaps
-
-
 def _united_nations_effective_rating(row):
     """Final rating of a card inside a United Nations squad.
 
     At most one player per nation is selected, so every depth key the
     booster tiers use -- nation, (club, nation) and (league, nation) --
     has depth exactly 1. Peak squad-link cards keep their peak rating
-    (the standing Top-23 rule); other Club/League booster cards land on
+    (the standing Top-23 rule); other National/Club/League booster cards land on
     their 1-7 tier. The value is therefore fixed before selection, which
     is what makes an exact XI+bench optimisation possible.
     """
     if _is_peak_booster_card(row):
         return _peak_booster_rating(row)
-    if _normalize_booster_type(row.get('Booster Type', 'None')) in ('Club', 'League'):
+    if _normalize_booster_type(row.get('Booster Type', 'None')) in ('National', 'Club', 'League'):
         try:
             tier = int(float(row.get('Booster Rating 1-7', 0) or 0))
         except (TypeError, ValueError):
@@ -3718,526 +3250,405 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
     }
 
 
+def _squad_candidates(pool_df, sort_mode, rating_values=None):
+    """Candidate cards for exact squad assignment; duplicates are kept.
+
+    Keeping every card (instead of pre-deduping by highest rating) lets a
+    lower-rated version win when it fits the objective or a needed slot;
+    the solver constraint below enforces one card per player.
+    """
+    candidates = []
+    for row_pos in range(len(pool_df)):
+        row = pool_df.iloc[row_pos]
+        primary = str(row.get('Position', '') or '').strip().upper()
+        secondary = _parse_secondary_positions(row.get('Secondary Positions', ''))
+        rating = (
+            float(rating_values[row_pos]) if rating_values is not None
+            else float(row.get('_build_rating', row.get('Rating', 0)) or 0)
+        )
+        try:
+            epic_priority = int(float(row.get('Epic_Priority', 1) or 1))
+        except (TypeError, ValueError):
+            epic_priority = 1
+        candidates.append({
+            'row_pos': row_pos,
+            'player': str(row.get('Player', '') or '').strip(),
+            'primary': primary,
+            'secondary': secondary,
+            'eligible': {primary, *secondary} - {''},
+            'rating': rating,
+            'score': _squad_objective_score(row, sort_mode, rating),
+            'secondary_score': rating
+                + (0.5 if sort_mode == 'rating_desc'
+                   and str(row.get('Club', '')) == 'FC Barcelona' else 0.0)
+                + (0.25 if epic_priority == 0 else 0.0),
+        })
+    return candidates
+
+
+def _solve_squad_assignment(candidates, required_positions, sort_mode,
+                            bench_slots=12):
+    """Exact XI (+ bench) assignment maximising the mode objective.
+
+    Lexicographic by coefficient scale: fill starter slots, then XI
+    primary objective, then bench primary objective, then rating
+    tie-breaks and natural-position bonus. Constraints: one card per
+    player, one player per slot, bench cards must fit a formation
+    position (strict fit), at most one bench GK, and the standing
+    bench-CB cap in Height/Weight modes. No diversity/fit bonuses are
+    added to the objective.
+    """
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    from scipy.sparse import coo_matrix
+
+    formation_positions = set(required_positions)
+    variables = []
+    coefficients = []
+    for cand_idx, cand in enumerate(candidates):
+        for slot_idx, required in enumerate(required_positions):
+            if required in cand['eligible']:
+                variables.append(('starter', cand_idx, slot_idx))
+                coefficients.append(-(
+                    100_000_000_000
+                    + cand['score'] * 100_000_000
+                    + cand['secondary_score'] * 10
+                    + _position_assignment_bonus(
+                        cand['primary'], cand['secondary'], required)
+                ))
+        if bench_slots and cand['eligible'] & formation_positions:
+            variables.append(('bench', cand_idx, -1))
+            coefficients.append(-(
+                2_000_000
+                + cand['score'] * 100
+                + cand['secondary_score'] * 0.01
+                + (0.001 if cand['primary'] in formation_positions else 0.0)
+            ))
+    if not variables:
+        return None
+
+    constraint_rows, constraint_cols, upper_bounds = [], [], []
+
+    def add_constraint(var_indices, upper):
+        if not var_indices:
+            return
+        row_idx = len(upper_bounds)
+        constraint_rows.extend([row_idx] * len(var_indices))
+        constraint_cols.extend(var_indices)
+        upper_bounds.append(float(upper))
+
+    by_player, by_slot, bench_vars, bench_gk_vars, bench_cb_vars = {}, {}, [], [], []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        cand = candidates[cand_idx]
+        if cand['player']:
+            by_player.setdefault(cand['player'], []).append(var_idx)
+        if kind == 'starter':
+            by_slot.setdefault(slot_idx, []).append(var_idx)
+        else:
+            bench_vars.append(var_idx)
+            if cand['primary'] == 'GK':
+                bench_gk_vars.append(var_idx)
+            if cand['primary'] == 'CB':
+                bench_cb_vars.append(var_idx)
+    for var_indices in by_player.values():
+        add_constraint(var_indices, 1)
+    for var_indices in by_slot.values():
+        add_constraint(var_indices, 1)
+    if bench_slots:
+        add_constraint(bench_vars, bench_slots)
+        add_constraint(bench_gk_vars, 1)
+        if any(key in sort_mode for key in ('height', 'weight')):
+            add_constraint(
+                bench_cb_vars,
+                3 if required_positions.count('CB') >= 3 else 2,
+            )
+
+    matrix = coo_matrix(
+        ([1.0] * len(constraint_rows), (constraint_rows, constraint_cols)),
+        shape=(len(upper_bounds), len(variables)),
+    )
+    result = milp(
+        c=np.array(coefficients, dtype=float),
+        integrality=np.ones(len(variables)),
+        bounds=Bounds(0, 1),
+        constraints=LinearConstraint(
+            matrix, lb=-np.inf, ub=np.array(upper_bounds, dtype=float)),
+    )
+    if not result.success or result.x is None:
+        return None
+
+    starters = [None] * len(required_positions)
+    bench = []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        if result.x[var_idx] < 0.5:
+            continue
+        if kind == 'starter':
+            starters[slot_idx] = cand_idx
+        else:
+            bench.append(cand_idx)
+    bench.sort(key=lambda idx: (-candidates[idx]['score'],
+                                -candidates[idx]['rating'],
+                                candidates[idx]['player']))
+    return {
+        'starters': starters,
+        'bench': bench,
+        'missing': sum(1 for cand_idx in starters if cand_idx is None),
+        'xi_score': sum(candidates[i]['score'] for i in starters if i is not None),
+        'bench_score': sum(candidates[i]['score'] for i in bench),
+        'secondary_score': sum(
+            candidates[i]['secondary_score'] for i in starters if i is not None),
+        'primary_bonus': sum(
+            _position_assignment_bonus(
+                candidates[cand_idx]['primary'],
+                candidates[cand_idx]['secondary'],
+                required_positions[slot_idx],
+            )
+            for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+        ),
+        'cf_primary_at_amf': sum(
+            1 for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+            and required_positions[slot_idx] == 'AMF'
+            and candidates[cand_idx]['primary'] == 'CF'
+            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']
+        ),
+    }
+
+
 def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None):
+    """Build the objective-maximal XI + bench for one formation.
+
+    Every card is a candidate (no rating-first dedupe); the exact solver
+    enforces one card per player. Booster depth depends on the selected
+    23, so selection iterates to a fixed point and, if it cycles, keeps
+    the best squad encountered rather than the last one.
     """
-    Tự động xây dựng đội hình tối ưu.
-    CẬP NHẬT:
-    1. Luật Anti-Spam CB ĐỘNG:
-       - Sơ đồ 2 CB đá chính -> Max 2 CB dự bị.
-       - Sơ đồ 3 CB đá chính (3HV/5HV) -> Max 3 CB dự bị.
-    2. Luật Strict Fit: Dự bị bắt buộc phải đá được 1 trong các vị trí của sơ đồ.
-    """
-    # 1. CHUẨN HÓA DỮ LIỆU
     pool_df = df.copy()
 
     def clean_and_to_num(val):
-        if pd.isna(val) or str(val).strip() == "": return 0.0
+        if pd.isna(val) or str(val).strip() == "":
+            return 0.0
         cleaned = re.sub(r'[^\d.]', '', str(val).replace(',', '.'))
-        try: return float(cleaned)
-        except ValueError: return 0.0
+        try:
+            return float(cleaned)
+        except ValueError:
+            return 0.0
 
-    if 'Height' in pool_df.columns: pool_df['Height_num'] = pool_df['Height'].apply(clean_and_to_num)
-    else: pool_df['Height_num'] = 0.0
+    for column, numeric in (('Height', 'Height_num'), ('Weight', 'Weight_num')):
+        pool_df[numeric] = (
+            pool_df[column].apply(clean_and_to_num)
+            if column in pool_df.columns else 0.0
+        )
+    pool_df['Age_num'] = (
+        pool_df['Age'].apply(clean_and_to_num)
+        if 'Age' in pool_df.columns else 99.0
+    )
+    if 'Secondary Positions' not in pool_df.columns:
+        pool_df['Secondary Positions'] = ""
+    else:
+        pool_df['Secondary Positions'] = (
+            pool_df['Secondary Positions'].fillna("").astype(str)
+            .str.upper().str.strip()
+        )
 
-    if 'Weight' in pool_df.columns: pool_df['Weight_num'] = pool_df['Weight'].apply(clean_and_to_num)
-    else: pool_df['Weight_num'] = 0.0
-
-    if 'Age' in pool_df.columns: pool_df['Age_num'] = pool_df['Age'].apply(clean_and_to_num)
-    else: pool_df['Age_num'] = 99.0
-
-    if 'Secondary Positions' not in pool_df.columns: pool_df['Secondary Positions'] = ""
-    else: pool_df['Secondary Positions'] = pool_df['Secondary Positions'].fillna("").astype(str).str.upper().str.strip()
-
-    # 2. LỌC DỮ LIỆU
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
-    if pool_df.empty: return []
-
-    # Start from each card's base rating. Booster ratings depend on the 23 players
-    # that are actually selected, so collection-wide effective ratings are not a
-    # valid objective for the first squad build.
-    if sort_mode == 'united_nations':
-        # Fixed final rating inside a one-per-nation squad (see
-        # _united_nations_effective_rating); the exact solver below
-        # maximises XI then bench over every card of every nation.
-        pool_df['_build_rating'] = pool_df.apply(
-            _united_nations_effective_rating, axis=1)
-    else:
-        pool_df['_build_rating'] = pool_df.apply(
-            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r) else r['Rating'], axis=1)
-
-    if sort_mode == 'random':
-        # Randomize both which card is kept for duplicate names and player priority.
-        pool_df = pool_df.sample(frac=1, random_state=random_seed)
-        pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
-        pool_df = pool_df.reset_index(drop=True)
-        rng = random.Random(random_seed)
-        pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
-    else:
-        # Sort sơ bộ. United Nations keeps every card: locking in each
-        # nation's highest card (or each player's highest card) before
-        # looking at the formation threw away representatives who fit
-        # the slots, so the one-per-nation choice is made by the exact
-        # solver in _select_squad instead of a pre-filter.
-        pool_df = pool_df.sort_values(['_build_rating', 'Epic_Priority'], ascending=[False, True])
-        if sort_mode != 'united_nations':
-            pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first')
-        pool_df = pool_df.reset_index(drop=True)
+    if pool_df.empty:
+        return []
 
     required_positions = ALL_FORMATIONS.get(formation_name, [])
     if not required_positions:
         return []
-    unique_formation_positions = set(required_positions)
 
-    # 3. HỆ THỐNG TÍNH ĐIỂM (SCORING)
-    ERROR_SCORE = -999999
+    if sort_mode == 'united_nations':
+        pool_df['_build_rating'] = pool_df.apply(
+            _united_nations_effective_rating, axis=1)
+    else:
+        pool_df['_build_rating'] = pool_df.apply(
+            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r)
+            else r['Rating'], axis=1)
 
-    def _resolve_sort_field(mode_name):
-        if mode_name in ['rating_desc', 'rating_asc']:
-            return 'Rating', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['height_desc', 'height_asc']:
-            return 'Height_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['weight_desc', 'weight_asc']:
-            return 'Weight_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if mode_name in ['age_desc', 'age_asc']:
-            return 'Age_num', 'desc' if mode_name.endswith('desc') else 'asc'
-        if '_' in mode_name:
-            field, direction = mode_name.rsplit('_', 1)
-            return field.lower(), direction.lower()
-        return None, 'desc'
+    rng = random.Random(random_seed)
+    pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
+    pool_df = pool_df.sort_values(
+        ['_build_rating', 'Epic_Priority'], ascending=[False, True]
+    ).reset_index(drop=True)
 
-    def calculate_score(row):
-        eff_rating = row['_build_rating']
-        rating_bonus = eff_rating / 100000.0
+    def player_dict(row, is_starter, slot_idx=None):
+        pid = str(row.get('Player ID', '')).strip()
+        purl = str(row.get('Player URL', '')).strip()
+        if not pid and purl:
+            match = re.search(r'(\d{14,})', purl)
+            pid = match.group(1) if match else ""
+        return {
+            "Is_Starter": is_starter,
+            "Position": required_positions[slot_idx] if is_starter else row['Position'],
+            "Real_Position": row['Position'],
+            "Player": row['Player'],
+            "Rating": row['Rating'], "Type": row['Player Type'],
+            "Image": f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None,
+            "Height": row.get('Height', ''), "Weight": row.get('Weight', ''),
+            "Age": row.get('Age', ''),
+            "Score": _squad_objective_score(
+                row, sort_mode, float(row.get('_build_rating', row['Rating']) or 0)),
+            "Data": row.to_dict(),
+        }
 
-        if sort_mode == 'random':
-            return row.get('_random_score', 0.0)
-        elif sort_mode == 'rating_desc':
-            return eff_rating
-        elif sort_mode == 'rating_asc':
-            return max(1.0, 1000.0 - eff_rating) + rating_bonus
-        elif sort_mode == 'height_desc':
-            return row['Height_num'] + rating_bonus
-        elif sort_mode == 'height_asc':
-            return max(1.0, 250.0 - row['Height_num']) + rating_bonus
-        elif sort_mode == 'weight_desc':
-            return row['Weight_num'] + rating_bonus
-        elif sort_mode == 'weight_asc':
-            return max(1.0, 150.0 - row['Weight_num']) + rating_bonus
-        elif sort_mode == 'age_desc':
-            return row['Age_num'] + rating_bonus
-        elif sort_mode == 'age_asc':
-            return max(1.0, 100.0 - row['Age_num']) + rating_bonus
-        elif sort_mode == 'ambidextrous':
-            def get_wf_val(text):
-                t = str(text).strip().lower()
-                if any(k in t for k in ['regularly', 'very high', '4']): return 4
-                if any(k in t for k in ['occasionally', 'high', '3']): return 3
-                if any(k in t for k in ['medium', 'rarely', '2']): return 2
-                return 1
-            u_val = get_wf_val(row.get('Weak Foot Usage', ''))
-            a_val = get_wf_val(row.get('Weak Foot Accuracy', ''))
-            tier_score = 0
-            if a_val == 4 and u_val == 4: tier_score = 50000
-            elif a_val == 4: tier_score = 40000
-            elif a_val == 3: tier_score = 30000
-            elif a_val == 2: tier_score = 20000
-            sub_tier_bonus = u_val * 100
-            tier_priority = tier_score * 100000
-            return tier_priority + eff_rating + sub_tier_bonus
-        elif sort_mode == 'potw_only':
-            ptype = str(row.get('Player Type', '')).upper()
-            is_potw = 'POTW' in ptype or 'TRENDING' in ptype
-            return (10000 if is_potw else 0) + eff_rating
-        elif sort_mode == 'united_nations':
-            # Rating objective. This branch must stay ahead of the
-            # generic '_' branch below, which used to parse the mode
-            # name as field 'united' / direction 'nations' and reduced
-            # every card to ~1 + rating/100000.
-            return eff_rating
-        elif '_' in sort_mode:
-            field, direction = _resolve_sort_field(sort_mode)
-            if field is None:
-                return eff_rating
-            if field in ['height_num', 'weight_num', 'age_num']:
-                val = row.get(field, 0.0)
+    def squad_from_solution(candidates, solution):
+        squad = []
+        used_players = set()
+        for slot_idx, cand_idx in enumerate(solution['starters']):
+            if cand_idx is None:
+                squad.append({
+                    "Is_Starter": True,
+                    "Position": required_positions[slot_idx],
+                    "Player": "---", "Rating": 0, "Type": "N/A",
+                    "Score": -9999, "Image": None,
+                })
             else:
-                raw_val = row.get(field)
-                if raw_val is None:
-                    raw_val = row.get(field.replace('_', ' '))
-                if raw_val is None:
-                    raw_val = row.get(field.upper())
-                try:
-                    val = float(re.sub(r'[^\d.]', '', str(raw_val).replace(',', '.')))
-                except (ValueError, TypeError):
-                    val = 0.0
+                cand = candidates[cand_idx]
+                used_players.add(cand['player'])
+                squad.append(player_dict(
+                    pool_df.iloc[cand['row_pos']], True, slot_idx))
+        bench_count = 0
+        for cand_idx in solution['bench']:
+            cand = candidates[cand_idx]
+            used_players.add(cand['player'])
+            squad.append(player_dict(pool_df.iloc[cand['row_pos']], False))
+            bench_count += 1
+        if bench_count < 12:
+            # Strict-fit pool exhausted: fill remaining bench places by
+            # objective (standing fallback), still one card per player.
+            for cand in sorted(
+                    candidates,
+                    key=lambda c: (-c['score'], -c['rating'], c['player'])):
+                if bench_count >= 12:
+                    break
+                if cand['player'] in used_players:
+                    continue
+                used_players.add(cand['player'])
+                squad.append(player_dict(pool_df.iloc[cand['row_pos']], False))
+                bench_count += 1
+        return squad
 
-            scale = max(1.0, float(row.get('_sort_field_max', max(val, 1.0))))
-            if direction == 'desc':
-                return val + rating_bonus
-            return max(1.0, scale - val) + rating_bonus
+    if sort_mode == 'united_nations':
+        candidates = _united_nations_candidates(pool_df)
+        solution = _solve_united_nations_assignment(
+            candidates, required_positions)
+        if solution is None:
+            return []
+        # United Nations candidates carry final rating as their score.
+        for cand in candidates:
+            cand['score'] = cand['rating']
+        squad = squad_from_solution(candidates, solution)
+        boosted = apply_squad_national_boosters(squad)
+        return prioritize_strongest_starting_xi(
+            boosted, required_positions, sort_mode=sort_mode)
 
-    def _select_squad(pdf):
-        if sort_mode == 'united_nations':
-            candidates = _united_nations_candidates(pdf)
-            solution = _solve_united_nations_assignment(
-                candidates, required_positions)
-            if solution is None:
-                return [], pdf
+    def squad_quality(squad):
+        starters = [p for p in squad if p.get('Is_Starter')
+                    and p.get('Player') != '---']
+        bench = [p for p in squad if not p.get('Is_Starter')
+                 and p.get('Player') != '---']
+        def primary_total(players):
+            if sort_mode == 'random':
+                return sum(float(p.get('Score', 0) or 0) for p in players)
+            return sum(
+                _squad_objective_score(
+                    p.get('Data', {}), sort_mode, float(p.get('Rating', 0) or 0))
+                for p in players
+            )
+        return (
+            -sum(1 for p in squad if p.get('Is_Starter')
+                 and p.get('Player') == '---'),
+            primary_total(starters),
+            primary_total(bench),
+            sum(float(p.get('Rating', 0) or 0) for p in starters),
+            sum(float(p.get('Rating', 0) or 0) for p in bench),
+        )
 
-            def _un_player_dict(cand_idx, is_starter, slot_idx=None):
-                row = pdf.iloc[candidates[cand_idx]['row_pos']]
-                pid = str(row.get('Player ID', '')).strip()
-                purl = str(row.get('Player URL', '')).strip()
-                if not pid and purl:
-                    m = re.search(r'(\d{14,})', purl)
-                    pid = m.group(1) if m else ""
-                return {
-                    "Is_Starter": is_starter,
-                    "Position": (required_positions[slot_idx] if is_starter
-                                 else row['Position']),
-                    "Real_Position": row['Position'],
-                    "Player": row['Player'],
-                    "Rating": row['Rating'], "Type": row['Player Type'],
-                    "Image": f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None,
-                    "Height": row.get('Height', ''), "Weight": row.get('Weight', ''),
-                    "Age": row.get('Age', ''), "Score": row['Build_Score'],
-                    "Data": row.to_dict(),
-                }
-
-            fsquad = []
-            for slot_idx, cand_idx in enumerate(solution['starters']):
-                if cand_idx is None:
-                    fsquad.append({
-                        "Is_Starter": True,
-                        "Position": required_positions[slot_idx],
-                        "Player": "---", "Rating": 0, "Type": "N/A",
-                        "Score": -9999, "Image": None,
-                    })
-                else:
-                    fsquad.append(_un_player_dict(cand_idx, True, slot_idx))
-            for cand_idx in solution['bench']:
-                fsquad.append(_un_player_dict(cand_idx, False))
-            return fsquad, pdf
-
-        num_players = len(pdf)
-        num_slots = len(required_positions)
-        BIG_PENALTY = 1e9
-        cost_matrix = np.full((num_players, num_slots), BIG_PENALTY)
-
-        for p_idx, row in pdf.iterrows():
-            p_main_pos = str(row['Position']).strip().upper()
-            p_sec_pos_list = [s.strip() for s in str(row['Secondary Positions']).split(',') if s.strip()]
-            full_pos_list = [p_main_pos] + p_sec_pos_list
-            score = row['Build_Score']
-            if score == ERROR_SCORE: continue
-
-            for s_idx, req_pos in enumerate(required_positions):
-                can_play = req_pos in full_pos_list
-                if can_play:
-                    main_pos_bonus = _position_assignment_bonus(
-                        p_main_pos, p_sec_pos_list, req_pos)
-                    cost_matrix[p_idx, s_idx] = -(score + main_pos_bonus)
-
-        try:
-            row_ind, col_ind = linear_sum_assignment(cost_matrix)
-        except Exception:
-            return [], pdf
-
-        fsquad = [None] * 11
-        used_idx = set()
-
-        for i in range(len(row_ind)):
-            p_idx = row_ind[i]; s_idx = col_ind[i]
-            if cost_matrix[p_idx, s_idx] < (BIG_PENALTY / 2):
-                row = pdf.iloc[p_idx]
-                pid = str(row.get('Player ID', '')).strip()
-                purl = str(row.get('Player URL', '')).strip()
-                if not pid and purl:
-                    m = re.search(r'(\d{14,})', purl); pid = m.group(1) if m else ""
-                img_url = f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None
-
-                fsquad[s_idx] = {
-                    "Is_Starter": True, "Position": required_positions[s_idx],
-                    "Real_Position": row['Position'], "Player": row['Player'],
-                    "Rating": row['Rating'], "Type": row['Player Type'], "Image": img_url,
-                    "Height": row.get('Height', ''), "Weight": row.get('Weight', ''),
-                    "Age": row.get('Age', ''), "Score": row['Build_Score'], "Data": row.to_dict()
-                }
-                used_idx.add(p_idx)
-
-        for i in range(11):
-            if fsquad[i] is None:
-                fsquad[i] = {"Is_Starter": True, "Position": required_positions[i], "Player": "---", "Rating": 0, "Type": "N/A", "Score": -9999, "Image": None}
-
-        # --- CHỌN DỰ BỊ (DRAFTING) ---
-        remaining_pool = pdf[~pdf.index.isin(used_idx)].copy()
-        remaining_pool = remaining_pool[remaining_pool['Build_Score'] != ERROR_SCORE]
-
-        bench_picks = []
-        bench_pos_counts = {}
-        gk_on_bench_count = 0
-        used_nations_local = set()
-        MAX_BENCH = 12
-
-        num_starting_cbs = required_positions.count('CB')
-        max_cb_subs_allowed = 3 if num_starting_cbs >= 3 else 2
-
-        remaining_pool['_pos'] = remaining_pool['Position'].astype(str).str.strip().str.upper()
-        remaining_pool['_nation'] = remaining_pool['Nation'].astype(str).str.strip()
-
-        def _can_fit_formation(row):
-            secs = [s.strip().upper() for s in str(row.get('Secondary Positions', '')).split(',') if s.strip()]
-            return bool(set([row['_pos']] + secs).intersection(unique_formation_positions))
-        remaining_pool['_fits_formation'] = remaining_pool.apply(_can_fit_formation, axis=1)
-        remaining_pool['_fit_bonus'] = remaining_pool['_pos'].apply(lambda p: 0.2 if p in unique_formation_positions else 0.0)
-
-        remaining_pool['_cb_versatile'] = False
-
-        for _ in range(MAX_BENCH):
-            if remaining_pool.empty:
-                break
-
-            mask = remaining_pool['_fits_formation']
-
-            if gk_on_bench_count >= 1:
-                mask = mask & (remaining_pool['_pos'] != 'GK')
-
-            if any(key in sort_mode.lower() for key in ('height', 'weight')):
-                cb_count = bench_pos_counts.get('CB', 0)
-                if cb_count >= max_cb_subs_allowed:
-                    mask = mask & ~((remaining_pool['_pos'] == 'CB') & ~remaining_pool['_cb_versatile'])
-
-            if sort_mode == 'united_nations':
-                mask = mask & ~remaining_pool['_nation'].isin(used_nations_local)
-
-            candidates = remaining_pool[mask].copy()
-            if candidates.empty:
-                break
-
-            candidates['_saturation'] = candidates['_pos'].map(lambda p: bench_pos_counts.get(p, 0) * 0.1)
-            candidates['Draft_Score'] = candidates['Build_Score'] + candidates['_fit_bonus'] - candidates['_saturation']
-
-            candidates = candidates.sort_values(['Draft_Score', '_build_rating'], ascending=[False, False])
-            best_pick = candidates.iloc[0]
-
-            bench_picks.append(best_pick)
-
-            picked_pos = best_pick['_pos']
-            bench_pos_counts[picked_pos] = bench_pos_counts.get(picked_pos, 0) + 1
-
-            if picked_pos == 'GK':
-                gk_on_bench_count += 1
-            if sort_mode == 'united_nations':
-                used_nations_local.add(best_pick['_nation'])
-
-            remaining_pool = remaining_pool.drop(best_pick.name)
-
-        while len(bench_picks) < 12 and not remaining_pool.empty:
-            top = remaining_pool.iloc[0]
-            bench_picks.append(top)
-            remaining_pool = remaining_pool.iloc[1:]
-
-        for row in bench_picks:
-            r_get = row.get if isinstance(row, dict) else row.get
-            pid = str(r_get('Player ID', '')).strip()
-            purl = str(r_get('Player URL', '')).strip()
-            if not pid and purl: m = re.search(r'(\d{14,})', purl); pid = m.group(1) if m else ""
-            img_url = f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None
-
-            fsquad.append({
-                "Is_Starter": False, "Position": r_get('Position'), "Player": r_get('Player'),
-                "Rating": r_get('Rating'), "Type": r_get('Player Type'), "Image": img_url,
-                "Height": r_get('Height', ''), "Weight": r_get('Weight', ''), "Age": r_get('Age', ''),
-                "Score": r_get('Build_Score'), "Data": row.to_dict() if hasattr(row, 'to_dict') else row
-            })
-
-        return fsquad, pdf
-
-    # ==========================================================
-    # 5. VÒNG LẶP HỘI TỤ (FIXED-POINT ITERATION)
-    #    Build thử -> tính depth thực tế trong squad vừa build ->
-    #    cập nhật lại _build_rating cho Booster Type National/Club/League
-    #    rồi build lại. Lặp đến khi đội hình không đổi nữa.
-    # ==========================================================
-    def _depth_maps_of(fsquad):
-        nation_depth = {}
-        club_depth = {}
-        league_depth = {}
-        for p in fsquad:
-            if p.get('Player') and p['Player'] != '---':
-                data = p.get('Data', {})
-                nation = str(data.get('Nation', '')).strip()
-                club = str(data.get('Club', '')).strip()
-                league = str(data.get('League', '')).strip()
-
-                if nation:
-                    nation_depth[nation] = nation_depth.get(nation, 0) + 1
-                if club and nation:
-                    club_depth[(club, nation)] = club_depth.get((club, nation), 0) + 1
-                if league and nation:
-                    league_depth[(league, nation)] = league_depth.get((league, nation), 0) + 1
-
-        return nation_depth, club_depth, league_depth
-
-    def _tier_value(data_dict, depth):
-        if depth <= 7:
-            val = data_dict.get('Booster Rating 1-7', 0)
-        elif depth <= 10:
-            val = data_dict.get('Booster Rating 8-10', 0)
-        else:
-            val = data_dict.get('Booster Rating 11-23', 0)
-        try:
-            val = int(val)
-        except (TypeError, ValueError):
-            val = 0
-        base = data_dict.get('Rating', 0)
-        return val if val > 0 else base
-
-    def _refresh_build_rating(row, nation_depth, club_depth, league_depth):
-        if _is_peak_booster_card(row):
-            return _peak_booster_rating(row)
-        booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
-        if booster_type == 'National':
-            depth = nation_depth.get(str(row.get('Nation', '')).strip(), 0)
-        elif booster_type == 'Club':
-            depth = club_depth.get((str(row.get('Club', '')).strip(), str(row.get('Nation', '')).strip()), 0)
-        elif booster_type == 'League':
-            depth = league_depth.get((str(row.get('League', '')).strip(), str(row.get('Nation', '')).strip()), 0)
-        else:
-            return row.get('_build_rating', row.get('Rating', 0))
-        return _tier_value(row.to_dict(), depth)
-
-    MAX_ITER = 8
-    prev_signature = None
+    best_squad, best_quality = [], None
     seen_signatures = set()
-    final_squad = []
-
-    for _iter_n in range(MAX_ITER):
-        # _build_rating is refreshed from the previous candidate's real squad
-        # depth. Recalculate the score before every selection so the Hungarian
-        # assignment and bench draft can react to 1-7 / 8-10 / 11-23 tiers.
-        pool_df['Build_Score'] = pool_df.apply(calculate_score, axis=1)
-        if sort_mode == 'rating_desc' and 'Club' in pool_df.columns:
-            pool_df['Build_Score'] = pool_df['Build_Score'] + (pool_df['Club'].astype(str) == 'FC Barcelona').astype(float) * 0.001
-        final_squad, pool_df = _select_squad(pool_df)
-        if not final_squad:
+    for _ in range(8):
+        candidates = _squad_candidates(pool_df, sort_mode)
+        solution = _solve_squad_assignment(
+            candidates, required_positions, sort_mode)
+        if solution is None:
             break
-
+        squad = squad_from_solution(candidates, solution)
+        boosted = apply_squad_national_boosters(squad)
+        quality = squad_quality(boosted)
+        if best_quality is None or quality > best_quality:
+            best_squad, best_quality = [dict(p) for p in boosted], quality
+        if sort_mode == 'random':
+            break
         signature = tuple(sorted(
-            p.get('Player', '') for p in final_squad
-            if p.get('Player') and p['Player'] != '---'
+            (p.get('Player', ''), bool(p.get('Is_Starter')),
+             str(p.get('Position', '')))
+            for p in boosted if p.get('Player') != '---'
         ))
-
-        if sort_mode == 'united_nations':
-            # Effective ratings are fixed at depth 1 (one per nation),
-            # so the exact solution cannot change on a second pass.
-            break
-        if signature == prev_signature:
-            break
         if signature in seen_signatures:
             break
         seen_signatures.add(signature)
-        prev_signature = signature
 
-        pool_df = pool_df.copy()
-        nation_depth, club_depth, league_depth = _depth_maps_of(final_squad)
-        pool_df['_build_rating'] = pool_df.apply(
-            lambda r: _refresh_build_rating(r, nation_depth, club_depth, league_depth), axis=1
+        nation_depth, club_depth, league_depth = _calculate_squad_depths(boosted)
+        refreshed = pool_df.apply(
+            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r)
+            else _booster_tier_rating(
+                r,
+                nation_depth.get(str(r.get('Nation', '')).strip(), 0)
+                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'National'
+                else club_depth.get(
+                    (str(r.get('Club', '')).strip(),
+                     str(r.get('Nation', '')).strip()), 0)
+                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'Club'
+                else league_depth.get(
+                    (str(r.get('League', '')).strip(),
+                     str(r.get('Nation', '')).strip()), 0)
+                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'League'
+                else 0,
+            ) if _normalize_booster_type(r.get('Booster Type', 'None')) != 'None'
+            else r['Rating'],
+            axis=1,
         )
+        if refreshed.equals(pool_df['_build_rating']):
+            break
+        pool_df['_build_rating'] = refreshed
 
-    boosted_squad = apply_squad_national_boosters(final_squad, filter_col=filter_col)
-    return prioritize_strongest_starting_xi(boosted_squad, required_positions, sort_mode=sort_mode)
-
-
-
-def calculate_squad_total_boosted_rating(squad):
-    """
-    Calculate the total rating of all 23 players in a squad AFTER applying all boosters.
-    
-    This is a wrapper around _get_squad_total_boosted_rating() for backward compatibility.
-    Uses the unified booster tier logic as single source of truth.
-    """
-    return _get_squad_total_boosted_rating(squad)
-
-
-def _global_23_man_optimizer(df, sort_mode, filter_col, filter_val, num_candidates=5):
-    """
-    PHASE 1: Optimize 23-man squad globally (formation-independent).
-    
-    Booster effects depend ONLY on:
-    - Nation depth, Club depth, League depth
-    
-    NOT on formation. So we optimize for a single default formation,
-    which gives us the best 23-man squad. This squad can then be
-    tested against all 80+ formations cheaply.
-    
-    Returns: List of (total_boosted_rating, full_squad) tuples, sorted descending.
-    """
-    import time
-    start_time = time.time()
-    
-    # Use a generated Edit Position shape for assignment structure.
-    default_formation = next(iter(ALL_FORMATIONS))
-    required_positions = ALL_FORMATIONS[default_formation]
-    
-    pool_df = df.copy()
-    
-    # Pre-compute numeric columns for scoring
-    pool_df['Height_num'] = pd.to_numeric(pool_df['Height'], errors='coerce').fillna(0)
-    pool_df['Weight_num'] = pd.to_numeric(pool_df['Weight'], errors='coerce').fillna(0)
-    pool_df['Age_num'] = pd.to_numeric(pool_df['Age'], errors='coerce').fillna(0)
-    
-    # Ensure the beam-search scorer has the effective rating column it expects.
-    if '_build_rating' not in pool_df.columns:
-        pool_df['_build_rating'] = pool_df['Rating']
-    
-    # Calculate effective rating for initial scoring
-    pool_df['Effective_Nation_Rating'] = pool_df['Rating']  # Placeholder, will be overridden
-    
-    # Run pool-wide replacement search ONCE to find the best 23-man squad
-    best_squad = _beam_search_squad_optimization(
-        pool_df,
-        required_positions,
-        sort_mode,
-        default_formation,
-        beam_width=8,
-        max_iterations=3
-    )
-    
-    elapsed = time.time() - start_time
-    
-    # Return the best squad
-    candidates = []
-    if best_squad:
-        total_rating = _get_squad_total_boosted_rating(best_squad)
-        candidates.append((total_rating, best_squad))
-    
-    print(f"[PHASE 1: GLOBAL 23-MAN OPTIMIZATION] Completed in {elapsed:.2f}s")
-    
-    return candidates
-
-
+    if not best_squad:
+        return []
+    return prioritize_strongest_starting_xi(
+        best_squad, required_positions, sort_mode=sort_mode)
 
 
 def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16):
-    """Quickly rank every generated Edit Position formation before full builds."""
+    """Rank every generated formation by exact XI objective.
+
+    The objective uses each card's maximum reachable booster rating, so
+    a shape that only becomes optimal after booster tiers apply is not
+    preselected away by base ratings. Duplicate-name cards are kept and
+    constrained to one card per player by the solver. Ranking is
+    completeness -> primary objective -> formation preference ->
+    rating/natural-position tie-breaks, in every mode.
+    """
     pool_df = df.copy()
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
     if pool_df.empty:
-        return list(ALL_FORMATIONS.keys())[:limit]
+        return list(GENERATED_FORMATION_NAMES[:limit])
+    pool_df = pool_df.reset_index(drop=True)
+    for column, numeric in (('Height', 'Height_num'), ('Weight', 'Weight_num'),
+                            ('Age', 'Age_num')):
+        pool_df[numeric] = (
+            pd.to_numeric(pool_df[column], errors='coerce').fillna(0)
+            if column in pool_df.columns else 0.0
+        )
 
     if sort_mode == 'united_nations':
-        # Exact one-per-nation XI+bench for every generated shape, over
-        # every card of every nation. Ranking mirrors the final choice
-        # (XI total, then formation preference, then bench total), so
-        # the optimum shape cannot be preselected away -- the old
-        # representative pool both locked each nation's highest card
-        # and ignored the nation constraint in the assignment.
-        candidates = _united_nations_candidates(pool_df.reset_index(drop=True))
+        candidates = _united_nations_candidates(pool_df)
         ranked = []
-        for formation_name, required_positions in ALL_FORMATIONS.items():
+        for formation_name in GENERATED_FORMATION_NAMES:
+            required_positions = ALL_FORMATIONS[formation_name]
             solution = _solve_united_nations_assignment(
                 candidates, required_positions)
             if solution is None:
@@ -4247,289 +3658,101 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
             )
             ranked.append((
-                -solution['missing'],
-                solution['xi_total'],
-                -preference_weight,
-                solution['bench_total'],
-                solution['primary_bonus'],
-                formation_name,
+                -solution['missing'], solution['xi_total'],
+                -preference_weight, solution['bench_total'],
+                solution['primary_bonus'], formation_name,
             ))
         ranked.sort(reverse=True)
-        return [formation_name for *_, formation_name in ranked[:limit]]
+        return [name for *_, name in ranked[:limit]]
 
-    pool_df = pool_df.sort_values(['Rating', 'Epic_Priority'], ascending=[False, True])
-    pool_df = pool_df.drop_duplicates(subset=['Player'], keep='first').reset_index(drop=True)
-
-    def numeric(column):
-        return pd.to_numeric(pool_df[column], errors='coerce').fillna(0).to_numpy(dtype=float)
-
-    rating = numeric('Rating')
-    if sort_mode == 'rating_asc':
-        scores = -rating
-    elif sort_mode in ('height_desc', 'height_asc'):
-        values = numeric('Height')
-        scores = values if sort_mode.endswith('desc') else -values
-    elif sort_mode in ('weight_desc', 'weight_asc'):
-        values = numeric('Weight')
-        scores = values if sort_mode.endswith('desc') else -values
-    elif sort_mode in ('age_desc', 'age_asc'):
-        values = numeric('Age')
-        scores = values if sort_mode.endswith('desc') else -values
-    elif sort_mode == 'potw_only':
-        is_potw = pool_df['Player Type'].astype(str).str.upper().str.contains('POTW|TRENDING').to_numpy()
-        scores = is_potw.astype(float) * 10000 + rating
-    elif sort_mode == 'ambidextrous':
-        def weak_foot_value(text):
-            value = str(text).strip().lower()
-            if any(key in value for key in ('regularly', 'very high', '4')):
-                return 4
-            if any(key in value for key in ('occasionally', 'high', '3')):
-                return 3
-            if any(key in value for key in ('medium', 'rarely', '2')):
-                return 2
-            return 1
-        usage = pool_df['Weak Foot Usage'].apply(weak_foot_value).to_numpy(dtype=float)
-        accuracy = pool_df['Weak Foot Accuracy'].apply(weak_foot_value).to_numpy(dtype=float)
-        scores = accuracy * 10000 + usage * 100 + rating
-    else:
-        scores = rating
-    if sort_mode == 'rating_desc' and 'Club' in pool_df.columns:
-        scores = scores + (pool_df['Club'].astype(str) == 'FC Barcelona').to_numpy(dtype=float) * 0.001
-
-    position_names = ['GK', 'CB', 'LB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF']
-    position_index = {position: index for index, position in enumerate(position_names)}
-    eligible = np.zeros((len(pool_df), len(position_names)), dtype=bool)
-    primary = np.zeros((len(pool_df), len(position_names)), dtype=bool)
-    cf_primary_ss_amf = np.zeros(len(pool_df), dtype=bool)
-    for player_idx, row in pool_df.iterrows():
-        primary_position = str(row.get('Position', '')).strip().upper()
-        positions = {primary_position}
-        positions.update(
-            pos.strip().upper()
-            for pos in str(row.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(',')
-            if pos.strip()
-        )
-        for position in positions:
-            if position in position_index:
-                eligible[player_idx, position_index[position]] = True
-        if primary_position in position_index:
-            primary[player_idx, position_index[primary_position]] = True
-        cf_primary_ss_amf[player_idx] = (
-            primary_position == 'CF' and {'SS', 'AMF'} <= positions)
-
-    # Rank all generated Edit Position shapes cheaply first. For each
-    # position, the sum of its best eligible scores is an upper bound for any
-    # formation using that many slots (it may double-count a player), so the
-    # exact Hungarian ranking only needs the top upper-bound candidates.
-    position_prefix_scores = []
-    position_eligible_counts = []
-    for position_idx in range(len(position_names)):
-        eligible_scores = np.sort(scores[eligible[:, position_idx]])[::-1]
-        position_eligible_counts.append(len(eligible_scores))
-        position_prefix_scores.append(np.concatenate(([0.0], np.cumsum(eligible_scores))))
-
-    upper_bound_ranked = []
-    for formation_name, required_positions in ALL_FORMATIONS.items():
-        counts = _formation_counts(required_positions)
-        missing = 0
-        upper_bound = 0.0
-        for position, count in counts.items():
-            position_idx = position_index[position]
-            available = min(count, position_eligible_counts[position_idx])
-            missing += count - available
-            upper_bound += position_prefix_scores[position_idx][available]
-        preference_weight = _formation_preference_weight(required_positions)
-        # Lexicographic in every squad mode: completeness, then the
-        # mode objective upper bound, then formation preference.
-        # Rating scores carry only sub-point tie-break bonuses, so
-        # round to the integer XI total before comparing preference;
-        # preference never offsets the objective.
-        total_bound = (
-            round(upper_bound)
-            if sort_mode in ('rating_desc', 'rating_asc') else upper_bound
-        )
-        upper_bound_ranked.append(
-            (-missing, total_bound, -preference_weight, upper_bound, formation_name)
-        )
-    upper_bound_ranked.sort(reverse=True)
-
+    max_ratings = pool_df.apply(_max_possible_booster_rating, axis=1).to_numpy(dtype=float)
+    candidates = _squad_candidates(pool_df, sort_mode, rating_values=max_ratings)
     ranked = []
-    for *_, formation_name in upper_bound_ranked[:128]:
+    for formation_name in GENERATED_FORMATION_NAMES:
         required_positions = ALL_FORMATIONS[formation_name]
-        slot_indices = [position_index[position] for position in required_positions]
-        cost_matrix = np.full((len(pool_df), len(required_positions)), 1e9)
-        for slot_idx, position_idx in enumerate(slot_indices):
-            can_play = eligible[:, position_idx]
-            main_bonus = primary[:, position_idx].astype(float) * 0.0001
-            # Primary CF eligible for SS+AMF prefers SS over AMF.
-            if required_positions[slot_idx] == 'SS':
-                main_bonus = main_bonus + cf_primary_ss_amf.astype(float) * 0.00005
-            elif required_positions[slot_idx] == 'AMF':
-                main_bonus = main_bonus - cf_primary_ss_amf.astype(float) * 0.00005
-            cost_matrix[can_play, slot_idx] = -(scores[can_play] + main_bonus[can_play])
-        row_indices, assigned_slots = linear_sum_assignment(cost_matrix)
-        objective = 0.0
-        primary_bonus = 0.0
-        missing = 0
-        for player_idx, slot_idx in zip(row_indices, assigned_slots):
-            if cost_matrix[player_idx, slot_idx] >= 1e9 / 2:
-                missing += 1
-            else:
-                objective -= cost_matrix[player_idx, slot_idx]
-                position_idx = slot_indices[slot_idx]
-                slot_bonus = 0.0001 if primary[player_idx, position_idx] else 0.0
-                if cf_primary_ss_amf[player_idx]:
-                    if required_positions[slot_idx] == 'SS':
-                        slot_bonus += 0.00005
-                    elif required_positions[slot_idx] == 'AMF':
-                        slot_bonus -= 0.00005
-                primary_bonus += slot_bonus
-        # The assignment bonus is only a last tie-break: strip it from
-        # the objective so equal-objective formations are ordered by
-        # formation preference before primary-position bonus. (It had
-        # pushed the equal-objective 2 CF ambidextrous shape to rank
-        # 31, outside the 16 fully built candidates.)
-        objective -= primary_bonus
-        preference_weight = _formation_preference_weight(required_positions)
-        # Equal objective in every mode: a primary CF parked at AMF
-        # though he can play SS (Alvarez) makes this shape less
-        # preferred than an equal-objective shape giving him SS.
-        preference_weight += CF_PRIMARY_AT_AMF_WEIGHT * sum(
-            1 for player_idx, slot_idx in zip(row_indices, assigned_slots)
-            if cost_matrix[player_idx, slot_idx] < 1e9 / 2
-            and required_positions[slot_idx] == 'AMF'
-            and cf_primary_ss_amf[player_idx]
+        solution = _solve_squad_assignment(
+            candidates, required_positions, sort_mode, bench_slots=0)
+        if solution is None:
+            continue
+        preference_weight = (
+            _formation_preference_weight(required_positions)
+            + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
         )
-        total_objective = (
-            round(objective)
-            if sort_mode in ('rating_desc', 'rating_asc') else objective
-        )
-        ranked.append(
-            (-missing, total_objective, -preference_weight, primary_bonus,
-             objective, formation_name)
-        )
-
+        ranked.append((
+            -solution['missing'], solution['xi_score'],
+            -preference_weight, solution['secondary_score'],
+            solution['primary_bonus'], formation_name,
+        ))
     ranked.sort(reverse=True)
-    return [formation_name for *_, formation_name in ranked[:limit]]
+    return [name for *_, name in ranked[:limit]]
+
 
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
+    """Choose a formation: completeness, XI objective, preference, bench.
+
+    Formation preference is compared only between exactly equal XI
+    primary objectives; bench is then compared by the same mode
+    objective (not by boosted rating in non-rating modes).
     """
-    Tìm sơ đồ tối ưu với logic phân cấp (Tier-based Logic):
-    1. Ưu tiên TUYỆT ĐỐI cho sự đầy đủ đội hình (Đủ người > Thiếu 1 > Thiếu 2...).
-    2. Nếu cùng số lượng người thiếu: So sánh đúng objective đang chọn.
-    3. Nếu cùng điểm Score: So sánh số lượng cầu thủ đá đúng vị trí sở trường.
-    """
-    best_score = -float('inf')
-    best_boosted_total = -float('inf')
-    best_main_pos_count = -1
-    best_barca_count = -1
-    best_preference_weight = float('inf')
+    best_key = None
     best_squad = []
     best_formation_name = ""
 
-    # Hằng số phạt cho mỗi vị trí thiếu
-    MISSING_PENALTY = 1_000_000_000
-
-    # Chấm nhanh toàn bộ sơ đồ Edit Position tự sinh, rồi build đầy đủ nhóm tốt nhất.
-    for form_name in _preselect_formation_candidates(df, sort_mode, filter_col, filter_val):
-        # Build thử đội hình
+    for form_name in _preselect_formation_candidates(
+            df, sort_mode, filter_col, filter_val):
         squad = auto_build_squad(df, form_name, sort_mode, filter_col, filter_val)
-
-        # Lấy danh sách đá chính
         starters = [p for p in squad if p.get('Is_Starter', False)]
-
-        # Lọc ra những người CÓ MẶT (không phải placeholder "---")
         valid_starters = [p for p in starters if p['Player'] != "---"]
-
-        # Đếm số người thiếu
+        bench = [p for p in squad if not p.get('Is_Starter', False)
+                 and p['Player'] != "---"]
         missing_count = 11 - len(valid_starters)
-
-        # Compare formations using final boosted ratings. ``Score`` is only a
-        # selection aid and can otherwise contain a stale/intermediate value.
-        boosted_total = _get_squad_total_boosted_rating(squad)
-        starter_boosted_total = sum(
-            rating
+        final_ratings = {
+            id(player): rating
             for player, rating in _calculate_squad_final_ratings(squad)
-            if player.get('Is_Starter', False) and player.get('Player') != '---'
-        )
-        build_score = sum(p.get('Score', 0) for p in valid_starters)
-        if sort_mode in ('rating_desc', 'united_nations'):
-            # Choose the formation with the strongest legal XI first. The
-            # complete 23-player rating remains the tie-breaker below.
-            current_objective = starter_boosted_total
-        elif sort_mode == 'rating_asc':
-            current_objective = -starter_boosted_total
-        else:
-            # Preserve the requested non-rating criterion (height, age, etc.).
-            current_objective = build_score
+        }
 
-        # Formation preference (back four, 2+ DMF/CMF, two CFs,
-        # LMF/RMF over LWF/RWF, central AMF over LMF/RMF, primary CF
-        # at SS over AMF)
-        # is a tie-break only: it is compared below solely
-        # when XI totals are equal and is never subtracted from the
-        # objective, so it cannot overcome a higher XI total.
-        current_preference_weight = (
+        def objective_total(players):
+            return sum(
+                _squad_objective_score(
+                    p.get('Data', {}), sort_mode,
+                    float(final_ratings.get(id(p), p.get('Rating', 0)) or 0))
+                for p in players
+            )
+
+        preference_weight = (
             _formation_preference_weight(ALL_FORMATIONS.get(form_name, []))
             + _cf_primary_at_amf_weight(valid_starters)
         )
-
-        # --- TÍNH ĐIỂM TỔNG HỢP ---
-        if missing_count == 0:
-            current_total_score = current_objective
-        else:
-            current_total_score = (
-                current_objective - (missing_count * MISSING_PENALTY)
-            )
-
-        # --- TÍNH TOÁN POSITION FIDELITY ---
-        current_main_pos_count = 0
-        for p in valid_starters:
-            assigned_pos = str(p.get('Position', '')).strip().upper()
-            real_pos = str(p.get('Real_Position', '')).strip().upper()
-            if assigned_pos == real_pos:
-                current_main_pos_count += 1
-
-        current_barca_count = sum(
-            1 for p in squad
-            if p.get('Player') != '---' and str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
+        main_pos_count = sum(
+            1 for p in valid_starters
+            if str(p.get('Position', '')).strip().upper()
+            == str(p.get('Real_Position', '')).strip().upper()
         )
-        current_barca_starters = sum(
+        barca_starters = sum(
             1 for p in valid_starters
             if str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
         )
-        # --- LOGIC SO SÁNH ---
-        if current_total_score > best_score + 0.01:
-            best_score = current_total_score
-            best_boosted_total = boosted_total
-            best_main_pos_count = current_main_pos_count
-            best_barca_count = current_barca_starters * 100 + current_barca_count
-            best_preference_weight = current_preference_weight
+        barca_total = sum(
+            1 for p in squad
+            if p.get('Player') != '---'
+            and str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
+        )
+        key = (
+            -missing_count,
+            objective_total(valid_starters),
+            -preference_weight,
+            objective_total(bench),
+            sum(float(final_ratings.get(id(p), 0) or 0) for p in valid_starters),
+            barca_starters * 100 + barca_total
+            if sort_mode == 'rating_desc' else 0,
+            main_pos_count,
+        )
+        if best_key is None or key > best_key:
+            best_key = key
             best_squad = squad
             best_formation_name = form_name
-        elif abs(current_total_score - best_score) <= 0.01:
-            if current_preference_weight < best_preference_weight or (
-                current_preference_weight == best_preference_weight and (
-                boosted_total > best_boosted_total or (
-                boosted_total == best_boosted_total and (
-                    current_barca_starters * 100 + current_barca_count > best_barca_count
-                    or (current_barca_starters * 100 + current_barca_count == best_barca_count
-                        and current_main_pos_count > best_main_pos_count)
-                )
-                )
-                )
-            ):
-                best_score = current_total_score
-                best_boosted_total = boosted_total
-                best_main_pos_count = current_main_pos_count
-                best_barca_count = current_barca_starters * 100 + current_barca_count
-                best_preference_weight = current_preference_weight
-                best_squad = squad
-                best_formation_name = form_name
 
     return best_formation_name, best_squad
-
-
 
 
 def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', second_half_by_slot=None):
@@ -4593,26 +3816,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         subs = sorted(raw_subs, key=lambda x: get_sort_value(x, highlight_type), reverse=is_reverse)
     else: subs = sorted(raw_subs, key=lambda x: x.get('Rating', 0), reverse=True)
 
-    _pos_counts = {}
-    for _p in starters[:11]:
-        _pos_counts[str(_p.get('Position', '')).strip().upper()] = _pos_counts.get(str(_p.get('Position', '')).strip().upper(), 0) + 1
-    _paired_positions = set()
-    def _same_foot_pair(_players):
-        _feet = [str((_pl.get('Data', {}) or {}).get('Foot', '')).strip().lower() for _pl in _players]
-        return len(_feet) == 2 and _feet[0] and _feet[0] == _feet[1] and ('left' in _feet[0] or 'right' in _feet[0])
-    for _pair_pos in ('CF', 'DMF', 'CMF', 'AMF'):
-        _pair_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == _pair_pos]
-        if len(_pair_players) == 2 and _same_foot_pair(_pair_players):
-            _paired_positions.add(_pair_pos)
-    _cb_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() == 'CB']
-    if len(_cb_players) == 3 or (len(_cb_players) == 2 and _same_foot_pair(_cb_players)):
-        _paired_positions.add('CB')
-    for _lp, _rp in (('LWF', 'RWF'), ('LMF', 'RMF'), ('LB', 'RB')):
-        _pair_players = [_p for _p in starters[:11] if str(_p.get('Position', '')).strip().upper() in (_lp, _rp)]
-        if _pos_counts.get(_lp, 0) == 1 and _pos_counts.get(_rp, 0) == 1 and _same_foot_pair(_pair_players):
-            _paired_positions.update((_lp, _rp))
     # --- 4. HTML GENERATOR ---
-    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=None, flip_weak_badge=False, weak_usage=False, flip_weak_usage=False, flip_dy_px=0, mobile_top=None, mobile_left=None, flip_dy_mobile_px=0):
+    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=False, flip_weak_badge=False, weak_usage=False, flip_weak_usage=False, flip_dy_px=0, mobile_top=None, mobile_left=None, flip_dy_mobile_px=0):
         full_name = p['Player'].strip()
         name_parts = full_name.split()
         display_name = name_parts[-1].upper() if len(name_parts) > 1 else full_name.upper()
@@ -4650,12 +3855,6 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
                 'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H2</div>'
             )
-        elif second_half_status == 'OUT':
-            substitution_badge = (
-                '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#dc2626; '
-                'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
-                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">↓ H2</div>'
-            )
         
         # Logic Stat Tag
         val_display = ""
@@ -4677,14 +3876,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             val_display = f"{raw} yrs" if raw not in [None, ''] else ''
         elif highlight_type == 'Ambidextrous':
             d = data or {}
-            def get_wf_num(text):
-                t = str(text).strip().lower()
-                if any(k in t for k in ['very high', 'regularly', '4']): return '4'
-                if any(k in t for k in ['high', 'occasionally', '3']): return '3'
-                if any(k in t for k in ['medium', 'rarely', '2']): return '2'
-                return '1'
-            u = get_wf_num(d.get('Weak Foot Usage', ''))
-            a = get_wf_num(d.get('Weak Foot Accuracy', ''))
+            u = _weak_foot_value(d.get('Weak Foot Usage', ''))
+            a = _weak_foot_value(d.get('Weak Foot Accuracy', ''))
             val_display = f"🦶{u} | 🎯{a}"
             metric_label = ''
         elif highlight_type == 'Nation':
@@ -4712,7 +3905,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             position_css = f"top: {top}%; left: {left}%; transform: translate(-50%, -50%); z-index: {z_idx};"
             # Desktop coords are the inline style; the compact mobile
             # coords ride along as data attributes and the pitch script
-            # swaps them in at phone widths (see _mobile_pitch_coords).
+            # swaps them in at phone widths (see _mobile_pitch_layout).
             coord_attrs = (
                 f' data-top="{top}" data-left="{left}"'
                 f' data-mobile-top="{top if mobile_top is None else mobile_top}"'
@@ -4724,7 +3917,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         # H1/H2 first, then the WF label, then the highlight metric.
         # Bench never shows the WF label, even if the sub's position
         # matches a same-foot starter pair on the pitch.
-        _show_weak_badge = (not is_sub and str(pos).strip().upper() in _paired_positions) if weak_badge is None else weak_badge
+        _show_weak_badge = bool(weak_badge) and not is_sub
         _weak_bottom = 40 if substitution_badge else 24
         _metric_bottom = 24 + (17 if substitution_badge else 0) + (17 if _show_weak_badge else 0)
 
@@ -4741,16 +3934,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
             _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
             # Numeric 1-4 so the badge fits the card width (65px on phones):
             # 🎯 = Weak Foot Accuracy, 🔁 = Weak Foot Usage (frequency).
-            _wf_acc_raw = str(data.get('Weak Foot Accuracy', '')).strip().lower()
-            _wf_acc = (4 if 'very high' in _wf_acc_raw else
-                       3 if 'high' in _wf_acc_raw else
-                       2 if 'medium' in _wf_acc_raw else
-                       1 if 'low' in _wf_acc_raw else '-')
-            _wf_usage_raw = str(data.get('Weak Foot Usage', '')).strip().lower()
-            _wf_usage = (4 if 'regularly' in _wf_usage_raw else
-                         3 if 'occasionally' in _wf_usage_raw else
-                         2 if 'rarely' in _wf_usage_raw else
-                         1 if 'never' in _wf_usage_raw else '-')
+            _wf_acc = _weak_foot_value(data.get('Weak Foot Accuracy', '')) if str(data.get('Weak Foot Accuracy', '')).strip() else '-'
+            _wf_usage = _weak_foot_value(data.get('Weak Foot Usage', '')) if str(data.get('Weak Foot Usage', '')).strip() else '-'
             # Usage only shows when the pair's accuracy is tied (it is the
             # tiebreak being displayed); otherwise accuracy alone decides.
             _badge_text = f'🦶{_foot_short} 🎯{_wf_acc}' + (f' 🔁{_wf_usage}' if weak_usage else '')
@@ -4821,23 +4006,16 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     # còn lại; bằng nhau giữ nguyên.
     def _foot_of(player):
         return str((player.get('Data', {}) or {}).get('Foot', '')).strip().lower()
+    def _same_foot_pair(_players):
+        _feet = [str((_pl.get('Data', {}) or {}).get('Foot', '')).strip().lower() for _pl in _players]
+        return len(_feet) == 2 and _feet[0] and _feet[0] == _feet[1] and ('left' in _feet[0] or 'right' in _feet[0])
+
     def _weak_score(player):
-        data = player.get('Data', {}) or {}
-        text = str(data.get('Weak Foot Accuracy', '')).strip().lower()
-        for key, num in (('very high', 4), ('high', 3), ('medium', 2), ('low', 1)):
-            if key in text:
-                return num
-        digits = ''.join(ch for ch in text if ch.isdigit())
-        return int(digits) if digits else 2
+        text = str((player.get('Data', {}) or {}).get('Weak Foot Accuracy', '')).strip()
+        return _weak_foot_value(text) if text else 2
     def _usage_score(player):
-        # Tiebreak only, after accuracy: higher = uses the weak foot more.
-        data = player.get('Data', {}) or {}
-        text = str(data.get('Weak Foot Usage', '')).strip().lower()
-        for key, num in (('regularly', 4), ('occasionally', 3), ('rarely', 2)):
-            if key in text:
-                return num
-        digits = ''.join(ch for ch in text if ch.isdigit())
-        return int(digits) if digits else 1
+        text = str((player.get('Data', {}) or {}).get('Weak Foot Usage', '')).strip()
+        return _weak_foot_value(text) if text else 1
     def _pair_should_swap(_a, _b, inverted, shooting=False, cb=False):
         _fa, _fb = _foot_of(_a), _foot_of(_b)
         # Desired side for a left-footed player: right if inverted else left.
@@ -4890,9 +4068,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 # Better passer takes the other side, like passing skills.
                 def _cb_pass_rank(_pl):
                     _data = _pl.get('Data', {}) or {}
-                    _positions = {str(_data.get('Position', '')).strip().upper()}
-                    for _p in str(_data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(','):
-                        _positions.add(_p.strip().upper())
+                    _positions = {str(_data.get('Position', '')).strip().upper(),
+                                  *_parse_secondary_positions(_data.get('Secondary Positions', ''))}
                     if 'DMF' in _positions:
                         return 2
                     if _positions & {'LB', 'RB'}:
@@ -4921,9 +4098,8 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 key=lambda _i: coords[_i][1])
         def _eligible_positions(_player):
             _data = _player.get('Data', {}) or {}
-            _positions = {str(_data.get('Position', '')).strip().upper()}
-            for _p in str(_data.get('Secondary Positions', '') or '').replace(';', ',').replace('/', ',').split(','):
-                _positions.add(_p.strip().upper())
+            _positions = {str(_data.get('Position', '')).strip().upper(),
+                          *_parse_secondary_positions(_data.get('Secondary Positions', ''))}
             _positions.discard('')
             if not _positions:
                 _positions = {str(_player.get('Position', '')).strip().upper()}
@@ -5117,18 +4293,14 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         .card-sub:hover { transform: scale(1.05) !important; }
         .flip-card { perspective: 700px; transition: transform 0.15s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
         .flip-card:hover { transform: translate(-50%, -50%) scale(1.08) !important; z-index: 100 !important; }
-        .flip-card.flipped { z-index: 100 !important; }
         .pitch.all-flipped .flip-card { z-index: 100 !important; transform: translate(-50%, calc(-50% + var(--flip-dy, 0px))); }
         .pitch.all-flipped .flip-inner { transform: rotateY(180deg); }
         .pitch.all-flipped .flip-front { opacity: 0; }
         .pitch.all-flipped .flip-back { opacity: 1; }
         .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.38s ease-out; transform-style: preserve-3d; }
-        .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
         .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: opacity 0s linear 0.19s; }
         .flip-front { opacity: 1; }
         .flip-back { transform: rotateY(180deg); opacity: 0; }
-        .flip-card.flipped .flip-front { opacity: 0; }
-        .flip-card.flipped .flip-back { opacity: 1; }
         .card-face-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
         .flip-face .p-bg { backdrop-filter: none; box-shadow: none; }
         .flip-face .p-img-box img { filter: none; transition: none; }
@@ -8450,7 +7622,7 @@ def main():
 
     elif current_tab == 'squad':
         st.markdown("#### ⚽ Squad Management")
-        st.caption(f"{len(ALL_FORMATIONS)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · mục tiêu của mode cao nhất trước · bằng nhau mới ưu tiên hàng thủ 4, ≥2 DMF/CMF, 2 CF, LMF/RMF hơn LWF/RWF, AMF trung tâm hơn LMF/RMF, CF gốc đá SS hơn AMF")
+        st.caption(f"{len(GENERATED_FORMATION_NAMES)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · mục tiêu của mode cao nhất trước · bằng nhau mới ưu tiên hàng thủ 4 → ≥2 DMF/CMF → 2 CF → AMF trung tâm → LMF/RMF → LWF/RWF → CF gốc đá SS hơn AMF")
         
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
@@ -8458,14 +7630,11 @@ def main():
             c2 = st.container()
             
             # Biến lưu cấu hình
-            auto_find_formation = True # LUÔN LUÔN TỰ ĐỘNG TÌM SƠ ĐỒ
-            selected_formation = None
             filter_col = None
             filter_val = None
             sort_mode = 'rating_desc'
             stat_category = None
             stat_type = None
-            second_half_enabled = False
             lock_formation_enabled = False
             locked_formation = None
             
@@ -8683,10 +7852,14 @@ def main():
             if check_df.empty:
                 st.warning(f"⚠️ No data for {filter_val}")
             else:
-                pos_counts = check_df['Position'].value_counts()
+                eligible_counts = {}
+                for _, _row in check_df.iterrows():
+                    for _pos in {str(_row.get('Position', '')).strip().upper(),
+                                 *_parse_secondary_positions(_row.get('Secondary Positions', ''))}:
+                        eligible_counts[_pos] = eligible_counts.get(_pos, 0) + 1
                 missing_msg = []
-                if pos_counts.get('GK', 0) == 0: missing_msg.append("Missing GK")
-                if pos_counts.get('CB', 0) < 2: missing_msg.append("Missing natural CB")
+                if eligible_counts.get('GK', 0) == 0: missing_msg.append("Missing GK")
+                if eligible_counts.get('CB', 0) < 2: missing_msg.append("Missing CB")
                 if missing_msg:
                     st.toast(f"⚠️ Squad warning: {', '.join(missing_msg)}", icon="⚠️")
 
@@ -8694,45 +7867,51 @@ def main():
         best_squad = []
         found_name = ""
 
-        # Chỉ chạy khi có dữ liệu hợp lệ
-        should_run = True
-        if build_mode == "By Team/League" and (not filter_val or filter_val == "(All)" or filter_val == "-"):
-            # Nếu chọn toàn bộ database thì hơi nặng, nhưng vẫn cho chạy
-            pass 
 
+        _squad_cols = [c for c in (
+            'Player', 'Rating', 'Position', 'Secondary Positions', 'Player Type',
+            'Nation', 'Club', 'League', 'Height', 'Weight', 'Age', 'Foot',
+            'Weak Foot Usage', 'Weak Foot Accuracy', 'Skills', 'Booster Type',
+            'Booster Rating 1-7', 'Booster Rating 8-10', 'Booster Rating 11-23',
+            'Epic_Priority', 'Player ID', 'Player URL',
+        ) if c in df.columns]
+        _data_fingerprint = int(pd.util.hash_pandas_object(
+            df[_squad_cols].astype(str), index=False).sum())
+        _locked_coords = (
+            tuple(ALL_FORMATION_COORDS.get(locked_formation, ()))
+            if lock_formation_enabled else None
+        )
         _build_cache_key = (
             build_mode, filter_col, filter_val, sort_mode,
             locked_formation if lock_formation_enabled else st.session_state.get('random_squad_formation'),
+            _locked_coords,
             st.session_state.get('random_squad_seed') if build_mode == '🎲 Randomize Squad' else None,
-            len(df),
+            _data_fingerprint,
         )
         _build_cache = st.session_state.get('squad_build_cache')
         if _build_cache and _build_cache[0] == _build_cache_key:
             found_name, best_squad = _build_cache[1], _build_cache[2]
         else:
-            if should_run:
-                if lock_formation_enabled:
-                    found_name = locked_formation
-                    spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
-                    with st.spinner(spinner_text):
-                        best_squad = auto_build_squad(
-                            df, found_name, sort_mode=sort_mode,
-                            filter_col=filter_col, filter_val=filter_val,
-                            random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
-                        )
-                        st.session_state['random_squad_second_half_swaps'] = []
-                elif build_mode == "🎲 Randomize Squad":
-                    found_name = st.session_state.random_squad_formation
-                    with st.spinner("🎲 Randomizing squad..."):
-                        best_squad = auto_build_squad(
-                            df, found_name, sort_mode='random',
-                            filter_col=filter_col, filter_val=filter_val,
-                            random_seed=st.session_state.random_squad_seed,
-                        )
-                        st.session_state['random_squad_second_half_swaps'] = []
-                else:
-                    with st.spinner(f"🤖 Auto-generating and scanning {len(ALL_FORMATIONS)} formations..."):
-                        found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
+            if lock_formation_enabled:
+                found_name = locked_formation
+                spinner_text = "🎲 Randomizing players in locked formation..." if build_mode == "🎲 Randomize Squad" else f"🔒 Building locked formation {found_name}..."
+                with st.spinner(spinner_text):
+                    best_squad = auto_build_squad(
+                        df, found_name, sort_mode=sort_mode,
+                        filter_col=filter_col, filter_val=filter_val,
+                        random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
+                    )
+            elif build_mode == "🎲 Randomize Squad":
+                found_name = st.session_state.random_squad_formation
+                with st.spinner("🎲 Randomizing squad..."):
+                    best_squad = auto_build_squad(
+                        df, found_name, sort_mode='random',
+                        filter_col=filter_col, filter_val=filter_val,
+                        random_seed=st.session_state.random_squad_seed,
+                    )
+            else:
+                with st.spinner(f"🤖 Auto-generating and scanning {len(GENERATED_FORMATION_NAMES)} formations..."):
+                    found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
             
             st.session_state['squad_build_cache'] = (_build_cache_key, found_name, best_squad)
         if not best_squad:
@@ -8740,7 +7919,6 @@ def main():
         else:
             # Lưu squad vừa build để tab Players dùng chung logic đánh giá Top 23
             st.session_state['last_built_squad'] = best_squad
-            st.session_state['last_built_formation'] = found_name
 
             if found_name:
                 formation_label = '🔒 Locked formation' if lock_formation_enabled else ('Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)')
@@ -8844,35 +8022,6 @@ def main():
                 st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · **{total_players}/23** cầu thủ")
             
             # --- HIỂN THỊ SÂN VÀ BẢNG ---
-            col_view1, col_view2 = st.columns([1.3, 1]) 
-            
-            # Xác định metric để hiển thị tooltip trên sân
-            metric_to_show = None
-            
-            if build_mode == "By Stats":
-                if stat_category == "Stat + Direction":
-                    metric_to_show = stat_field
-                else:
-                    # Height
-                    if "Cao" in stat_type or "Thấp" in stat_type or "Tallest" in stat_type or "Shortest" in stat_type: 
-                        metric_to_show = 'Height'
-                    # Weight
-                    elif "Nặng" in stat_type or "Nhẹ" in stat_type or "Heaviest" in stat_type or "Lightest" in stat_type: 
-                        metric_to_show = 'Weight'
-                    # Age
-                    elif "Trẻ" in stat_type or "Già" in stat_type or "Youngest" in stat_type or "Oldest" in stat_type: 
-                        metric_to_show = 'Age'
-                    # Preferred Foot (Ambidextrous)
-                    elif "Ambidextrous" in stat_type or "Chân" in stat_type: 
-                        metric_to_show = 'Ambidextrous'
-                    # Nation (United Nations)
-                    elif "United Nations" in stat_type or "Nation" in stat_type:
-                        metric_to_show = 'Nation'
-                    # Card Type (POTW / Epic)
-                    elif "POTW" in stat_type or "Epic" in stat_type:
-                        metric_to_show = 'Type'
-            # ... (Phần code tính toán logic metric_to_show ở trên giữ nguyên) ...
-
             display_squad = best_squad
             second_half_by_slot = {}
             if build_mode == "🎲 Randomize Squad":
@@ -8882,8 +8031,6 @@ def main():
                     seed=st.session_state.random_squad_seed + 1,
                     swap_count=5,
                 )
-                st.session_state['random_squad_second_half_swaps'] = second_half_swaps
-                st.session_state['random_squad_second_half_by_slot'] = second_half_by_slot
                 caption_col, randomize_col = st.columns([5, 1], vertical_alignment="center")
                 with caption_col:
                     if len(second_half_swaps) != 5:
