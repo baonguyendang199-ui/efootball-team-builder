@@ -1,0 +1,2294 @@
+# -*- coding: utf-8 -*-
+"""ef_squad — split verbatim from app.py (2026-12-26 refactor).
+Code moved without behavior/UI/rules changes; see app.py for entry point.
+"""
+import math
+import random
+import re
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+from scipy.optimize import linear_sum_assignment
+
+from ef_data import (
+    _booster_tier_rating,
+    _is_peak_booster_card,
+    _normalize_booster_type,
+    _peak_booster_rating,
+)
+
+
+# --- CONFIG ---
+MAX_SQUAD_SIZE = 23
+
+
+# Position mapping
+POSITIONS = {
+    "GK": "Goalkeeper",
+    "CB": "Defender", "LB": "Defender", "RB": "Defender",
+    "DMF": "Midfielder", "CMF": "Midfielder", "AMF": "Midfielder", 
+    "LMF": "Midfielder", "RMF": "Midfielder",
+    "LWF": "Forward", "RWF": "Forward", "SS": "Forward", "CF": "Forward"
+}
+
+POSITION_STYLES = ["Goalkeeper", "Defender", "Midfielder", "Forward"]
+
+
+# ==========================================
+# FORMATION MODEL — eFootball Mobile Edit Position
+# ==========================================
+# No hand-written formation list is kept. A formation is generated from the
+# position-mapping limits used by Edit Position: players are dragged into
+# position zones, so the slot counts are what matter. Current mobile limits
+# observed in-game/community evidence include at most 3 CB and 2 CF; wide
+# roles are one per side. The user's extra rule is at least 1 DMF.
+
+
+POSITION_ORDER = [
+    'GK', 'LB', 'CB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF',
+    'AMF', 'LWF', 'RWF', 'SS', 'CF',
+]
+POSITION_LIMITS = {
+    'GK': (1, 1),
+    'LB': (0, 1), 'CB': (2, 3), 'RB': (0, 1),
+    'DMF': (1, 4), 'CMF': (0, 3), 'LMF': (0, 1), 'RMF': (0, 1), 'AMF': (0, 3),
+    'LWF': (0, 1), 'RWF': (0, 1), 'SS': (0, 2), 'CF': (1, 2),
+}
+DEFENDER_POSITIONS = ('LB', 'CB', 'RB')
+MIDFIELD_POSITIONS = ('DMF', 'CMF', 'LMF', 'RMF', 'AMF')
+ATTACK_POSITIONS = ('LWF', 'RWF', 'SS', 'CF')
+
+
+def _formation_counts(positions):
+    from collections import Counter
+    return Counter(positions)
+
+
+# Formation preferences (25 Dec 2026) are TIE-BREAKS ONLY. The XI
+# total is maximised first; these weights are compared only between
+# formations whose XI totals are exactly equal, so a preferred shape
+# can never beat a shape with a higher XI total. Lower weight wins.
+#   * A back four rather than 3 or 5 defenders (first preference
+#     after the mode objective).
+#   * 2+ genuine central midfielders (DMF/CMF), not a lone DMF with
+#     only AMF(s) beside him.
+#   * Two CFs and no LWF/RWF (most preferred); CF+SS or 2 SS without
+#     wings is next; any LWF/RWF or fewer than two CF/SS is last.
+#   * Central AMF(s) rather than wide LMF/RMF (e.g. Lee Kang-in and
+#     Doué as two AMFs instead of an LMF/RMF pair), but LMF/RMF rather
+#     than LWF/RWF (e.g. Barcola/Giuly dropping to LMF/RMF): the wide-
+#     midfield weight sits just below the wing-forward penalty, so a
+#     shape swapping LWF/RWF for LMF/RMF wins at equal XI total while
+#     a central-AMF shape still beats both.
+#   * A primary-CF player who can play both SS and AMF (e.g. Julián
+#     Alvarez) at SS rather than AMF: an equal-total shape with an SS
+#     slot for him beats one that parks him at AMF.
+# Weights are lexicographic tiers, not a flat sum: each tier outweighs
+# every lower tier combined, giving the order back four -> 2+ DMF/CMF
+# -> two CFs -> central AMF over LMF/RMF over LWF/RWF -> primary CF
+# at SS over AMF.
+NON_BACK_FOUR_WEIGHT = 200.0
+LONE_DMF_AMF_WEIGHT = 100.0
+NON_TWO_CF_WEIGHT = 20.0
+NON_STRIKER_PAIR_WEIGHT = 40.0
+WIDE_MIDFIELD_WEIGHT = 10.0
+CF_PRIMARY_AT_AMF_WEIGHT = 1.0
+
+
+def _parse_secondary_positions(raw):
+    return {
+        pos.strip().upper()
+        for pos in str(raw or '').replace(';', ',').replace('/', ',').split(',')
+        if pos.strip()
+    }
+
+
+def _weak_foot_value(text):
+    """Weak-foot label -> 1..4 (single parser for every squad mode)."""
+    value = str(text or '').strip().lower()
+    if any(key in value for key in ('regularly', 'very high', '4')):
+        return 4
+    if any(key in value for key in ('occasionally', 'high', '3')):
+        return 3
+    if any(key in value for key in ('medium', 'rarely', '2')):
+        return 2
+    return 1
+
+
+def _squad_numeric(row, *keys):
+    for key in keys:
+        raw = row.get(key) if hasattr(row, 'get') else None
+        if raw is None or (isinstance(raw, float) and raw != raw):
+            continue
+        try:
+            return float(re.sub(r'[^\d.-]', '', str(raw).replace(',', '.')) or 0)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
+
+
+def _squad_objective_score(row, sort_mode, effective_rating=None):
+    """Primary objective of a squad mode for one card (higher is better).
+
+    This is the single objective definition shared by preselection, XI +
+    bench selection, strongest-XI reassignment and formation comparison.
+    Rating is only a sub-point tie-break outside rating modes, so it is
+    deliberately not folded in here: formation preference must be compared
+    after the primary objective and before rating tie-breaks.
+    """
+    if effective_rating is None:
+        effective_rating = _squad_numeric(row, '_build_rating', 'Rating')
+    rating = float(effective_rating or 0)
+    if sort_mode in ('rating_desc', 'united_nations'):
+        return rating
+    if sort_mode == 'rating_asc':
+        return -rating
+    if sort_mode in ('height_desc', 'height_asc'):
+        value = _squad_numeric(row, 'Height_num', 'Height')
+        return value if sort_mode.endswith('desc') else -value
+    if sort_mode in ('weight_desc', 'weight_asc'):
+        value = _squad_numeric(row, 'Weight_num', 'Weight')
+        return value if sort_mode.endswith('desc') else -value
+    if sort_mode in ('age_desc', 'age_asc'):
+        value = _squad_numeric(row, 'Age_num', 'Age')
+        return value if sort_mode.endswith('desc') else -value
+    if sort_mode == 'ambidextrous':
+        accuracy = _weak_foot_value(row.get('Weak Foot Accuracy', ''))
+        usage = _weak_foot_value(row.get('Weak Foot Usage', ''))
+        tier = {4: 4 if usage == 4 else 3, 3: 2, 2: 1}.get(accuracy, 0)
+        return tier * 10000 + usage * 1000 + rating
+    if sort_mode == 'potw_only':
+        player_type = str(row.get('Player Type', '') or '').upper()
+        return (10000 if ('POTW' in player_type or 'TRENDING' in player_type) else 0) + rating
+    if sort_mode == 'random':
+        return float(row.get('_random_score', 0) or 0)
+    return rating
+
+
+def _max_possible_booster_rating(row):
+    """Highest rating a card can reach in any squad (preselection bound)."""
+    if _is_peak_booster_card(row):
+        return _peak_booster_rating(row)
+    values = [_squad_numeric(row, 'Rating')]
+    if _normalize_booster_type(row.get('Booster Type', 'None')) != 'None':
+        values.extend(
+            _squad_numeric(row, f'Booster Rating {tier}')
+            for tier in ('1-7', '8-10', '11-23')
+        )
+    return max(values)
+
+
+def _position_assignment_bonus(primary, secondary_positions, required_position):
+    """Sub-point assignment tie-break; never offsets a rating point.
+
+    Natural position wins, and a primary-CF player eligible for both SS
+    and AMF prefers the SS slot over AMF (SS stays below the natural-CF
+    bonus, so he is not pulled out of a CF slot into SS by this alone).
+    """
+    primary = str(primary or '').strip().upper()
+    required_position = str(required_position or '').strip().upper()
+    bonus = 0.0001 if required_position == primary else 0.0
+    if isinstance(secondary_positions, str):
+        secondary = _parse_secondary_positions(secondary_positions)
+    else:
+        secondary = {
+            str(pos).strip().upper() for pos in (secondary_positions or [])
+        }
+    if primary == 'CF' and {'SS', 'AMF'} <= secondary:
+        if required_position == 'SS':
+            bonus += 0.00005
+        elif required_position == 'AMF':
+            bonus -= 0.00005
+    return bonus
+
+
+def _cf_primary_at_amf_weight(starters):
+    """Equal-total penalty per primary-CF (SS/AMF-eligible) starter at AMF."""
+    count = 0
+    for player in starters or []:
+        if not player.get('Player') or player.get('Player') == '---':
+            continue
+        data = player.get('Data', {}) or {}
+        primary = str(
+            data.get('Position') or player.get('Real_Position') or ''
+        ).strip().upper()
+        assigned = str(player.get('Position', '')).strip().upper()
+        secondary = _parse_secondary_positions(data.get('Secondary Positions', ''))
+        if primary == 'CF' and assigned == 'AMF' and {'SS', 'AMF'} <= secondary:
+            count += 1
+    return count * CF_PRIMARY_AT_AMF_WEIGHT
+
+
+def _formation_midfield_weight(positions):
+    counts = _formation_counts(positions)
+    if counts['DMF'] + counts['CMF'] >= 2:
+        return 0.0
+    return LONE_DMF_AMF_WEIGHT
+
+
+def _formation_striker_weight(positions):
+    counts = _formation_counts(positions)
+    if counts['LWF'] + counts['RWF'] > 0 or counts['CF'] + counts['SS'] < 2:
+        return NON_STRIKER_PAIR_WEIGHT
+    if counts['CF'] >= 2:
+        return 0.0
+    return NON_TWO_CF_WEIGHT
+
+
+def _formation_preference_weight(positions):
+    """Preference ordering weight for equal-XI-total formations only."""
+    counts = _formation_counts(positions)
+    weight = _formation_midfield_weight(positions)
+    defenders = sum(counts[position] for position in DEFENDER_POSITIONS)
+    if defenders != 4:
+        weight += NON_BACK_FOUR_WEIGHT
+    weight += _formation_striker_weight(positions)
+    if counts['LMF'] + counts['RMF'] > 0:
+        weight += WIDE_MIDFIELD_WEIGHT
+    return weight
+
+
+def _formation_line_counts(positions):
+    counts = _formation_counts(positions)
+    return (
+        sum(counts[position] for position in DEFENDER_POSITIONS),
+        sum(counts[position] for position in MIDFIELD_POSITIONS),
+        sum(counts[position] for position in ATTACK_POSITIONS),
+    )
+
+
+def is_valid_edit_position_formation(positions):
+    """Validate slot counts against the Edit Position mapping model."""
+    if len(positions) != 11:
+        return False
+    counts = _formation_counts(positions)
+    if any(position not in POSITION_LIMITS for position in counts):
+        return False
+    for position, (minimum, maximum) in POSITION_LIMITS.items():
+        if not minimum <= counts[position] <= maximum:
+            return False
+    defenders, midfielders, attackers = _formation_line_counts(positions)
+    if not (3 <= defenders <= 5 and 2 <= midfielders <= 6 and 1 <= attackers <= 4):
+        return False
+    # Balanced flanks: wide roles always come in left/right pairs, so a shape
+    # never has only one RB/RMF (or only one LB/LMF) covering a side.
+    if counts['LB'] != counts['RB']:
+        return False
+    if counts['LMF'] != counts['RMF']:
+        return False
+    if counts['LWF'] != counts['RWF']:
+        return False
+    # The central axis needs at least two midfielders: a lone DMF with only
+    # wide midfielders beside him is not generated.
+    if counts['DMF'] + counts['CMF'] + counts['AMF'] < 2:
+        return False
+    # At least one CF is always required (enforced by POSITION_LIMITS above);
+    # an SS-only front is not generated.
+    return counts['CF'] >= 1
+
+
+def formation_name_for_positions(positions, prefix='Edit Position'):
+    defenders, midfielders, attackers = _formation_line_counts(positions)
+    role_code = '-'.join(positions[1:])
+    return f"{defenders}-{midfielders}-{attackers} ({prefix} · {role_code})"
+
+
+def _generated_formation_coords(positions):
+    """Generate pitch coordinates from position zones, like Edit Position."""
+    from collections import Counter
+    counts = Counter(positions)
+    seen = Counter()
+    coords = []
+    # Rows are spread so adjacent lines are ~10% of pitch height
+    # apart. On mobile _mobile_pitch_layout packs the rows present
+    # into a shorter pitch, keeping the original 65x90 cards clear
+    # of each other by position alone.
+    top_by_position = {
+        'GK': 94, 'LB': 74, 'CB': 84, 'RB': 74,
+        'DMF': 64, 'LMF': 46, 'RMF': 46, 'CMF': 56, 'AMF': 36,
+        'LWF': 17, 'RWF': 17, 'SS': 25, 'CF': 8,
+    }
+    fixed_left = {'GK': 50, 'LB': 10, 'RB': 90, 'LMF': 10, 'RMF': 90, 'LWF': 15, 'RWF': 85}
+    central_spread = {
+        1: [50],
+        2: [35, 65],
+        3: [25, 50, 75],
+        4: [20, 40, 60, 80],
+        5: [15, 32.5, 50, 67.5, 85],
+        6: [12, 27, 42, 58, 73, 88],
+        7: [10, 23, 36, 50, 64, 77, 90],
+    }
+    # DMF + CMF form one central-midfield row when both are present:
+    # same height, spread side by side across the combined count instead
+    # of stacking DMF below CMF in the centre.
+    paired_midfield = counts['DMF'] > 0 and counts['CMF'] > 0
+    paired_count = counts['DMF'] + counts['CMF']
+    paired_seen = 0
+    # Midfield triple (1 DMF + 2 CMF): the sole DMF anchors the centre
+    # and the two CMFs flank him, instead of the DMF taking the leftmost
+    # slot just because DMF precedes CMF in the position order. The CMF
+    # outer pair is then arranged left/right by preferred foot at render.
+    sole_dmf_triple = counts['DMF'] == 1 and counts['CMF'] == 2
+    # Diamond midfield (1 DMF + 2 CMF + 1 AMF): the DMF sits a little
+    # lower than the CMF row, anchoring the base of the diamond instead
+    # of standing flush with the two CMFs.
+    diamond_midfield = sole_dmf_triple and counts['AMF'] == 1
+    # A lone CF + SS form one attacking row, side by side, instead of
+    # stacking CF above SS in the centre. Left/right is then arranged
+    # by preferred foot (attacking inverted rule) at render.
+    lone_cf_ss = counts['CF'] == 1 and counts['SS'] == 1
+    cf_ss_seen = 0
+    # 2 CF + SS + AMF: SS and AMF used to stack in the centre (50/50),
+    # overlapping each other. Stagger them instead: SS a little higher
+    # and offset outward to one side, AMF lower on the other side
+    # (28/72, wider than the two CFs at 35/65, like the 2-AMF row). Left/right is arranged by preferred foot at render, and
+    # the SS stays the higher of the two whichever side he ends on.
+    two_cf_ss_amf = counts['CF'] == 2 and counts['SS'] == 1 and counts['AMF'] == 1
+    # 2 CF + 2 SS: the SS pair used to sit directly under the CF pair
+    # (both 35/65), overlapping the CF cards. Drop the SS row a little
+    # and spread it wider (28/72) so it clears the CFs above. Left/right
+    # is still arranged by preferred foot at render.
+    two_cf_two_ss = counts['CF'] == 2 and counts['SS'] == 2
+    # 2 CF + 2 SS + 2 AMF: the SS pair (top 32) and AMF pair (top 38)
+    # share the same 28/72 columns only 6% apart, so the cards stack
+    # on top of each other. Spread the two rows vertically instead:
+    # SS up to 27, AMF down to 40 (13% apart, clear of the CF row).
+    two_cf_two_ss_two_amf = two_cf_two_ss and counts['AMF'] == 2
+    for position in positions:
+        index = seen[position]
+        seen[position] += 1
+        if sole_dmf_triple and position in ('DMF', 'CMF'):
+            left = 50 if position == 'DMF' else (25 if index == 0 else 75)
+            top = 65 if diamond_midfield and position == 'DMF' else 60
+            coords.append((top, left))
+            continue
+        if paired_midfield and position in ('DMF', 'CMF'):
+            left = central_spread[paired_count][paired_seen]
+            # Five or six central midfielders cannot fit side by side
+            # at full card width on a phone, so alternate them between
+            # two rows instead of shrinking the cards; the mobile
+            # remap then spaces those rows at least 12% apart.
+            if paired_count >= 5:
+                top = 55 if paired_seen % 2 == 0 else 65
+            else:
+                top = 60
+            paired_seen += 1
+            coords.append((top, left))
+            continue
+        if lone_cf_ss and position in ('CF', 'SS'):
+            left = central_spread[2][cf_ss_seen]
+            cf_ss_seen += 1
+            coords.append((16, left))
+            continue
+        if two_cf_ss_amf and position in ('SS', 'AMF'):
+            coords.append((29, 28) if position == 'SS' else (36, 72))
+            continue
+        if two_cf_two_ss and position == 'SS':
+            top = 25 if two_cf_two_ss_two_amf else 30
+            coords.append((top, 28 if index == 0 else 72))
+            continue
+        if two_cf_two_ss_two_amf and position == 'AMF':
+            coords.append((36, 28 if index == 0 else 72))
+            continue
+        if position == 'AMF' and counts[position] == 2:
+            # Two AMFs sit a little wider than the usual central pair
+            # (28/72 instead of 35/65), so the AMF row does not line up
+            # in perfect symmetry with the striker row above and the
+            # DMF/CMF row below. Left/right is still arranged by
+            # preferred foot at render.
+            coords.append((top_by_position[position], 28 if index == 0 else 72))
+            continue
+        if position in fixed_left:
+            left = fixed_left[position]
+        else:
+            left = central_spread[counts[position]][index]
+        coords.append((top_by_position[position], left))
+    return coords
+
+
+def _mobile_pitch_layout(coords):
+    """Compact mobile coords and pitch height for the rows present.
+
+    Card size stays the original 65x90. Instead of stretching every
+    formation over a fixed-height pitch, row centres are packed from
+    the top: neighbouring rows keep a small stagger based on their
+    generated spacing, and any two rows whose cards would overlap
+    horizontally (centres closer than a card width on a narrow phone)
+    are forced at least 94px apart vertically, more than the 90px
+    card height. The pitch height then follows the rows actually
+    present, so a five-line formation is much shorter than a
+    seven-line one and needs far less scrolling. A row of five or
+    more is also spread across 10%-90% horizontally. Hand-dragged
+    custom coords with too many distinct rows fall back to an even
+    spread over 780px. Desktop keeps the generated coords unchanged.
+    """
+    rows = {}
+    for index, (top, _left) in enumerate(coords):
+        rows.setdefault(float(top), []).append(index)
+    tops = sorted(rows)
+    mobile_left = [float(left) for _top, left in coords]
+    for indexes in rows.values():
+        if len(indexes) >= 5:
+            ordered = sorted(indexes, key=lambda index: coords[index][1])
+            for rank, index in enumerate(ordered):
+                mobile_left[index] = 10 + rank * 80 / (len(ordered) - 1)
+    # Pack row centres in pixels from the top of the pitch.
+    centres = []
+    for rank, top in enumerate(tops):
+        if rank == 0:
+            centres.append(50.0)
+            continue
+        desired = max(34.0, min(96.0, (top - tops[rank - 1]) * 5.5))
+        centre = centres[-1] + desired
+        for prev_rank in range(rank):
+            conflict = any(
+                abs(mobile_left[i] - mobile_left[j]) <= 21
+                for i in rows[tops[prev_rank]] for j in rows[top])
+            if conflict:
+                centre = max(centre, centres[prev_rank] + 94.0)
+        centres.append(centre)
+    height = int(centres[-1] + 50 + 0.999) if centres else 780
+    if height > 780:
+        # Too many distinct rows to pack (hand-dragged custom coords):
+        # spread evenly over the old fixed 780px pitch.
+        height = 780
+        if len(tops) == 1:
+            centres = [390.0]
+        else:
+            centres = [50 + rank * (height - 100) / (len(tops) - 1)
+                       for rank in range(len(tops))]
+    centre_by_top = dict(zip(tops, centres))
+    mobile = [
+        (round(centre_by_top[float(top)] * 100 / height, 2),
+         round(mobile_left[index], 2))
+        for index, (top, _left) in enumerate(coords)
+    ]
+    return mobile, height
+
+
+
+
+def _build_edit_position_formations():
+    """Enumerate every valid Edit Position slot-count combination."""
+    import itertools
+    outfield_positions = POSITION_ORDER[1:]
+    ranges = [
+        range(POSITION_LIMITS[position][0], POSITION_LIMITS[position][1] + 1)
+        for position in outfield_positions
+    ]
+    formations = {}
+    coords = {}
+    for values in itertools.product(*ranges):
+        if sum(values) != 10:
+            continue
+        positions = ['GK']
+        for position, count in zip(outfield_positions, values):
+            positions.extend([position] * count)
+        if not is_valid_edit_position_formation(positions):
+            continue
+        name = formation_name_for_positions(positions)
+        formations[name] = positions
+        coords[name] = _generated_formation_coords(positions)
+    return formations, coords
+
+
+ALL_FORMATIONS, ALL_FORMATION_COORDS = _build_edit_position_formations()
+CUSTOM_FORMATION_NAMES = set()
+GENERATED_FORMATION_NAMES = tuple(ALL_FORMATIONS)
+
+
+def register_custom_formation(positions, coords=None):
+    """Register a user-built shape without mutating generated shapes.
+
+    Custom shapes live under their own name and are excluded from auto
+    formation scans and Randomize; only an explicit lock uses them.
+    Dragged coordinates therefore never overwrite a generated shape.
+    """
+    if not is_valid_edit_position_formation(positions):
+        return None
+    base_name = formation_name_for_positions(positions, prefix='Custom')
+    name = base_name
+    suffix = 2
+    while name in ALL_FORMATIONS and (
+        ALL_FORMATIONS[name] != positions
+        or (coords and ALL_FORMATION_COORDS.get(name) != [(float(t), float(l)) for t, l in coords])
+    ):
+        name = f"{base_name} #{suffix}"
+        suffix += 1
+    ALL_FORMATIONS[name] = list(positions)
+    CUSTOM_FORMATION_NAMES.add(name)
+    if coords and len(coords) == len(positions):
+        ALL_FORMATION_COORDS[name] = [(float(top), float(left)) for top, left in coords]
+    else:
+        ALL_FORMATION_COORDS.setdefault(name, _generated_formation_coords(positions))
+    return name
+
+# ==========================================
+# CẬP NHẬT LOGIC AUTO BUILD (BƯỚC 1)
+# ==========================================
+
+# 2. Hàm xử lý logic chọn cầu thủ (Đã nâng cấp)
+# ==========================================
+# CẬP NHẬT LOGIC: BEST XI + 12 SUBS (BƯỚC 1)
+# ==========================================
+
+# ==========================================
+# BEAM SEARCH + BOOSTER-AWARE SQUAD OPTIMIZATION
+# ==========================================
+
+def _calculate_squad_depths(squad):
+    """
+    Calculate Nation/Club/League depth for a squad.
+    Returns (nation_depth, club_depth, league_depth) dicts.
+    Single source of truth for booster depth calculation.
+    """
+    nation_depth = {}
+    club_depth = {}
+    league_depth = {}
+    
+    for p in squad:
+        if p.get('Player') and p['Player'] != '---':
+            data = p.get('Data', {})
+            nation = str(data.get('Nation', '')).strip()
+            club = str(data.get('Club', '')).strip()
+            league = str(data.get('League', '')).strip()
+            
+            if nation:
+                nation_depth[nation] = nation_depth.get(nation, 0) + 1
+            if club and nation:
+                club_depth[(club, nation)] = club_depth.get((club, nation), 0) + 1
+            if league and nation:
+                league_depth[(league, nation)] = league_depth.get((league, nation), 0) + 1
+    
+    return nation_depth, club_depth, league_depth
+
+
+def _get_player_boosted_rating(player_dict, nation_depth, club_depth, league_depth):
+    """
+    Get a single player's final boosted rating based on squad depth.
+    SINGLE SOURCE OF TRUTH: Uses same tier logic as apply_squad_national_boosters.
+    """
+    data = player_dict.get('Data', {})
+    base_rating = int(data.get('Rating', 0))
+    if _is_peak_booster_card(data):
+        return _peak_booster_rating(data)
+    booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
+    
+    if booster_type == 'None':
+        return base_rating
+    
+    # Determine depth for this player's booster type
+    if booster_type == 'National':
+        nation = str(data.get('Nation', '')).strip()
+        depth = nation_depth.get(nation, 0)
+    elif booster_type == 'Club':
+        club = str(data.get('Club', '')).strip()
+        nation = str(data.get('Nation', '')).strip()
+        depth = club_depth.get((club, nation), 0)
+    elif booster_type == 'League':
+        league = str(data.get('League', '')).strip()
+        nation = str(data.get('Nation', '')).strip()
+        depth = league_depth.get((league, nation), 0)
+    else:
+        return base_rating
+    
+    return _booster_tier_rating(data, depth)
+
+
+
+
+def _get_squad_total_boosted_rating(squad):
+    """
+    Calculate total boosted rating for entire 23-player squad.
+    Used as objective function for Beam Search.
+    """
+    final_ratings = _calculate_squad_final_ratings(squad)
+    return sum(rating for _, rating in final_ratings)
+
+
+
+
+def _calculate_squad_final_ratings(squad):
+    """
+    Calculate final boosted rating for each player in squad.
+    Returns list of (player_dict, final_rating) tuples.
+    """
+    nation_depth, club_depth, league_depth = _calculate_squad_depths(squad)
+    
+    result = []
+    for p in squad:
+        if p.get('Player') and p['Player'] != '---':
+            final_rating = _get_player_boosted_rating(p, nation_depth, club_depth, league_depth)
+        else:
+            final_rating = 0
+        result.append((p, final_rating))
+    
+    return result
+
+
+def _prefer_higher_rated_strikers_at_cf(starters, required_positions):
+    """Put the highest-rated CF/SS starters in the CF slots.
+
+    Only players already starting at CF or SS are permuted, and only into
+    slots they are eligible for, so the selected XI and its total rating
+    never change. This overrides the natural-position tie-break that put
+    e.g. Ibrahimović (109, primary CF) at SS behind lower-rated primary
+    CFs who could also play SS: the higher rating takes CF, the lower
+    rating takes SS.
+
+    Exception: when the shape also has an AMF slot, a primary-CF player
+    eligible for both SS and AMF (Alvarez) keeps the SS slot instead of
+    being pulled up to CF -- his SS-over-AMF preference is what created
+    that slot, so the CF pair already in place stays.
+    """
+    from itertools import permutations
+
+    striker_slots = [
+        idx for idx, pos in enumerate(required_positions) if pos in ('CF', 'SS')
+    ]
+    if not any(required_positions[idx] == 'CF' for idx in striker_slots):
+        return starters
+    if not any(required_positions[idx] == 'SS' for idx in striker_slots):
+        return starters
+
+    players = [starters[idx] for idx in striker_slots]
+    if any(not p.get('Player') or p.get('Player') == '---' for p in players):
+        return starters
+
+    def eligible_positions(player):
+        data = player.get('Data', {}) or {}
+        primary = str(
+            data.get('Position') or player.get('Real_Position')
+            or player.get('Position', '')
+        ).strip().upper()
+        return primary, {primary, *_parse_secondary_positions(data.get('Secondary Positions', ''))}
+
+    info = [eligible_positions(player) for player in players]
+    ratings = [float(player.get('Rating', 0) or 0) for player in players]
+    scores = [
+        float(player.get('Build_Score', player.get('Score', rating)) or 0)
+        for player, rating in zip(players, ratings)
+    ]
+
+    best = None
+    # striker_slots is at most a handful (CF+SS), so permutations are cheap.
+    for order in permutations(range(len(players))):
+        feasible = True
+        cf_ratings = []
+        cf_score = 0.0
+        primary_cf = 0
+        cf_primary_at_ss = 0
+        for slot_pos, player_idx in enumerate(order):
+            required = required_positions[striker_slots[slot_pos]]
+            primary, positions = info[player_idx]
+            if required not in positions:
+                feasible = False
+                break
+            if required == 'CF':
+                cf_ratings.append(ratings[player_idx])
+                cf_score += scores[player_idx]
+                primary_cf += 1 if primary == 'CF' else 0
+            elif required == 'SS' and primary == 'CF' and {'SS', 'AMF'} <= positions:
+                cf_primary_at_ss += 1
+        if not feasible:
+            continue
+        # Lexicographic: with an AMF slot present, primary-CF SS/AMF
+        # players at SS first (Alvarez); then highest CF rating, then
+        # next CF, so top-rated strikers occupy CF before lower ones.
+        ss_preference = cf_primary_at_ss if 'AMF' in required_positions else 0
+        objective = (ss_preference, tuple(sorted(cf_ratings, reverse=True)),
+                     cf_score, primary_cf)
+        if best is None or objective > best[0]:
+            best = (objective, order)
+
+    if best is None:
+        return starters
+    result = list(starters)
+    for slot_pos, player_idx in enumerate(best[1]):
+        slot_idx = striker_slots[slot_pos]
+        player = dict(players[player_idx])
+        player['Position'] = required_positions[slot_idx]
+        player['Real_Position'] = info[player_idx][0]
+        result[slot_idx] = player
+    return result
+
+
+def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='rating_desc'):
+    """Reassign the selected 23 into the strongest legal starting XI.
+
+    Booster tiers are determined by the complete 23-player squad, so this
+    runs after final ratings are applied. Selection uses the current mode
+    objective recomputed from final ratings -- never a stale Build_Score
+    from an earlier booster-depth iteration. It never adds or removes a
+    player; it only promotes eligible bench players.
+    """
+    valid_players = [
+        player for player in squad
+        if player.get('Player') and player.get('Player') != '---'
+    ]
+    if not valid_players or not required_positions:
+        return squad
+
+    big_penalty = 1e12
+    cost_matrix = np.full((len(valid_players), len(required_positions)), big_penalty)
+    player_positions = []
+    for player_idx, player in enumerate(valid_players):
+        data = player.get('Data', {}) or {}
+        primary = str(
+            data.get('Position') or player.get('Real_Position')
+            or player.get('Position', '')
+        ).strip().upper()
+        secondary = _parse_secondary_positions(data.get('Secondary Positions', ''))
+        player_positions.append(primary)
+        final_rating = float(player.get('Rating', 0) or 0)
+        if sort_mode == 'random':
+            selection_score = float(player.get('Score', 0) or 0)
+        else:
+            # Primary objective first, final rating as sub-point tie-break.
+            selection_score = (
+                _squad_objective_score(data, sort_mode, final_rating) * 1000
+                + final_rating
+                + (0.5 if str(data.get('Club', '')) == 'FC Barcelona'
+                   and sort_mode == 'rating_desc' else 0.0)
+            )
+        for slot_idx, required_position in enumerate(required_positions):
+            if required_position in {primary, *secondary}:
+                cost_matrix[player_idx, slot_idx] = -(
+                    selection_score
+                    + _position_assignment_bonus(primary, secondary, required_position)
+                )
+
+    try:
+        row_indices, slot_indices = linear_sum_assignment(cost_matrix)
+    except Exception:
+        return squad
+
+    starters = [None] * len(required_positions)
+    selected_player_indices = set()
+    for player_idx, slot_idx in zip(row_indices, slot_indices):
+        if cost_matrix[player_idx, slot_idx] >= big_penalty / 2:
+            continue
+        player = dict(valid_players[player_idx])
+        player['Is_Starter'] = True
+        player['Position'] = required_positions[slot_idx]
+        player['Real_Position'] = player_positions[player_idx]
+        starters[slot_idx] = player
+        selected_player_indices.add(player_idx)
+
+    for slot_idx, required_position in enumerate(required_positions):
+        if starters[slot_idx] is None:
+            starters[slot_idx] = {
+                'Is_Starter': True, 'Position': required_position,
+                'Player': '---', 'Rating': 0, 'Type': 'N/A',
+                'Score': -9999, 'Image': None,
+            }
+
+    bench = []
+    for player_idx, original_player in enumerate(valid_players):
+        if player_idx in selected_player_indices:
+            continue
+        player = dict(original_player)
+        player['Is_Starter'] = False
+        player['Position'] = player_positions[player_idx]
+        player.pop('Real_Position', None)
+        bench.append(player)
+
+    starters = _prefer_higher_rated_strikers_at_cf(starters, required_positions)
+    return starters + bench
+
+
+def _pool_eligible_positions(df, filter_col=None, filter_val=None):
+    pool_df = df.copy()
+    if filter_col and filter_val and filter_val != "(All)":
+        pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
+    if pool_df.empty:
+        return []
+    # One entry per player, unioning positions across all his cards:
+    # deduping to the first card could declare a shape infeasible even
+    # though another version of the same player fits a slot.
+    by_player = {}
+    for _, row in pool_df.iterrows():
+        positions = {str(row.get('Position', '')).strip().upper(),
+                     *_parse_secondary_positions(row.get('Secondary Positions', ''))}
+        by_player.setdefault(str(row.get('Player', '')).strip(), set()).update(positions)
+    if len(by_player) < 23:
+        return []
+    return list(by_player.values())
+
+
+def _formation_is_feasible(required_positions, eligible_positions):
+    """Bipartite matching: can 11 distinct pool players fill these slots?"""
+    slot_candidates = [
+        [idx for idx, positions in enumerate(eligible_positions) if required in positions]
+        for required in required_positions
+    ]
+    if any(not candidates for candidates in slot_candidates):
+        return False
+    matched_player_for_slot = [-1] * len(required_positions)
+
+    def assign(slot_idx, seen_players):
+        for player_idx in slot_candidates[slot_idx]:
+            if player_idx in seen_players:
+                continue
+            seen_players.add(player_idx)
+            owner_slot = next(
+                (slot for slot, player in enumerate(matched_player_for_slot) if player == player_idx),
+                None,
+            )
+            if owner_slot is None or assign(owner_slot, seen_players):
+                matched_player_for_slot[slot_idx] = player_idx
+                return True
+        return False
+
+    # Most constrained slots first keeps the matching fast.
+    for slot_idx in sorted(range(len(required_positions)), key=lambda idx: len(slot_candidates[idx])):
+        if not assign(slot_idx, set()):
+            return False
+    return True
+
+
+def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None):
+    required_positions = ALL_FORMATIONS.get(formation_name)
+    if not required_positions:
+        return False
+    eligible_positions = _pool_eligible_positions(df, filter_col, filter_val)
+    return bool(eligible_positions) and _formation_is_feasible(required_positions, eligible_positions)
+
+
+def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=None, seed=None):
+    """Pick a random feasible Edit Position shape without scanning all shapes."""
+    eligible_positions = _pool_eligible_positions(df, filter_col, filter_val)
+    if not eligible_positions:
+        return None
+    names = [name for name in GENERATED_FORMATION_NAMES if name != exclude]
+    random.Random(seed).shuffle(names)
+    for name in names:
+        if _formation_is_feasible(ALL_FORMATIONS[name], eligible_positions):
+            return name
+    return None
+
+
+def _plan_second_half(squad, required_positions, seed=None, swap_count=5):
+    """Plan exactly ``swap_count`` position-valid second-half substitutions.
+
+    Returns ``(starters, bench, promoted_by_slot)`` where
+    ``promoted_by_slot`` maps a starter slot index to the bench player who
+    enters that slot in the second half, or ``None`` when no valid matching
+    exists.
+    """
+    starters = [player for player in squad if player.get('Is_Starter') and player.get('Player') != '---']
+    bench = [player for player in squad if not player.get('Is_Starter') and player.get('Player') != '---']
+    if len(starters) != len(required_positions) or len(bench) < swap_count:
+        return None
+
+    def primary_position(player):
+        data = player.get('Data', {}) or {}
+        return str(data.get('Position') or player.get('Real_Position') or player.get('Position', '')).strip().upper()
+
+    def eligible_positions(player):
+        data = player.get('Data', {}) or {}
+        return {primary_position(player),
+                *_parse_secondary_positions(data.get('Secondary Positions', ''))}
+
+    rng = random.Random(seed)
+    # Goalkeeper plays the whole match: never plan a GK substitution.
+    slot_order = [i for i, pos in enumerate(required_positions) if pos != 'GK']
+    bench_order = [i for i, player in enumerate(bench) if primary_position(player) != 'GK']
+    rng.shuffle(slot_order)
+    rng.shuffle(bench_order)
+    bench_eligibility = [eligible_positions(player) for player in bench]
+
+    assignments = []
+    used_bench = set()
+
+    def search(slot_cursor):
+        if len(assignments) == swap_count:
+            return True
+        if slot_cursor >= len(slot_order):
+            return False
+        remaining_slots = len(slot_order) - slot_cursor
+        if len(assignments) + remaining_slots < swap_count:
+            return False
+
+        slot_idx = slot_order[slot_cursor]
+        required_position = required_positions[slot_idx]
+        candidates = [
+            bench_idx for bench_idx in bench_order
+            if bench_idx not in used_bench and required_position in bench_eligibility[bench_idx]
+        ]
+        slot_choices = [True, False] if remaining_slots > swap_count - len(assignments) else [True]
+        rng.shuffle(slot_choices)
+        for use_slot in slot_choices:
+            if not use_slot:
+                if search(slot_cursor + 1):
+                    return True
+                continue
+            for bench_idx in candidates:
+                assignments.append((slot_idx, bench_idx))
+                used_bench.add(bench_idx)
+                if search(slot_cursor + 1):
+                    return True
+                assignments.pop()
+                used_bench.remove(bench_idx)
+        return False
+
+    if not search(0):
+        return None
+    promoted_by_slot = {slot_idx: bench[bench_idx] for slot_idx, bench_idx in assignments}
+    return starters, bench, promoted_by_slot
+
+
+def _primary_position_of(player):
+    data = player.get('Data', {}) or {}
+    return str(data.get('Position') or player.get('Real_Position') or player.get('Position', '')).strip().upper()
+
+
+def second_half_replacements(squad, required_positions, seed=None, swap_count=5):
+    """Return ``({slot_idx: second_half_player}, swaps)`` for tap-to-flip cards.
+
+    The pitch keeps showing the first-half XI; tapping a card with a planned
+    substitution flips it to the second-half player for that slot. ``swaps``
+    entries are ``(bench_player_name, starter_player_name, position)``.
+    """
+    plan = _plan_second_half(squad, required_positions, seed=seed, swap_count=swap_count)
+    if plan is None:
+        return {}, []
+    starters, _bench, promoted_by_slot = plan
+    replacements = {}
+    swaps = []
+    for slot_idx, promoted in promoted_by_slot.items():
+        promoted_copy = dict(promoted)
+        promoted_copy['Is_Starter'] = True
+        promoted_copy['Position'] = required_positions[slot_idx]
+        promoted_copy['Real_Position'] = _primary_position_of(promoted)
+        promoted_copy['Second_Half_Status'] = 'IN'
+        replacements[slot_idx] = promoted_copy
+        swaps.append((promoted.get('Player'), starters[slot_idx].get('Player'), required_positions[slot_idx]))
+    return replacements, swaps
+
+def _united_nations_effective_rating(row):
+    """Final rating of a card inside a United Nations squad.
+
+    At most one player per nation is selected, so every depth key the
+    booster tiers use -- nation, (club, nation) and (league, nation) --
+    has depth exactly 1. Peak squad-link cards keep their peak rating
+    (the standing Top-23 rule); other National/Club/League booster cards land on
+    their 1-7 tier. The value is therefore fixed before selection, which
+    is what makes an exact XI+bench optimisation possible.
+    """
+    if _is_peak_booster_card(row):
+        return _peak_booster_rating(row)
+    if _normalize_booster_type(row.get('Booster Type', 'None')) in ('National', 'Club', 'League'):
+        try:
+            tier = int(float(row.get('Booster Rating 1-7', 0) or 0))
+        except (TypeError, ValueError):
+            tier = 0
+        if tier > 0:
+            return tier
+    try:
+        return int(float(row.get('Rating', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _united_nations_candidates(pool_df):
+    """Every card in the pool as a United Nations candidate.
+
+    No representative is locked in per nation and duplicate-name cards
+    are kept: a lower-rated card of a nation (or of the same player)
+    may fit the formation while the nation's highest card does not, so
+    the choice belongs to the optimiser, not to a pre-filter.
+    """
+    candidates = []
+    for row_pos in range(len(pool_df)):
+        row = pool_df.iloc[row_pos]
+        primary = str(row.get('Position', '') or '').strip().upper()
+        secondary = _parse_secondary_positions(row.get('Secondary Positions', ''))
+        try:
+            epic_priority = int(float(row.get('Epic_Priority', 1) or 1))
+        except (TypeError, ValueError):
+            epic_priority = 1
+        candidates.append({
+            'row_pos': row_pos,
+            'player': str(row.get('Player', '') or '').strip(),
+            'nation': str(row.get('Nation', '') or '').strip(),
+            'primary': primary,
+            'secondary': secondary,
+            'eligible': {primary, *secondary} - {''},
+            'rating': _united_nations_effective_rating(row),
+            'epic': epic_priority == 0,
+        })
+    return candidates
+
+
+def _solve_united_nations_assignment(candidates, required_positions, bench_slots=12):
+    """Exact United Nations XI + bench for one formation.
+
+    Binary programme (HiGHS via scipy.optimize.milp): one variable per
+    card/starter-slot edge and per card/bench place, constrained by at
+    most one selected card per nation, at most one card per player,
+    one player per starter slot, ``bench_slots`` bench places and at
+    most one primary-GK on the bench (bench cards must fit a formation
+    position, the standing strict-fit rule).
+
+    Objective is lexicographic by coefficient scale: a starter rating
+    point outweighs the whole bench, a bench rating point outweighs
+    every sub-point tie-break (natural position, primary-CF at SS,
+    Epic). So the result maximises the XI total first, then the bench
+    total, with any card of a nation allowed to be the representative.
+    """
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    from scipy.sparse import coo_matrix
+
+    formation_positions = set(required_positions)
+    variables = []  # (kind, candidate index, slot index or -1)
+    coefficients = []
+    for cand_idx, cand in enumerate(candidates):
+        for slot_idx, required in enumerate(required_positions):
+            if required in cand['eligible']:
+                bonus = _position_assignment_bonus(
+                    cand['primary'], cand['secondary'], required)
+                variables.append(('starter', cand_idx, slot_idx))
+                coefficients.append(
+                    -(cand['rating'] * 1_000_000
+                      + round(bonus * 100_000)
+                      + (1 if cand['epic'] else 0))
+                )
+        if cand['eligible'] & formation_positions:
+            variables.append(('bench', cand_idx, -1))
+            coefficients.append(
+                -(cand['rating'] * 1_000
+                  + (10 if cand['primary'] in formation_positions else 0)
+                  + (1 if cand['epic'] else 0))
+            )
+    if not variables:
+        return None
+
+    constraint_rows = []
+    constraint_cols = []
+    upper_bounds = []
+
+    def add_constraint(var_indices, upper):
+        row_idx = len(upper_bounds)
+        for var_idx in var_indices:
+            constraint_rows.append(row_idx)
+            constraint_cols.append(var_idx)
+        upper_bounds.append(float(upper))
+
+    by_nation = {}
+    by_player = {}
+    by_slot = {}
+    bench_vars = []
+    bench_gk_vars = []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        cand = candidates[cand_idx]
+        by_nation.setdefault(cand['nation'], []).append(var_idx)
+        if cand['player']:
+            by_player.setdefault(cand['player'], []).append(var_idx)
+        if kind == 'starter':
+            by_slot.setdefault(slot_idx, []).append(var_idx)
+        else:
+            bench_vars.append(var_idx)
+            if cand['primary'] == 'GK':
+                bench_gk_vars.append(var_idx)
+
+    for var_indices in by_nation.values():
+        add_constraint(var_indices, 1)
+    for var_indices in by_player.values():
+        add_constraint(var_indices, 1)
+    for var_indices in by_slot.values():
+        add_constraint(var_indices, 1)
+    if bench_vars:
+        add_constraint(bench_vars, bench_slots)
+    if bench_gk_vars:
+        add_constraint(bench_gk_vars, 1)
+
+    matrix = coo_matrix(
+        ([1.0] * len(constraint_rows), (constraint_rows, constraint_cols)),
+        shape=(len(upper_bounds), len(variables)),
+    )
+    result = milp(
+        c=np.array(coefficients, dtype=float),
+        integrality=np.ones(len(variables)),
+        bounds=Bounds(0, 1),
+        constraints=LinearConstraint(
+            matrix, lb=-np.inf, ub=np.array(upper_bounds, dtype=float)),
+    )
+    if not result.success or result.x is None:
+        return None
+
+    starters = [None] * len(required_positions)
+    bench = []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        if result.x[var_idx] < 0.5:
+            continue
+        if kind == 'starter':
+            starters[slot_idx] = cand_idx
+        else:
+            bench.append(cand_idx)
+    bench.sort(key=lambda idx: (-candidates[idx]['rating'], candidates[idx]['player']))
+
+    return {
+        'starters': starters,
+        'bench': bench,
+        'missing': sum(1 for cand_idx in starters if cand_idx is None),
+        'xi_total': sum(
+            candidates[cand_idx]['rating']
+            for cand_idx in starters if cand_idx is not None
+        ),
+        'bench_total': sum(candidates[cand_idx]['rating'] for cand_idx in bench),
+        'primary_bonus': sum(
+            _position_assignment_bonus(
+                candidates[cand_idx]['primary'],
+                candidates[cand_idx]['secondary'],
+                required_positions[slot_idx],
+            )
+            for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+        ),
+        'cf_primary_at_amf': sum(
+            1 for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+            and required_positions[slot_idx] == 'AMF'
+            and candidates[cand_idx]['primary'] == 'CF'
+            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']
+        ),
+    }
+
+
+def _squad_candidates(pool_df, sort_mode, rating_values=None):
+    """Candidate cards for exact squad assignment; duplicates are kept.
+
+    Keeping every card (instead of pre-deduping by highest rating) lets a
+    lower-rated version win when it fits the objective or a needed slot;
+    the solver constraint below enforces one card per player.
+    """
+    candidates = []
+    for row_pos in range(len(pool_df)):
+        row = pool_df.iloc[row_pos]
+        primary = str(row.get('Position', '') or '').strip().upper()
+        secondary = _parse_secondary_positions(row.get('Secondary Positions', ''))
+        rating = (
+            float(rating_values[row_pos]) if rating_values is not None
+            else float(row.get('_build_rating', row.get('Rating', 0)) or 0)
+        )
+        try:
+            epic_priority = int(float(row.get('Epic_Priority', 1) or 1))
+        except (TypeError, ValueError):
+            epic_priority = 1
+        candidates.append({
+            'row_pos': row_pos,
+            'player': str(row.get('Player', '') or '').strip(),
+            'primary': primary,
+            'secondary': secondary,
+            'eligible': {primary, *secondary} - {''},
+            'rating': rating,
+            'score': _squad_objective_score(row, sort_mode, rating),
+            'secondary_score': rating
+                + (0.5 if sort_mode == 'rating_desc'
+                   and str(row.get('Club', '')) == 'FC Barcelona' else 0.0)
+                + (0.25 if epic_priority == 0 else 0.0),
+        })
+    return candidates
+
+
+def _solve_squad_assignment(candidates, required_positions, sort_mode,
+                            bench_slots=12):
+    """Exact XI (+ bench) assignment maximising the mode objective.
+
+    Lexicographic by coefficient scale: fill starter slots, then XI
+    primary objective, then bench primary objective, then rating
+    tie-breaks and natural-position bonus. Constraints: one card per
+    player, one player per slot, bench cards must fit a formation
+    position (strict fit), at most one bench GK, and the standing
+    bench-CB cap in Height/Weight modes. No diversity/fit bonuses are
+    added to the objective.
+    """
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    from scipy.sparse import coo_matrix
+
+    formation_positions = set(required_positions)
+    variables = []
+    coefficients = []
+    for cand_idx, cand in enumerate(candidates):
+        for slot_idx, required in enumerate(required_positions):
+            if required in cand['eligible']:
+                variables.append(('starter', cand_idx, slot_idx))
+                coefficients.append(-(
+                    100_000_000_000
+                    + cand['score'] * 100_000_000
+                    + cand['secondary_score'] * 10
+                    + _position_assignment_bonus(
+                        cand['primary'], cand['secondary'], required)
+                ))
+        if bench_slots and cand['eligible'] & formation_positions:
+            variables.append(('bench', cand_idx, -1))
+            coefficients.append(-(
+                2_000_000
+                + cand['score'] * 100
+                + cand['secondary_score'] * 0.01
+                + (0.001 if cand['primary'] in formation_positions else 0.0)
+            ))
+    if not variables:
+        return None
+
+    constraint_rows, constraint_cols, upper_bounds = [], [], []
+
+    def add_constraint(var_indices, upper):
+        if not var_indices:
+            return
+        row_idx = len(upper_bounds)
+        constraint_rows.extend([row_idx] * len(var_indices))
+        constraint_cols.extend(var_indices)
+        upper_bounds.append(float(upper))
+
+    by_player, by_slot, bench_vars, bench_gk_vars, bench_cb_vars = {}, {}, [], [], []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        cand = candidates[cand_idx]
+        if cand['player']:
+            by_player.setdefault(cand['player'], []).append(var_idx)
+        if kind == 'starter':
+            by_slot.setdefault(slot_idx, []).append(var_idx)
+        else:
+            bench_vars.append(var_idx)
+            if cand['primary'] == 'GK':
+                bench_gk_vars.append(var_idx)
+            if cand['primary'] == 'CB':
+                bench_cb_vars.append(var_idx)
+    for var_indices in by_player.values():
+        add_constraint(var_indices, 1)
+    for var_indices in by_slot.values():
+        add_constraint(var_indices, 1)
+    if bench_slots:
+        add_constraint(bench_vars, bench_slots)
+        add_constraint(bench_gk_vars, 1)
+        if any(key in sort_mode for key in ('height', 'weight')):
+            add_constraint(
+                bench_cb_vars,
+                3 if required_positions.count('CB') >= 3 else 2,
+            )
+
+    matrix = coo_matrix(
+        ([1.0] * len(constraint_rows), (constraint_rows, constraint_cols)),
+        shape=(len(upper_bounds), len(variables)),
+    )
+    result = milp(
+        c=np.array(coefficients, dtype=float),
+        integrality=np.ones(len(variables)),
+        bounds=Bounds(0, 1),
+        constraints=LinearConstraint(
+            matrix, lb=-np.inf, ub=np.array(upper_bounds, dtype=float)),
+    )
+    if not result.success or result.x is None:
+        return None
+
+    starters = [None] * len(required_positions)
+    bench = []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+        if result.x[var_idx] < 0.5:
+            continue
+        if kind == 'starter':
+            starters[slot_idx] = cand_idx
+        else:
+            bench.append(cand_idx)
+    bench.sort(key=lambda idx: (-candidates[idx]['score'],
+                                -candidates[idx]['rating'],
+                                candidates[idx]['player']))
+    return {
+        'starters': starters,
+        'bench': bench,
+        'missing': sum(1 for cand_idx in starters if cand_idx is None),
+        'xi_score': sum(candidates[i]['score'] for i in starters if i is not None),
+        'bench_score': sum(candidates[i]['score'] for i in bench),
+        'secondary_score': sum(
+            candidates[i]['secondary_score'] for i in starters if i is not None),
+        'primary_bonus': sum(
+            _position_assignment_bonus(
+                candidates[cand_idx]['primary'],
+                candidates[cand_idx]['secondary'],
+                required_positions[slot_idx],
+            )
+            for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+        ),
+        'cf_primary_at_amf': sum(
+            1 for slot_idx, cand_idx in enumerate(starters)
+            if cand_idx is not None
+            and required_positions[slot_idx] == 'AMF'
+            and candidates[cand_idx]['primary'] == 'CF'
+            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']
+        ),
+    }
+
+
+def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None):
+    """Build the objective-maximal XI + bench for one formation.
+
+    Every card is a candidate (no rating-first dedupe); the exact solver
+    enforces one card per player. Booster depth depends on the selected
+    23, so selection iterates to a fixed point and, if it cycles, keeps
+    the best squad encountered rather than the last one.
+    """
+    pool_df = df.copy()
+
+    def clean_and_to_num(val):
+        if pd.isna(val) or str(val).strip() == "":
+            return 0.0
+        cleaned = re.sub(r'[^\d.]', '', str(val).replace(',', '.'))
+        try:
+            return float(cleaned)
+        except ValueError:
+            return 0.0
+
+    for column, numeric in (('Height', 'Height_num'), ('Weight', 'Weight_num')):
+        pool_df[numeric] = (
+            pool_df[column].apply(clean_and_to_num)
+            if column in pool_df.columns else 0.0
+        )
+    pool_df['Age_num'] = (
+        pool_df['Age'].apply(clean_and_to_num)
+        if 'Age' in pool_df.columns else 99.0
+    )
+    if 'Secondary Positions' not in pool_df.columns:
+        pool_df['Secondary Positions'] = ""
+    else:
+        pool_df['Secondary Positions'] = (
+            pool_df['Secondary Positions'].fillna("").astype(str)
+            .str.upper().str.strip()
+        )
+
+    if filter_col and filter_val and filter_val != "(All)":
+        pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
+    if pool_df.empty:
+        return []
+
+    required_positions = ALL_FORMATIONS.get(formation_name, [])
+    if not required_positions:
+        return []
+
+    if sort_mode == 'united_nations':
+        pool_df['_build_rating'] = pool_df.apply(
+            _united_nations_effective_rating, axis=1)
+    else:
+        pool_df['_build_rating'] = pool_df.apply(
+            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r)
+            else r['Rating'], axis=1)
+
+    rng = random.Random(random_seed)
+    pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
+    pool_df = pool_df.sort_values(
+        ['_build_rating', 'Epic_Priority'], ascending=[False, True]
+    ).reset_index(drop=True)
+
+    def player_dict(row, is_starter, slot_idx=None):
+        pid = str(row.get('Player ID', '')).strip()
+        purl = str(row.get('Player URL', '')).strip()
+        if not pid and purl:
+            match = re.search(r'(\d{14,})', purl)
+            pid = match.group(1) if match else ""
+        return {
+            "Is_Starter": is_starter,
+            "Position": required_positions[slot_idx] if is_starter else row['Position'],
+            "Real_Position": row['Position'],
+            "Player": row['Player'],
+            "Rating": row['Rating'], "Type": row['Player Type'],
+            "Image": f"https://pesdb.net/assets/img/card/f{pid}.png" if pid else None,
+            "Height": row.get('Height', ''), "Weight": row.get('Weight', ''),
+            "Age": row.get('Age', ''),
+            "Score": _squad_objective_score(
+                row, sort_mode, float(row.get('_build_rating', row['Rating']) or 0)),
+            "Data": row.to_dict(),
+        }
+
+    def squad_from_solution(candidates, solution):
+        squad = []
+        used_players = set()
+        for slot_idx, cand_idx in enumerate(solution['starters']):
+            if cand_idx is None:
+                squad.append({
+                    "Is_Starter": True,
+                    "Position": required_positions[slot_idx],
+                    "Player": "---", "Rating": 0, "Type": "N/A",
+                    "Score": -9999, "Image": None,
+                })
+            else:
+                cand = candidates[cand_idx]
+                used_players.add(cand['player'])
+                squad.append(player_dict(
+                    pool_df.iloc[cand['row_pos']], True, slot_idx))
+        bench_count = 0
+        for cand_idx in solution['bench']:
+            cand = candidates[cand_idx]
+            used_players.add(cand['player'])
+            squad.append(player_dict(pool_df.iloc[cand['row_pos']], False))
+            bench_count += 1
+        if bench_count < 12:
+            # Strict-fit pool exhausted: fill remaining bench places by
+            # objective (standing fallback), still one card per player.
+            for cand in sorted(
+                    candidates,
+                    key=lambda c: (-c['score'], -c['rating'], c['player'])):
+                if bench_count >= 12:
+                    break
+                if cand['player'] in used_players:
+                    continue
+                used_players.add(cand['player'])
+                squad.append(player_dict(pool_df.iloc[cand['row_pos']], False))
+                bench_count += 1
+        return squad
+
+    if sort_mode == 'united_nations':
+        candidates = _united_nations_candidates(pool_df)
+        solution = _solve_united_nations_assignment(
+            candidates, required_positions)
+        if solution is None:
+            return []
+        # United Nations candidates carry final rating as their score.
+        for cand in candidates:
+            cand['score'] = cand['rating']
+        squad = squad_from_solution(candidates, solution)
+        boosted = apply_squad_national_boosters(squad)
+        return prioritize_strongest_starting_xi(
+            boosted, required_positions, sort_mode=sort_mode)
+
+    def squad_quality(squad):
+        starters = [p for p in squad if p.get('Is_Starter')
+                    and p.get('Player') != '---']
+        bench = [p for p in squad if not p.get('Is_Starter')
+                 and p.get('Player') != '---']
+        def primary_total(players):
+            if sort_mode == 'random':
+                return sum(float(p.get('Score', 0) or 0) for p in players)
+            return sum(
+                _squad_objective_score(
+                    p.get('Data', {}), sort_mode, float(p.get('Rating', 0) or 0))
+                for p in players
+            )
+        return (
+            -sum(1 for p in squad if p.get('Is_Starter')
+                 and p.get('Player') == '---'),
+            primary_total(starters),
+            primary_total(bench),
+            sum(float(p.get('Rating', 0) or 0) for p in starters),
+            sum(float(p.get('Rating', 0) or 0) for p in bench),
+        )
+
+    best_squad, best_quality = [], None
+    seen_signatures = set()
+    for _ in range(8):
+        candidates = _squad_candidates(pool_df, sort_mode)
+        solution = _solve_squad_assignment(
+            candidates, required_positions, sort_mode)
+        if solution is None:
+            break
+        squad = squad_from_solution(candidates, solution)
+        boosted = apply_squad_national_boosters(squad)
+        quality = squad_quality(boosted)
+        if best_quality is None or quality > best_quality:
+            best_squad, best_quality = [dict(p) for p in boosted], quality
+        if sort_mode == 'random':
+            break
+        signature = tuple(sorted(
+            (p.get('Player', ''), bool(p.get('Is_Starter')),
+             str(p.get('Position', '')))
+            for p in boosted if p.get('Player') != '---'
+        ))
+        if signature in seen_signatures:
+            break
+        seen_signatures.add(signature)
+
+        nation_depth, club_depth, league_depth = _calculate_squad_depths(boosted)
+        refreshed = pool_df.apply(
+            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r)
+            else _booster_tier_rating(
+                r,
+                nation_depth.get(str(r.get('Nation', '')).strip(), 0)
+                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'National'
+                else club_depth.get(
+                    (str(r.get('Club', '')).strip(),
+                     str(r.get('Nation', '')).strip()), 0)
+                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'Club'
+                else league_depth.get(
+                    (str(r.get('League', '')).strip(),
+                     str(r.get('Nation', '')).strip()), 0)
+                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'League'
+                else 0,
+            ) if _normalize_booster_type(r.get('Booster Type', 'None')) != 'None'
+            else r['Rating'],
+            axis=1,
+        )
+        if refreshed.equals(pool_df['_build_rating']):
+            break
+        pool_df['_build_rating'] = refreshed
+
+    if not best_squad:
+        return []
+    return prioritize_strongest_starting_xi(
+        best_squad, required_positions, sort_mode=sort_mode)
+
+
+def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16):
+    """Rank every generated formation by exact XI objective.
+
+    The objective uses each card's maximum reachable booster rating, so
+    a shape that only becomes optimal after booster tiers apply is not
+    preselected away by base ratings. Duplicate-name cards are kept and
+    constrained to one card per player by the solver. Ranking is
+    completeness -> primary objective -> formation preference ->
+    rating/natural-position tie-breaks, in every mode.
+    """
+    pool_df = df.copy()
+    if filter_col and filter_val and filter_val != "(All)":
+        pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
+    if pool_df.empty:
+        return list(GENERATED_FORMATION_NAMES[:limit])
+    pool_df = pool_df.reset_index(drop=True)
+    for column, numeric in (('Height', 'Height_num'), ('Weight', 'Weight_num'),
+                            ('Age', 'Age_num')):
+        pool_df[numeric] = (
+            pd.to_numeric(pool_df[column], errors='coerce').fillna(0)
+            if column in pool_df.columns else 0.0
+        )
+
+    if sort_mode == 'united_nations':
+        candidates = _united_nations_candidates(pool_df)
+        ranked = []
+        for formation_name in GENERATED_FORMATION_NAMES:
+            required_positions = ALL_FORMATIONS[formation_name]
+            solution = _solve_united_nations_assignment(
+                candidates, required_positions)
+            if solution is None:
+                continue
+            preference_weight = (
+                _formation_preference_weight(required_positions)
+                + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
+            )
+            ranked.append((
+                -solution['missing'], solution['xi_total'],
+                -preference_weight, solution['bench_total'],
+                solution['primary_bonus'], formation_name,
+            ))
+        ranked.sort(reverse=True)
+        return [name for *_, name in ranked[:limit]]
+
+    max_ratings = pool_df.apply(_max_possible_booster_rating, axis=1).to_numpy(dtype=float)
+    candidates = _squad_candidates(pool_df, sort_mode, rating_values=max_ratings)
+    ranked = []
+    for formation_name in GENERATED_FORMATION_NAMES:
+        required_positions = ALL_FORMATIONS[formation_name]
+        solution = _solve_squad_assignment(
+            candidates, required_positions, sort_mode, bench_slots=0)
+        if solution is None:
+            continue
+        preference_weight = (
+            _formation_preference_weight(required_positions)
+            + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
+        )
+        ranked.append((
+            -solution['missing'], solution['xi_score'],
+            -preference_weight, solution['secondary_score'],
+            solution['primary_bonus'], formation_name,
+        ))
+    ranked.sort(reverse=True)
+    return [name for *_, name in ranked[:limit]]
+
+
+def find_best_formation_for_team(df, sort_mode, filter_col, filter_val):
+    """Choose a formation: completeness, XI objective, preference, bench.
+
+    Formation preference is compared only between exactly equal XI
+    primary objectives; bench is then compared by the same mode
+    objective (not by boosted rating in non-rating modes).
+    """
+    best_key = None
+    best_squad = []
+    best_formation_name = ""
+
+    for form_name in _preselect_formation_candidates(
+            df, sort_mode, filter_col, filter_val):
+        squad = auto_build_squad(df, form_name, sort_mode, filter_col, filter_val)
+        starters = [p for p in squad if p.get('Is_Starter', False)]
+        valid_starters = [p for p in starters if p['Player'] != "---"]
+        bench = [p for p in squad if not p.get('Is_Starter', False)
+                 and p['Player'] != "---"]
+        missing_count = 11 - len(valid_starters)
+        final_ratings = {
+            id(player): rating
+            for player, rating in _calculate_squad_final_ratings(squad)
+        }
+
+        def objective_total(players):
+            return sum(
+                _squad_objective_score(
+                    p.get('Data', {}), sort_mode,
+                    float(final_ratings.get(id(p), p.get('Rating', 0)) or 0))
+                for p in players
+            )
+
+        preference_weight = (
+            _formation_preference_weight(ALL_FORMATIONS.get(form_name, []))
+            + _cf_primary_at_amf_weight(valid_starters)
+        )
+        main_pos_count = sum(
+            1 for p in valid_starters
+            if str(p.get('Position', '')).strip().upper()
+            == str(p.get('Real_Position', '')).strip().upper()
+        )
+        barca_starters = sum(
+            1 for p in valid_starters
+            if str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
+        )
+        barca_total = sum(
+            1 for p in squad
+            if p.get('Player') != '---'
+            and str(p.get('Data', {}).get('Club', '')) == 'FC Barcelona'
+        )
+        key = (
+            -missing_count,
+            objective_total(valid_starters),
+            -preference_weight,
+            objective_total(bench),
+            sum(float(final_ratings.get(id(p), 0) or 0) for p in valid_starters),
+            barca_starters * 100 + barca_total
+            if sort_mode == 'rating_desc' else 0,
+            main_pos_count,
+        )
+        if best_key is None or key > best_key:
+            best_key = key
+            best_squad = squad
+            best_formation_name = form_name
+
+    return best_formation_name, best_squad
+
+
+def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', second_half_by_slot=None):
+    """
+    Vẽ sơ đồ sân bóng: SỬ DỤNG TỌA ĐỘ CỐ ĐỊNH.
+    FIX: Fallback an toàn về 4-4-2 nếu không tìm thấy tọa độ, tránh vỡ hình.
+    """
+    import streamlit.components.v1 as components
+    import re
+    import math
+
+    # --- 1. XỬ LÝ SORT MODE ---
+    highlight_type = None
+    is_reverse = True
+    if sort_mode.startswith('rating'):
+        highlight_type = 'Rating'
+        is_reverse = 'asc' not in sort_mode
+    elif sort_mode.startswith('height'):
+        highlight_type = 'Height'
+        is_reverse = 'asc' not in sort_mode
+    elif sort_mode.startswith('weight'):
+        highlight_type = 'Weight'
+        is_reverse = 'asc' not in sort_mode
+    elif sort_mode.startswith('age'):
+        highlight_type = 'Age'
+        is_reverse = 'asc' not in sort_mode
+    elif sort_mode == 'potw_only':
+        highlight_type = 'Type'
+    elif sort_mode == 'ambidextrous':
+        highlight_type = 'Ambidextrous'
+    elif sort_mode == 'united_nations':
+        highlight_type = 'Nation'
+    elif '_' in sort_mode:
+        highlight_type = sort_mode.rsplit('_', 1)[0].replace('_', ' ').title()
+        is_reverse = 'asc' not in sort_mode
+
+    # --- 2. TÁCH ĐÁ CHÍNH & DỰ BỊ ---
+    starters = squad_list[:11]
+    raw_subs = squad_list[11:]
+    # Players planned to enter in the second half hide behind the starter
+    # cards (tap to flip), so the bench only shows the unused substitutes:
+    # 12 - 5 = 7 in Randomize Squad.
+    second_half_by_slot = second_half_by_slot or {}
+    second_half_names = {player.get('Player') for player in second_half_by_slot.values()}
+    if second_half_names:
+        raw_subs = [player for player in raw_subs if player.get('Player') not in second_half_names]
+
+    # --- 3. SORT DỰ BỊ ---
+    def get_sort_value(p, key):
+        raw = p.get(key, None)
+        if raw is None and isinstance(p.get('Data', None), dict):
+            raw = p['Data'].get(key, None)
+        try: return float(re.sub(r'[^\d.]', '', str(raw or '0')))
+        except: return 0
+
+    if highlight_type == 'Height': subs = sorted(raw_subs, key=lambda x: get_sort_value(x, 'Height'), reverse=is_reverse)
+    elif highlight_type == 'Weight': subs = sorted(raw_subs, key=lambda x: get_sort_value(x, 'Weight'), reverse=is_reverse)
+    elif highlight_type == 'Age': subs = sorted(raw_subs, key=lambda x: get_sort_value(x, 'Age'), reverse=is_reverse)
+    elif highlight_type == 'Ambidextrous': subs = sorted(raw_subs, key=lambda x: x.get('Score', 0), reverse=True)
+    elif highlight_type not in ['Type', 'Nation', None]:
+        subs = sorted(raw_subs, key=lambda x: get_sort_value(x, highlight_type), reverse=is_reverse)
+    else: subs = sorted(raw_subs, key=lambda x: x.get('Rating', 0), reverse=True)
+
+    # --- 4. HTML GENERATOR ---
+    def create_card_html(p, top=None, left=None, is_sub=False, flip_player=None, face_only=False, weak_badge=False, flip_weak_badge=False, weak_usage=False, flip_weak_usage=False, flip_dy_px=0, mobile_top=None, mobile_left=None, flip_dy_mobile_px=0):
+        full_name = p['Player'].strip()
+        name_parts = full_name.split()
+        display_name = name_parts[-1].upper() if len(name_parts) > 1 else full_name.upper()
+        if len(display_name) > 9: display_name = display_name[:8] + "."
+
+        pos = p['Position']
+        img = p['Image'] if p['Image'] else "https://pesdb.net/assets/img/card/f0.png"
+
+        data = p.get('Data', {})
+        base_rating = int(data.get('Rating', p['Rating']) or p['Rating'])
+        booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
+        rating = int(p.get('Rating', base_rating) or base_rating)
+
+        booster_badge = ""
+        if booster_type != 'None' and rating > base_rating:
+            # Below the position label (header row), never on top of it:
+            # the badge used to sit at top-left and covered e.g. "DMF".
+            booster_badge = (
+                '<div style="position:absolute; top:21px; left:3px; background:#7c3aed; '
+                'color:white; font-size:6px; font-weight:bold; line-height:1.4; padding:0 3px; '
+                'border-radius:3px; z-index:21;">&#9889;</div>'
+            )
+
+        substitution_badge = ""
+        second_half_status = p.get('Second_Half_Status')
+        if flip_player is not None:
+            substitution_badge = (
+                '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:rgba(22,163,74,0.92); '
+                'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H1</div>'
+            )
+        elif second_half_status == 'IN':
+            substitution_badge = (
+                '<div style="position:absolute; bottom:23px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#16a34a; '
+                'color:white; font-size:8px; font-weight:800; padding:1px 6px; line-height:1.35; '
+                'border-radius:999px; z-index:22; box-shadow:0 2px 6px rgba(0,0,0,0.45);">H2</div>'
+            )
+        
+        # Logic Stat Tag
+        val_display = ""
+        metric_label = ""
+        def get_data_value(key):
+            raw = p.get(key, None)
+            if raw is None and isinstance(data, dict):
+                raw = data.get(key, None)
+            return raw
+
+        if highlight_type == 'Height':
+            raw = get_data_value('Height')
+            val_display = f"{raw} cm" if raw not in [None, ''] else ''
+        elif highlight_type == 'Weight':
+            raw = get_data_value('Weight')
+            val_display = f"{raw} kg" if raw not in [None, ''] else ''
+        elif highlight_type == 'Age':
+            raw = get_data_value('Age')
+            val_display = f"{raw} yrs" if raw not in [None, ''] else ''
+        elif highlight_type == 'Ambidextrous':
+            d = data or {}
+            u = _weak_foot_value(d.get('Weak Foot Usage', ''))
+            a = _weak_foot_value(d.get('Weak Foot Accuracy', ''))
+            val_display = f"🦶{u} | 🎯{a}"
+            metric_label = ''
+        elif highlight_type == 'Nation':
+            raw = get_data_value('Nation')
+            val_display = str(raw)[:3].upper() if raw not in [None, ''] else ''
+            metric_label = 'Nation'
+        elif highlight_type == 'Rating':
+            raw = get_data_value('Rating')
+            val_display = str(int(raw or p.get('Rating', 0)))
+        elif highlight_type:
+            raw_val = get_data_value(highlight_type)
+            val_display = str(raw_val) if raw_val not in [None, ''] else ''
+
+        ptype = str(p['Type']).upper()
+        if "POTW" in ptype or "TRENDING" in ptype: accent, shadow, stat_color = "#d946ef", "rgba(217, 70, 239, 0.4)", "#e879f9"
+        elif "EPIC" in ptype and "NON" not in ptype: accent, shadow, stat_color = "#fbbf24", "rgba(251, 191, 36, 0.4)", "#fbbf24"
+        else: accent, shadow, stat_color = "#38bdf8", "rgba(56, 189, 248, 0.4)", "#38bdf8"
+
+        if is_sub:
+            position_css = ""
+            coord_attrs = ""
+            card_class = "card-sub"
+        else:
+            z_idx = int(top) if top else 10
+            position_css = f"top: {top}%; left: {left}%; transform: translate(-50%, -50%); z-index: {z_idx};"
+            # Desktop coords are the inline style; the compact mobile
+            # coords ride along as data attributes and the pitch script
+            # swaps them in at phone widths (see _mobile_pitch_layout).
+            coord_attrs = (
+                f' data-top="{top}" data-left="{left}"'
+                f' data-mobile-top="{top if mobile_top is None else mobile_top}"'
+                f' data-mobile-left="{left if mobile_left is None else mobile_left}"'
+            )
+            card_class = "card-pitch"
+
+        # Bottom badges stack above the name bar instead of overlapping:
+        # H1/H2 first, then the WF label, then the highlight metric.
+        # Bench never shows the WF label, even if the sub's position
+        # matches a same-foot starter pair on the pitch.
+        _show_weak_badge = bool(weak_badge) and not is_sub
+        _weak_bottom = 40 if substitution_badge else 24
+        _metric_bottom = 24 + (17 if substitution_badge else 0) + (17 if _show_weak_badge else 0)
+
+        badge_html = ""
+        if val_display:
+            label_html = f"<span style='color:#94a3b8; margin-right:3px; font-weight:500'>{metric_label}:</span>" if metric_label else ""
+            badge_html = f'<div style="position:absolute; bottom:{_metric_bottom}px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,0.95); color:{stat_color}; font-size:9px; font-weight:700; padding:1px 8px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); z-index:20; white-space:nowrap; display:flex; align-items:center; box-shadow:0 2px 4px rgba(0,0,0,0.5);">{label_html}<span>{val_display}</span></div>'
+
+        if p['Player'] == "---": return f'<div class="empty-slot {card_class}" style="{position_css}"{coord_attrs}></div>'
+
+        weak_badge_html = ""
+        if _show_weak_badge:
+            _foot_txt = str(data.get('Foot', '')).strip()
+            _foot_short = 'L' if 'left' in _foot_txt.lower() else ('R' if 'right' in _foot_txt.lower() else '?')
+            # Numeric 1-4 so the badge fits the card width (65px on phones):
+            # 🎯 = Weak Foot Accuracy, 🔁 = Weak Foot Usage (frequency).
+            _wf_acc = _weak_foot_value(data.get('Weak Foot Accuracy', '')) if str(data.get('Weak Foot Accuracy', '')).strip() else '-'
+            _wf_usage = _weak_foot_value(data.get('Weak Foot Usage', '')) if str(data.get('Weak Foot Usage', '')).strip() else '-'
+            # Usage only shows when the pair's accuracy is tied (it is the
+            # tiebreak being displayed); otherwise accuracy alone decides.
+            _badge_text = f'🦶{_foot_short} 🎯{_wf_acc}' + (f' 🔁{_wf_usage}' if weak_usage else '')
+            weak_badge_html = (
+                f'<div style="position:absolute; bottom:{_weak_bottom}px; left:50%; transform:translateX(-50%); '
+                'background:rgba(15,23,42,0.95); color:#fbbf24; font-size:9px; font-weight:700; '
+                'padding:2px 6px; border-radius:8px; border:1px solid rgba(251,191,36,0.5); '
+                f'z-index:23; white-space:nowrap;">{_badge_text}</div>'
+            )
+        face_html = f"""
+            {weak_badge_html}
+            {booster_badge}
+            {substitution_badge}
+            {badge_html}
+            <div class="p-bg"></div>
+            <div class="p-header"><span class="p-pos">{pos}</span><span class="p-rating" style="color: {accent}">{rating}</span></div>
+            <div class="p-img-box"><img src="{img}" loading="{'eager' if (flip_player is not None or face_only) else 'lazy'}" decoding="async" onerror="this.src='https://pesdb.net/assets/img/card/f0.png'"></div>
+            <div class="p-name">{display_name}</div>
+        """
+        if face_only:
+            return f'<div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div>'
+        if flip_player is not None:
+            back_face_html = create_card_html(flip_player, face_only=True, weak_badge=flip_weak_badge, weak_usage=flip_weak_usage)
+            return f"""
+        <div class="p-card {card_class} flip-card" style="{position_css}; --accent: {accent}; --shadow: {shadow}; --flip-dy: {flip_dy_px}px; --flip-dy-mobile: {flip_dy_mobile_px}px;"{coord_attrs} onpointerdown="this.closest('.pitch').classList.toggle('all-flipped')" title="Chạm để xem đội hình hiệp 2">
+            <div class="flip-inner">
+                <div class="flip-face flip-front"><div class="card-face-content" style="--accent: {accent}; --shadow: {shadow};">{face_html}</div></div>
+                <div class="flip-face flip-back">{back_face_html}</div>
+            </div>
+        </div>
+        """
+        tap_handler = '' if is_sub else ' onpointerdown="this.closest(\'.pitch\').classList.toggle(\'all-flipped\')"'
+        return f"""
+        <div class="p-card {card_class}" style="{position_css}; --accent: {accent}; --shadow: {shadow};"{coord_attrs}{tap_handler}>
+            {face_html}
+        </div>
+        """
+
+    # =========================================================================
+    # 🔥 LOGIC SẮP XẾP VỊ TRÍ - FIX LỖI TỌA ĐỘ
+    # =========================================================================
+    html_starters = ""
+    
+    # Lấy tọa độ từ mapping
+    coords = ALL_FORMATION_COORDS.get(formation_name)
+
+    # SAFE FALLBACK: generate coordinates from the starters' own positions.
+    if not coords or len(coords) != 11:
+        fallback_positions = [
+            str(player.get('Position', 'CMF')).strip().upper()
+            if str(player.get('Position', '')).strip().upper() in POSITION_LIMITS else 'CMF'
+            for player in starters[:11]
+        ]
+        while len(fallback_positions) < 11:
+            fallback_positions.append('CMF')
+        coords = _generated_formation_coords(fallback_positions)
+    # Copy: the SS/AMF stagger below may swap slot heights for this
+    # render only; never mutate the shared formation coords.
+    coords = list(coords)
+
+    # Xếp cặp theo chân thuận:
+    # - Cặp CF/DMF/CMF/AMF + LWF/RWF: đảo cánh (chân trái đứng phải, chân phải đứng trái)
+    # - LMF/RMF + LB/RB: chân thuận đúng cánh (trái đứng trái, phải đứng phải)
+    # Cùng chân thuận: cả hai chỉ số đều là của chân KHÔNG thuận, nên người
+    # có chân thuận trội hơn (accuracy/usage thấp hơn) đứng phía dành cho
+    # chân thuận theo luật của cặp (đảo cánh: chân phải đứng trái; đúng
+    # cánh: chân phải đứng phải), người chân không thuận tốt hơn đứng phía
+    # còn lại; bằng nhau giữ nguyên.
+    def _foot_of(player):
+        return str((player.get('Data', {}) or {}).get('Foot', '')).strip().lower()
+    def _same_foot_pair(_players):
+        _feet = [str((_pl.get('Data', {}) or {}).get('Foot', '')).strip().lower() for _pl in _players]
+        return len(_feet) == 2 and _feet[0] and _feet[0] == _feet[1] and ('left' in _feet[0] or 'right' in _feet[0])
+
+    def _weak_score(player):
+        text = str((player.get('Data', {}) or {}).get('Weak Foot Accuracy', '')).strip()
+        return _weak_foot_value(text) if text else 2
+    def _usage_score(player):
+        text = str((player.get('Data', {}) or {}).get('Weak Foot Usage', '')).strip()
+        return _weak_foot_value(text) if text else 1
+    def _pair_should_swap(_a, _b, inverted, shooting=False, cb=False):
+        _fa, _fb = _foot_of(_a), _foot_of(_b)
+        # Desired side for a left-footed player: right if inverted else left.
+        def _wants_left(foot):
+            return ('left' in foot) != inverted
+        if _fa and _fb and _fa != _fb and ('left' in _fa or 'right' in _fa) and ('left' in _fb or 'right' in _fb):
+            return not _wants_left(_fa)  # A currently left; swap if A wants right
+        if _fa and _fa == _fb and ('left' in _fa or 'right' in _fa):
+            # Accuracy first, usage only breaks an accuracy tie. Both are
+            # WEAK-foot numbers: lower = more dominant preferred foot, and
+            # that player takes the side the pair's rule assigns to that
+            # foot (inverted: right-footed left; natural: right-footed
+            # right). The better weak foot takes the other side.
+            _key_a = (_weak_score(_a), _usage_score(_a))
+            _key_b = (_weak_score(_b), _usage_score(_b))
+            if _key_a != _key_b:
+                _dominant_is_a = _key_a < _key_b
+                return _dominant_is_a != _wants_left(_fa)
+            # Dead tie on both weak-foot numbers: count PASSING skills,
+            # except attacking pairs (LWF/RWF, CF, SS) count SHOOTING
+            # skills. Passing: more takes the OTHER side (like the better
+            # weak foot), leaving the pair-rule side to the weaker passer.
+            # Shooting: more takes the pair-rule side, cutting inside on
+            # the preferred foot, and yields the weak-foot cut-inside side
+            # to the other player.
+            # Passing = any skill with "pass" in its name (including Show
+            # Time specials), plus Pinpoint Crossing and Outside Curler.
+            # Shooting = any skill with shot/shooting/curler/finishing in
+            # its name (including Show Time specials like Blitz Curler /
+            # Phenomenal Finishing).
+            def _skill_count(_pl):
+                _skills = str((_pl.get('Data', {}) or {}).get('Skills', ''))
+                _count = 0
+                for _s in _skills.split(','):
+                    _name = _s.strip().lower().replace('-', ' ')
+                    if shooting:
+                        if any(_w in _name for _w in ('shot', 'shooting', 'curler', 'finishing')):
+                            _count += 1
+                    elif 'pass' in _name or _name in ('pinpoint crossing', 'outside curler'):
+                        _count += 1
+                return _count
+            if _skill_count(_a) != _skill_count(_b):
+                _more_skills_is_a = _skill_count(_a) > _skill_count(_b)
+                if shooting:
+                    return _more_skills_is_a != _wants_left(_fa)
+                return _more_skills_is_a == _wants_left(_fa)
+            if cb:
+                # CB only, passing skills also tied: a DMF secondary
+                # position marks the better passer, then LB/RB (equal).
+                # Better passer takes the other side, like passing skills.
+                def _cb_pass_rank(_pl):
+                    _data = _pl.get('Data', {}) or {}
+                    _positions = {str(_data.get('Position', '')).strip().upper(),
+                                  *_parse_secondary_positions(_data.get('Secondary Positions', ''))}
+                    if 'DMF' in _positions:
+                        return 2
+                    if _positions & {'LB', 'RB'}:
+                        return 1
+                    return 0
+                if _cb_pass_rank(_a) != _cb_pass_rank(_b):
+                    _better_passer_is_a = _cb_pass_rank(_a) > _cb_pass_rank(_b)
+                    return _better_passer_is_a == _wants_left(_fa)
+        return False
+
+    # H1 and H2 XIs are arranged independently: the second-half pair is
+    # placed by the feet of the players actually on the pitch in H2 (the
+    # incoming substitute plus any partner who stays on), not by the H1 pair.
+    _slot_positions = [str(_p.get('Position', '')).strip().upper() for _p in starters[:11]]
+    _front_players = list(starters[:11])
+    _back_players = [second_half_by_slot.get(_i) or starters[_i] for _i in range(len(_slot_positions))]
+    _front_badge_slots = set()
+    _back_badge_slots = set()
+    _front_usage_slots = set()
+    _back_usage_slots = set()
+
+    def _arrange_xi(_players, _badge_slots, _usage_slots, _adjust_coords=False):
+        def _slots_of(_pos):
+            return sorted(
+                [_i for _i, _sp in enumerate(_slot_positions) if _sp == _pos],
+                key=lambda _i: coords[_i][1])
+        def _eligible_positions(_player):
+            _data = _player.get('Data', {}) or {}
+            _positions = {str(_data.get('Position', '')).strip().upper(),
+                          *_parse_secondary_positions(_data.get('Secondary Positions', ''))}
+            _positions.discard('')
+            if not _positions:
+                _positions = {str(_player.get('Position', '')).strip().upper()}
+            return _positions
+        def _arrange_slots(_left, _right, _inverted, _shooting=False, _cb=False, _wing_pair=None):
+            if _same_foot_pair([_players[_left], _players[_right]]):
+                _badge_slots.update((_left, _right))
+                if _weak_score(_players[_left]) == _weak_score(_players[_right]):
+                    _usage_slots.update((_left, _right))
+            if _wing_pair is not None:
+                # Wing labels belong to the slot (LMF left, RMF right), so
+                # a foot-logic swap also changes each player's role. Only
+                # swap when BOTH can actually play the opposite wing:
+                # Barcola (LWF/LMF) and Giuly (RWF/RMF), both right-footed,
+                # must stay Barcola LMF / Giuly RMF instead of foot logic
+                # moving Giuly left and relabelling him LMF.
+                _left_pos, _right_pos = _wing_pair
+                if _right_pos not in _eligible_positions(_players[_left]) or \
+                        _left_pos not in _eligible_positions(_players[_right]):
+                    return
+            if _pair_should_swap(_players[_left], _players[_right], _inverted, _shooting, _cb):
+                _players[_left], _players[_right] = _players[_right], _players[_left]
+        def _arrange_triple(_slots, _inverted, _shooting=False, _cb=False):
+            # Best weak foot (accuracy first, usage breaks ties) plays on a
+            # side, not in the middle: only the two outer players are
+            # arranged by foot like a pair (badge only when they share a
+            # preferred foot); the middle player is whoever remains and
+            # shows no WF label.
+            _now = [_players[_i] for _i in _slots]
+            _best = max(_now, key=lambda _pl: (_weak_score(_pl), _usage_score(_pl), _pl.get('Rating', 0)))
+            _rest = [_pl for _pl in _now if _pl is not _best]
+            # Partner on the other side: prefer the opposite preferred foot,
+            # then the most dominant preferred foot (accuracy, then usage).
+            def _partner_key(_pl):
+                _same_foot = _foot_of(_pl) == _foot_of(_best)
+                return (_same_foot, _weak_score(_pl), _usage_score(_pl))
+            _partner = min(_rest, key=_partner_key)
+            _middle = next(_pl for _pl in _rest if _pl is not _partner)
+            for _slot, _player in zip(_slots, [_best, _middle, _partner]):
+                _players[_slot] = _player
+            _arrange_slots(_slots[0], _slots[2], _inverted, _shooting, _cb)
+        for _pair_pos in ('CF', 'SS', 'DMF', 'CMF', 'AMF'):
+            _pair_slots = _slots_of(_pair_pos)
+            _shooting = _pair_pos in ('CF', 'SS')
+            if len(_pair_slots) == 2:
+                _arrange_slots(_pair_slots[0], _pair_slots[1], True, _shooting)
+            elif len(_pair_slots) == 3 and _pair_pos != 'CF':
+                _arrange_triple(_pair_slots, True, _shooting)
+        for _lp, _rp, _inv in (('LWF', 'RWF', True), ('LMF', 'RMF', False), ('LB', 'RB', False)):
+            _li, _ri = _slots_of(_lp), _slots_of(_rp)
+            if len(_li) == 1 and len(_ri) == 1:
+                _arrange_slots(_li[0], _ri[0], _inv, _lp == 'LWF', _wing_pair=(_lp, _rp))
+        # A lone DMF + CMF now stand side by side in one row, so they are
+        # a central pair too: arrange left/right by preferred foot with
+        # the inverted rule, like a 2-DMF or 2-CMF pair. The players swap
+        # sides and their DMF/CMF labels travel with them (see render).
+        # Only when the slots really share a row, so a custom formation
+        # with DMF/CMF dragged to different heights keeps its placement.
+        _dmf_slots, _cmf_slots = _slots_of('DMF'), _slots_of('CMF')
+        if len(_dmf_slots) == 1 and len(_cmf_slots) == 1:
+            _left, _right = sorted((_dmf_slots[0], _cmf_slots[0]), key=lambda _i: coords[_i][1])
+            if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
+                _arrange_slots(_left, _right, True)
+        # A lone CF + SS stand side by side in one row: arrange them as
+        # an attacking central pair, inverted by preferred foot (left
+        # foot right, right foot left; same foot by weak-foot numbers,
+        # then shooting skills). Labels travel with the players. Only
+        # when the slots really share a row, so a custom formation with
+        # CF/SS dragged to different heights keeps its placement.
+        _cf_slots, _ss_slots = _slots_of('CF'), _slots_of('SS')
+        if len(_cf_slots) == 1 and len(_ss_slots) == 1:
+            _left, _right = sorted((_cf_slots[0], _ss_slots[0]), key=lambda _i: coords[_i][1])
+            if coords[_left][0] == coords[_right][0] and coords[_left][1] != coords[_right][1]:
+                _arrange_slots(_left, _right, True, _shooting=True)
+        # 2 CF + SS + AMF: SS and AMF stand staggered (SS higher,
+        # offset outward left/right at 28/72, wider than the CF pair).
+        # Arrange them as an attacking central pair by preferred foot
+        # (inverted: left foot right, right foot left; same foot by
+        # weak-foot numbers, then shooting skills). Labels travel with
+        # the players, and the slot heights swap with them so the SS
+        # stays higher than the AMF on whichever side he ends up.
+        # Only for the generated stagger, so a custom formation with
+        # SS/AMF dragged elsewhere keeps its placement.
+        _amf_slots = _slots_of('AMF')
+        if len(_cf_slots) == 2 and len(_ss_slots) == 1 and len(_amf_slots) == 1:
+            _ss_slot, _amf_slot = _ss_slots[0], _amf_slots[0]
+            if {coords[_ss_slot], coords[_amf_slot]} == {(29, 28), (36, 72)} or \
+                    {coords[_ss_slot], coords[_amf_slot]} == {(36, 28), (29, 72)}:
+                _left, _right = sorted((_ss_slot, _amf_slot), key=lambda _i: coords[_i][1])
+                _arrange_slots(_left, _right, True, _shooting=True)
+                if _adjust_coords:
+                    # Heights follow the roles, not the slots: whichever
+                    # side the foot logic puts him on, the SS stands
+                    # higher (30, lowered a little to clear the CFs) than the AMF (39).
+                    for _slot in (_left, _right):
+                        _role = str(_players[_slot].get('Position', '')).strip().upper()
+                        coords[_slot] = (29 if _role == 'SS' else 36, coords[_slot][1])
+        _cb_slots = _slots_of('CB')
+        if len(_cb_slots) == 2:
+            _arrange_slots(_cb_slots[0], _cb_slots[1], False, _cb=True)
+        elif len(_cb_slots) == 3:
+            _arrange_triple(_cb_slots, False, _cb=True)
+
+    _arrange_xi(_front_players, _front_badge_slots, _front_usage_slots, _adjust_coords=True)
+    _arrange_xi(_back_players, _back_badge_slots, _back_usage_slots)
+    # Compact coords and height for the mobile pitch, derived from
+    # the final arranged coords so foot-logic side swaps carry over.
+    # Height follows the rows present instead of a fixed 780px, so
+    # formations with fewer lines need far less scrolling.
+    _mobile_coords, _mobile_pitch_height = _mobile_pitch_layout(coords)
+
+    # Render với tọa độ cứng (đảm bảo đẹp). A slot flips whenever the H2
+    # player there differs from the H1 player: a substitute coming on, or a
+    # staying partner who shifts side in H2 to keep the pair inverted.
+    for i in range(len(_slot_positions)):
+        t, l = coords[i]
+        _front = dict(_front_players[i])
+        # Keep the player's own slot role for central pairs: a DMF/CMF
+        # pair arranged by foot swaps sides, and the DMF/CMF label must
+        # travel with the player. Wing labels are fixed to their natural
+        # side instead (LMF/LB/LWF always left, RMF/RB/RWF always right).
+        # Foot logic may only move a wing player across when he is
+        # eligible for that opposite wing (see _arrange_slots), so the
+        # slot label always names a position he can actually play.
+        if _slot_positions[i] in ('LB', 'RB', 'LMF', 'RMF', 'LWF', 'RWF'):
+            _front['Position'] = _slot_positions[i]
+        else:
+            _front['Position'] = _front.get('Position') or _slot_positions[i]
+        _back_raw = _back_players[i]
+        if _back_raw.get('Player') == _front.get('Player'):
+            _flip = None
+        else:
+            _flip = dict(_back_raw)
+            if _slot_positions[i] in ('LB', 'RB', 'LMF', 'RMF', 'LWF', 'RWF'):
+                _flip['Position'] = _slot_positions[i]
+            else:
+                _flip['Position'] = _flip.get('Position') or _slot_positions[i]
+        # SS/AMF stagger: if the H2 arrangement puts the SS on the side
+        # where the AMF stood in H1 (or vice versa), shift the flipped
+        # card vertically so the SS is still higher in H2. Pitch is
+        # 720px tall, so 1% of height = 7.2px.
+        _flip_dy_px = 0
+        _flip_dy_mobile_px = 0
+        if _flip is not None and _slot_positions[i] in ('SS', 'AMF') and t in (29, 36):
+            _back_role = str(_flip.get('Position', '')).strip().upper()
+            if _back_role in ('SS', 'AMF'):
+                _desired_top = 29 if _back_role == 'SS' else 36
+                _flip_dy_px = round((_desired_top - t) * 7.2)
+                # Same shift on the mobile pitch, between the packed
+                # SS/AMF row heights at its dynamic height.
+                _role_slot = _slot_positions.index(_back_role)
+                _flip_dy_mobile_px = round(
+                    (_mobile_coords[_role_slot][0] - _mobile_coords[i][0])
+                    * _mobile_pitch_height / 100)
+        html_starters += create_card_html(
+            _front, t, l, flip_player=_flip,
+            weak_badge=i in _front_badge_slots,
+            flip_weak_badge=i in _back_badge_slots,
+            weak_usage=i in _front_usage_slots,
+            flip_weak_usage=i in _back_usage_slots,
+            flip_dy_px=_flip_dy_px,
+            mobile_top=_mobile_coords[i][0],
+            mobile_left=_mobile_coords[i][1],
+            flip_dy_mobile_px=_flip_dy_mobile_px)
+
+    # =========================================================================
+
+    html_subs = "".join([create_card_html(p, is_sub=True) for p in subs])
+    rows_desktop = math.ceil(len(subs) / 8)
+    final_iframe_height = 800 + 340 + (rows_desktop * 130)
+
+    # CSS (Đã tinh chỉnh kích thước thẻ)
+    css = """
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Exo+2:wght@700;800&family=Inter:wght@600;700&display=swap');
+        :root { --bg-dark: #0f172a; --bg-panel: #1e293b; --pitch-line: rgba(148, 163, 184, 0.15); }
+        body { margin: 0; background: transparent; font-family: 'Inter', sans-serif; overflow: hidden; }
+        .container { display: flex; flex-direction: column; gap: 10px; width: 100%; margin: 0 auto; }
+        /* Sân bóng đẹp hơn */
+        .pitch { position: relative; width: 100%; height: 720px; background: radial-gradient(circle at 50% 50%, #172554 0%, #020617 90%); border-radius: 12px; border: 2px solid rgba(255,255,255,0.1); box-shadow: 0 20px 50px rgba(0,0,0,0.6); overflow: hidden; perspective: 1000px; }
+        .pitch::before { content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-image: linear-gradient(var(--pitch-line) 1px, transparent 1px), linear-gradient(90deg, var(--pitch-line) 1px, transparent 1px); background-size: 50px 50px; opacity: 0.4; transform: perspective(600px) rotateX(25deg) scale(1.1); pointer-events: none; }
+        .lines { position: absolute; width: 100%; height: 100%; top: 0; left: 0; pointer-events: none; }
+        .center-circle { position: absolute; top: 50%; left: 50%; width: 130px; height: 130px; border: 2px solid rgba(255,255,255,0.2); border-radius: 50%; transform: translate(-50%, -50%); }
+        .half-line { position: absolute; top: 50%; left: 0; width: 100%; height: 0; border-top: 2px solid rgba(255,255,255,0.2); }
+        .box-top { position: absolute; top: -2px; left: 50%; width: 50%; height: 14%; transform: translateX(-50%); border: 2px solid rgba(255,255,255,0.2); border-top: none; background: rgba(255,255,255,0.02); }
+        .box-bot { position: absolute; bottom: -2px; left: 50%; width: 50%; height: 14%; transform: translateX(-50%); border: 2px solid rgba(255,255,255,0.2); border-bottom: none; background: rgba(255,255,255,0.02); }
+        .p-card { position: relative; width: 85px; height: 115px; border-radius: 6px; cursor: pointer; transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1); }
+        .p-card:hover { transform: translate(-50%, -60%) scale(1.1) !important; z-index: 100 !important; }
+        .card-pitch { position: absolute; }
+        .card-sub { position: relative; margin-bottom: 5px; width: 80px; height: 110px; }
+        .card-sub:hover { transform: scale(1.05) !important; }
+        .flip-card { perspective: 700px; transition: transform 0.15s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+        .flip-card:hover { transform: translate(-50%, -50%) scale(1.08) !important; z-index: 100 !important; }
+        .pitch.all-flipped .flip-card { z-index: 100 !important; transform: translate(-50%, calc(-50% + var(--flip-dy, 0px))); }
+        .pitch.all-flipped .flip-inner { transform: rotateY(180deg); }
+        .pitch.all-flipped .flip-front { opacity: 0; }
+        .pitch.all-flipped .flip-back { opacity: 1; }
+        .flip-inner { position: relative; width: 100%; height: 100%; transition: transform 0.38s ease-out; transform-style: preserve-3d; }
+        .flip-face { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: opacity 0s linear 0.19s; }
+        .flip-front { opacity: 1; }
+        .flip-back { transform: rotateY(180deg); opacity: 0; }
+        .card-face-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        .flip-face .p-bg { backdrop-filter: none; box-shadow: none; }
+        .flip-face .p-img-box img { filter: none; transition: none; }
+        .flip-face .p-rating { text-shadow: none; }
+        .p-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(30,41,59,0.9) 0%, rgba(15,23,42,1) 100%); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); border-bottom: 3px solid var(--accent); border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+        .p-header { position: absolute; top: 3px; left: 3px; right: 3px; display: flex; justify-content: space-between; align-items: center; z-index: 22; }
+        .p-pos { font-family: 'Exo 2'; font-size: 9px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.6); padding: 1px 4px; border-radius: 3px; }
+        .p-rating { font-family: 'Exo 2'; font-size: 16px; font-weight: 800; line-height: 1; text-shadow: 0 2px 4px rgba(0,0,0,0.8); }
+        .p-img-box { position: absolute; bottom: 20px; left: 0; width: 100%; height: 85px; z-index: 2; display: flex; justify-content: center; align-items: flex-end; overflow: hidden; border-radius: 0 0 6px 6px; }
+        .p-img-box img { width: auto; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6)); transition: transform 0.2s; }
+        .p-name { position: absolute; bottom: 0; left: 0; width: 100%; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #fff; background: rgba(2, 6, 23, 0.95); z-index: 4; border-radius: 0 0 6px 6px; white-space: nowrap; overflow: hidden; border-top: 1px solid rgba(255,255,255,0.1); }
+        .empty-slot { width: 60px; height: 60px; border-radius: 50%; border: 2px dashed rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); transform: translate(-50%, -50%); display:flex; justify-content:center; align-items:center; }
+        .empty-slot::after { content: '?'; color: rgba(255,255,255,0.2); font-size: 20px; font-weight: bold; }
+        .bench { background: var(--bg-panel); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; }
+        .bench-title { color: #94a3b8; font-weight: 700; font-size: 13px; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; letter-spacing: 0.5px; }
+        .bench-grid { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+        /* Mobile: cards keep their original 65x90 size on a pitch
+           whose height follows the rows present (less scrolling).
+           Overlap is fixed by position instead: the pitch script
+           swaps in compact mobile coords packed so cards that would
+           overlap horizontally sit more than one card height apart
+           vertically. Bench cards keep their size. */
+        @media only screen and (max-width: 600px) { .pitch { height: var(--pitch-h-mobile, 780px); } .card-pitch { width: 65px; height: 90px; } .card-sub { width: 60px; height: 85px; } .p-rating { font-size: 14px; } .p-pos { font-size: 8px; padding: 1px 3px; } .p-img-box { height: 64px; bottom: 18px; } .p-name { height: 18px; font-size: 9px; } .pitch.all-flipped .flip-card { transform: translate(-50%, calc(-50% + var(--flip-dy-mobile, 0px))); } }
+    </style>
+    """
+    
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0">{css}</head>
+    <body>
+        <div class="container">
+            <div class="pitch" style="--pitch-h-mobile: {_mobile_pitch_height}px">
+                <div class="lines"><div class="center-circle"></div><div class="half-line"></div><div class="box-top"></div><div class="box-bot"></div></div>
+                {html_starters}
+            </div>
+            <div class="bench"><div class="bench-title">Substitutes ({len(subs)})</div><div class="bench-grid">{html_subs}</div></div>
+        </div>
+        <script>
+        // Phone widths use the compact mobile coords (pitch height
+        // follows the rows present, packed so 65x90 cards never
+        // overlap); wider screens keep the generated desktop coords
+        // on the 720px pitch.
+        function applyPitchCoords() {{
+            var mobile = window.innerWidth <= 600;
+            document.querySelectorAll('.card-pitch[data-top]').forEach(function (card) {{
+                card.style.top = (mobile ? card.dataset.mobileTop : card.dataset.top) + '%';
+                card.style.left = (mobile ? card.dataset.mobileLeft : card.dataset.left) + '%';
+            }});
+        }}
+        // Fit the iframe to the actual content: the mobile pitch
+        // height varies with the formation and the bench wraps to
+        // more rows, while the desktop pitch is 720px, so one fixed
+        // height cannot suit both.
+        function fitFrame() {{
+            try {{
+                var h = document.querySelector('.container').scrollHeight + 12;
+                if (window.frameElement) window.frameElement.style.height = h + 'px';
+            }} catch (e) {{}}
+        }}
+        window.addEventListener('load', function () {{ applyPitchCoords(); fitFrame(); }});
+        window.addEventListener('resize', function () {{ applyPitchCoords(); fitFrame(); }});
+        applyPitchCoords();
+        fitFrame();
+        </script>
+    </body>
+    </html>
+    """
+    
+    components.html(html_content, height=final_iframe_height, scrolling=False)
+
+# ==========================================
+# KẾT THÚC BƯỚC 1
+# ==========================================
+
+def apply_squad_national_boosters(squad):
+    """Set pitch-card ratings from actual depth inside the built 23."""
+    nation_depth, club_depth, league_depth = _calculate_squad_depths(squad)
+    for player in squad:
+        if player.get('Player') and player['Player'] != '---':
+            player['Rating'] = _get_player_boosted_rating(
+                player, nation_depth, club_depth, league_depth)
+    return squad
+

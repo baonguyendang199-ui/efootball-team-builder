@@ -1,0 +1,629 @@
+# -*- coding: utf-8 -*-
+"""ef_verdict — split verbatim from app.py (2026-12-26 refactor).
+Code moved without behavior/UI/rules changes; see app.py for entry point.
+"""
+import math
+import re
+import unicodedata
+
+import pandas as pd
+
+from ef_data import (
+    _booster_tier_rating,
+    _is_peak_booster_card,
+    _is_total_package,
+    _normalize_booster_type,
+    _parse_bool,
+    _peak_booster_rating,
+    apply_club_league_booster,
+    apply_national_booster,
+    calculate_top23_count,
+    target_clubs,
+    target_leagues,
+    target_nations,
+)
+from ef_skills import (
+    normalize_player_type,
+)
+
+
+def evaluate_candidate_pick(_info, _url, df, rating_override=None):
+    """Chấm một thẻ ứng viên: nên lấy hay bỏ qua, theo đúng tiêu chí
+    của chế độ 'Nên lấy thẻ nào' (chen vào Top 23 squad mục tiêu;
+    chỉ loại khi trùng đúng Club+Nation+League với bản bằng/tốt hơn,
+    bản khác đội xét bình thường; POTW xét mặc định +3, còn lại +4).
+    Dùng chung cho so sánh nhiều thẻ và preview realtime ở Add/Upgrade."""
+    _df_eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
+    _scraped_rating = int(_info.get('Rating', 0) or 0)
+    _auto_max_rating = int(_info.get('Auto Max Rating', 0) or 0)
+    _precise = _info.get('Auto Max Precise')
+    if _precise:
+        # Rating xét/lưu là số nguyên floor(precise) — cổng trùng thẻ
+        # so với rating nguyên trong kho, không so precise thập phân
+        # (vd precise 98.83 lưu 98, kho đã có bản 98 là trùng).
+        _auto_max_rating = int(math.floor(float(_precise)))
+    _rating = _auto_max_rating if _auto_max_rating else _scraped_rating + 4
+    _pos = str(_info.get('Position', '')).upper()
+    _club, _nation, _league = _info.get('Club', ''), _info.get('Nation', ''), _info.get('League', '')
+    if rating_override is None and (not str(_league).strip()
+                                   or str(_league).strip().lower().startswith('other')):
+        # PESDB hay trả league chung chung kiểu "Other (Europe)" cho
+        # thẻ POTW (vd Fábio Silva Dortmund) trong khi kho ghi
+        # Bundesliga — chuẩn hoá theo map club->league suy ra từ sheet
+        # để cổng trùng đúng Club/Nation/League hoạt động. Chỉ áp
+        # dụng cho dữ liệu cào về; user tự chỉnh league (rating_override)
+        # thì tôn trọng giá trị đã chỉnh.
+        _sheet_map, _ = derive_club_league_map(df)
+        for _mc, _ml in _sheet_map.items():
+            if _norm_club_key(_mc) == _norm_club_key(_club):
+                _league = _ml
+                break
+    _type = normalize_player_type(_info.get('Player_Type', 'NON-EPIC'))
+    _base4 = _rating
+    if _auto_max_rating:
+        _default_plus = _auto_max_rating - _scraped_rating
+    else:
+        _default_plus = 3 if _type == 'POTW' else 4
+        _rating = _base4 - 1 if _type == 'POTW' else _base4
+    if rating_override is not None:
+        # Người dùng tự chỉnh rating trong preview: xét đúng con số đó
+        _base4 = int(rating_override)
+        _default_plus = 4
+        _rating = _base4
+    # Squad-Link (Total Package / POTD National): stored/build rating
+    # is grade +1, but Top23 pool comparison uses +3 peak (2026-12-20).
+    _peak_rating = int(_info.get('Auto Max Peak Rating', 0) or 0)
+    _pool_rating = _peak_rating if (_peak_rating and rating_override is None) else _rating
+    # Duplicate comparison is lexicographic (base, peak) — user rule
+    # 2026-12-24: POTW base = booster +0, peak = booster +3; POTD
+    # squad-link base = +1, peak = +3; normal/EPIC peak = base.
+    # Owned Gavi 100 vs POTW Gavi +0 100 / +3 101 -> not blocked.
+    # POTW vs POTW compares +0 first, then +3; POTD +1 vs POTW +0.
+    if _peak_rating and rating_override is None:
+        _dup_peak = _peak_rating
+    elif _type == 'POTW' and not _info.get('Squad Link'):
+        _dup_peak = int(_info.get('POTW Peak Rating', 0) or 0) if rating_override is None else 0
+        if not _dup_peak:
+            _dup_peak = _rating + 1  # estimate when Auto Max unavailable
+    else:
+        _dup_peak = _rating
+    def _owned_peak(_row):
+        _base = int(float(_row.get('Rating', 0) or 0))
+        _bt = _normalize_booster_type(_row.get('Booster Type', 'None'))
+        if _bt == 'National' or _is_total_package(_row):
+            try:
+                _tier = int(float(_row.get('Booster Rating 11-23', 0) or 0))
+            except (TypeError, ValueError):
+                _tier = 0
+            return _tier if _tier > 0 else _base
+        if normalize_player_type(_row.get('Player Type', '')) == 'POTW':
+            return _base + 1  # +3 form-booster peak estimate (not stored)
+        return _base
+    def _exact_best(_exact):
+        # Best owned exact version by (base, peak) lexicographic.
+        _best = None
+        for _, _row in _exact.iterrows():
+            _t = (int(float(_row.get('Rating', 0) or 0)), _owned_peak(_row))
+            if _best is None or _t > _best[0]:
+                _best = (_t, _row)
+        return _best
+    _score = float(_rating)
+    _reasons = []
+    if _pool_rating != _rating:
+        _kind = 'POTD Squad Link' if _info.get('Squad Link') else 'Total Package'
+        _reasons.append(f"{_kind}: build tính +1 (rating {_rating}), so Top 23 tính peak +3 ({_pool_rating})")
+    # 1) Nhu cầu vị trí trong kho
+    _pos_df = df[df['Position'].astype(str).str.upper() == _pos]
+    _depth = len(_pos_df)
+    _best_pos = int(pd.to_numeric(_pos_df['Rating'], errors='coerce').max()) if _depth else 0
+    if _depth == 0:
+        _score += 6; _reasons.append(f"Vị trí {_pos} đang trống hẳn trong kho (+6)")
+    elif _depth <= 2:
+        _score += 4; _reasons.append(f"Vị trí {_pos} đang mỏng, chỉ có {_depth} thẻ (+4)")
+    elif _depth > 8:
+        _score -= 2; _reasons.append(f"Vị trí {_pos} đã thừa ({_depth} thẻ) (−2)")
+    if _best_pos and _rating > _best_pos:
+        _bonus = min(_rating - _best_pos, 5)
+        _score += _bonus; _reasons.append(f"Mạnh hơn thẻ {_pos} tốt nhất hiện tại ({_best_pos}) (+{_bonus})")
+    elif _best_pos and _rating < _best_pos - 3:
+        _score -= 2; _reasons.append(f"Yếu hơn hẳn thẻ {_pos} tốt nhất hiện tại ({_best_pos}) (−2)")
+    # 2) Ăn ý club / nation / league với kho (booster + build squad theo đội)
+    for _label, _col, _val, _targets, _tbonus in [
+        ('Club', 'Club', _club, target_clubs, 3),
+        ('Nation', 'Nation', _nation, target_nations, 2),
+        ('League', 'League', _league, target_leagues, 1),
+    ]:
+        _cnt = int((df[_col].astype(str) == str(_val)).sum()) if _val else 0
+        if _cnt >= 11:
+            _score += 4; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ, đủ build squad/booster (+4)")
+        elif _cnt >= 8:
+            _score += 3; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ, gần đủ đội (+3)")
+        elif _cnt >= 4:
+            _score += 2; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ (+2)")
+        elif _cnt >= 1:
+            _score += 1; _reasons.append(f"{_label} {_val}: đã có {_cnt} thẻ (+1)")
+        if _val in _targets:
+            _score += _tbonus; _reasons.append(f"{_label} thuộc danh sách build mục tiêu (+{_tbonus})")
+    if _club == 'FC Barcelona':
+        _score += 2; _reasons.append("Barcelona — CLB được bảo vệ trong kho (+2)")
+    # 3) Loại thẻ, form, đa năng
+    if _type == 'EPIC':
+        _score += 2; _reasons.append("Thẻ EPIC (+2)")
+    elif _type == 'POTW':
+        _score += 1; _reasons.append("Thẻ POTW (+1)")
+    _form = str(_info.get('Form', ''))
+    if 'Unwavering' in _form:
+        _score += 2; _reasons.append("Form Unwavering, ổn định nhất (+2)")
+    elif 'Inconsistent' in _form:
+        _score -= 2; _reasons.append("Form Inconsistent, hay tụt mũi tên (−2)")
+    _sec = [x.strip() for x in str(_info.get('Secondary Positions', '')).split(',') if x.strip()]
+    if _sec:
+        _bonus = min(len(_sec), 2)
+        _score += _bonus; _reasons.append(f"Đa năng, đá thêm {', '.join(_sec)} (+{_bonus})")
+    # 4) Trùng với kho
+    _same = df[df['Player'].astype(str).str.lower() == str(_info['Player']).strip().lower()]
+    if not _same.empty:
+        # Chỉ trùng ĐÚNG Club+Nation+League mới là cùng một phiên bản;
+        # bản khác đội (vd Yamal Arsenal vs Yamal Barcelona) là thẻ
+        # phục vụ squad khác, xét bình thường theo Top 23 mục tiêu.
+        _exact = _same[(_same['Club'].astype(str) == str(_club))
+                       & (_same['Nation'].astype(str) == str(_nation))
+                       & (_same['League'].astype(str) == str(_league))]
+        if not _exact.empty:
+            (_old_best, _old_peak), _old_row = _exact_best(_exact)
+            if (_rating, _dup_peak) > (_old_best, _old_peak):
+                _gain = (_rating - _old_best) if _rating != _old_best else (_dup_peak - _old_peak)
+                _score += min(max(_gain, 1), 5)
+                if _rating == _old_best:
+                    _reasons.append(f"Đã có bản {_old_best} cùng Club/Nation/League, thẻ này {_rating} ở booster nền nhưng peak {_dup_peak} > {_old_peak} — vẫn nên lấy")
+                else:
+                    _reasons.append(f"Đã có bản cũ {_old_best} cùng Club/Nation/League — đây là bản nâng cấp +{_rating - _old_best}")
+            else:
+                _score -= 15
+                _reasons.append(f"Đã có bản {_old_best} (peak {_old_peak}) cùng Club/Nation/League bằng/tốt hơn thẻ này {_rating} (peak {_dup_peak}) — lấy thêm là trùng (−15)")
+        else:
+            _score -= 3; _reasons.append("Đã có phiên bản khác Club/Nation/League trong kho (−3)")
+    # 5) TIÊU CHÍ CHÍNH: có chen được vào Top 23 squad mục tiêu trong kho không?
+    # (Mbappe 102 mà kho đã có bản 107 / Top 23 toàn thẻ mạnh hơn -> không phục vụ build squad)
+    # Đồng rating: ai thuộc thêm target club/nation/league thì xếp trên
+    _cand_epic = 0 if str(_type).upper() == 'EPIC' else 1
+    _cand_tc = ((1 if _club in target_clubs else 0)
+                + (1 if _nation in target_nations else 0)
+                + (1 if _league in target_leagues else 0)
+                + (1 if _club == 'FC Barcelona' else 0))
+    _squad_points = 0
+    _fail4 = []
+    _enters = []
+    _completes = []
+    _best_rank = 999
+    _max_gain = 0
+    for _label, _col, _val, _targets, _base in [
+        ('Club', 'Club', _club, target_clubs, 30),
+        ('Nation', 'Nation', _nation, target_nations, 25),
+        ('League', 'League', _league, target_leagues, 20),
+    ]:
+        if not _val or _val not in _targets:
+            if _val:
+                _reasons.append(f"{_label} {_val} không thuộc squad mục tiêu")
+            continue
+        _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
+        _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
+        _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
+        _pool = _pool.dropna(subset=['_r'])
+        if _col in ('Nation', 'League'):
+            _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
+        _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+        _ratings = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
+        _pool_others['_tc'] = (
+            _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
+            + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
+            + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
+            + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
+        _rank = int(((_pool_others['_r'] > _pool_rating)
+                     | ((_pool_others['_r'] == _pool_rating) & ((_pool_others['Epic_Priority'] < _cand_epic)
+                        | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
+                        | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
+        _threshold = _ratings[22] if len(_ratings) >= 23 else (min(_ratings) if _ratings else 0)
+        if _rank <= 23:
+            _gain = max(0, _pool_rating - _threshold) if len(_ratings) >= 23 else _pool_rating - _threshold
+            _pts = _base + min(max(_gain, 0), 10) * 2 + (10 if _rank <= 11 else 0)
+            # Tổng số cầu thủ của target cũng quan trọng: squad đang thiếu
+            # người thì thẻ này càng giá trị, đủ 23/23 là bước nhảy lớn nhất
+            _pool_count = int(_pool_others['Player'].astype(str).str.lower().nunique())
+            _completion_pts = {22: 30, 21: 12, 20: 9, 19: 6, 18: 3}.get(_pool_count, 0)
+            _pts += _completion_pts
+            _squad_points += _pts
+            _enter_text = f"{_label} {_val} (hạng {_rank}/23)"
+            if _pool_count == 22:
+                _enter_text += " · 🏁 đủ 23/23"
+                _completes.append(f"{_label} {_val}")
+            elif _pool_count < 22:
+                _enter_text += f" · squad {_pool_count + 1}/23"
+            _enters.append(_enter_text)
+            _best_rank = min(_best_rank, _rank)
+            _max_gain = max(_max_gain, _gain)
+            _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
+            if _pool_count == 22:
+                _reasons.append(f"🏁 Lấy thẻ này là đủ build squad 23/23 {_label} {_val} (hiện có 22 cầu thủ) (+30 điểm hoàn thiện)")
+            elif _completion_pts:
+                _reasons.append(f"Squad {_label} {_val} hiện có {_pool_count} cầu thủ, lấy thẻ này lên {_pool_count + 1}/23 (+{_completion_pts} điểm tiến độ)")
+        else:
+            _tie_above = int(((_pool_others['_r'] == _pool_rating) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
+            _fail4.append((_rank, _label, _val, _threshold, _tie_above))
+            _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
+    # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
+    _score = _squad_points + (_score - _rating) + max(0, _pool_rating - 95)
+    # Check trùng: CHỈ chặn khi đã có phiên bản rating bằng/tốt hơn
+    # trùng đúng Club+Nation+League (cùng một phiên bản thẻ). Bản
+    # khác đội không chặn — nó phục vụ squad mục tiêu khác, cứ xét
+    # theo cổng Top 23 ở trên (thẻ yếu không vào Top 23 nào thì
+    # vẫn Bỏ qua như thường).
+    def _norm_name(_n):
+        _n = unicodedata.normalize('NFKD', str(_n))
+        _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
+        return re.sub(r'[^a-z0-9 ]', '', _n.lower()).strip()
+    _same = df[df['Player'].astype(str).map(_norm_name) == _norm_name(_info['Player'])].copy()
+    _same['_r'] = pd.to_numeric(_same['Rating'], errors='coerce')
+    _same = _same.dropna(subset=['_r'])
+    _exact_same = _same[(_same['Club'].astype(str) == str(_club))
+                        & (_same['Nation'].astype(str) == str(_nation))
+                        & (_same['League'].astype(str) == str(_league))]
+    _best_same = None
+    _best_same_peak = None
+    if not _exact_same.empty:
+        (_best_same, _best_same_peak), _best_row = _exact_best(_exact_same)
+    _best_any = int(_same['_r'].max()) if not _same.empty else None
+    _dup_better = any('trùng (−15)' in _r for _r in _reasons)
+    if _best_same is not None and (_best_same, _best_same_peak) >= (_rating, _dup_peak):
+        _reasons.append(
+            f"⛔ Đã có phiên bản tốt hơn trong kho: {_best_row['Player']} "
+            f"{_best_same} (peak {_best_same_peak}, {_best_row.get('Club', '')}) ≥ thẻ này {_rating} (peak {_dup_peak}) — không lấy"
+        )
+        _dup_better = True
+        _enters = []
+        _score = min(_score, 0)
+    elif _best_same is not None:
+        if _rating == _best_same:
+            _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này bằng ở booster nền nhưng peak {_dup_peak} > {_best_same_peak} — vẫn nên lấy")
+        else:
+            _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
+    elif _best_any is not None:
+        _reasons.append(f"Kho đã có phiên bản khác Club/Nation/League (tốt nhất {_best_any}) — bản này phục vụ squad khác, xét theo Top 23 mục tiêu")
+    if _dup_better or not _enters:
+        _verdict = "⏭️ Bỏ qua"
+    elif _completes or _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
+        _verdict = "🔥 Nên lấy mạnh"
+    else:
+        _verdict = "✅ Nên lấy"
+    # Kịch bản +3 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
+    _rating3 = _base4 - 1
+    _enters3 = []
+    _reasons3 = []
+    _fail3 = []
+    for _label, _col, _val, _targets in [
+        ('Club', 'Club', _club, target_clubs),
+        ('Nation', 'Nation', _nation, target_nations),
+        ('League', 'League', _league, target_leagues),
+    ]:
+        if not _val or _val not in _targets:
+            continue
+        _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
+        _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
+        _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
+        _pool = _pool.dropna(subset=['_r'])
+        if _col in ('Nation', 'League'):
+            _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
+        _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+        _ratings3 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
+        _pool_others['_tc'] = (
+            _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
+            + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
+            + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
+            + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
+        _rank3 = int(((_pool_others['_r'] > _rating3)
+                      | ((_pool_others['_r'] == _rating3) & ((_pool_others['Epic_Priority'] < _cand_epic)
+                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
+                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
+        if _rank3 <= 23:
+            _enters3.append(f"{_label} {_val} (hạng {_rank3}/23)")
+            _reasons3.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank3}")
+        else:
+            _thr3 = _ratings3[22] if len(_ratings3) >= 23 else (min(_ratings3) if _ratings3 else 0)
+            _tie_above3 = int(((_pool_others['_r'] == _rating3) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
+            _fail3.append((_rank3, _label, _val, _thr3, _tie_above3))
+            _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
+    _dup3 = _best_same is not None and (_best_same, _best_same_peak) >= (_rating3, _dup_peak - 1)
+    if _dup3:
+        _reasons3.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating3 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating3}) — loại, không lấy")
+    elif _best_same is not None:
+        _reasons3.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} (peak {_dup_peak - 1}) hơn bản cũ ở peak" if _rating3 == _best_same else f"Đã có bản {_best_same} trong kho, thẻ này {_rating3} là nâng cấp +{_rating3 - _best_same}")
+    if _enters and not _dup_better:
+        if _dup3:
+            _reasons.append(f"⚠️ Nếu rating chỉ {_rating3}: đã có bản {_best_same} trong kho bằng/tốt hơn — loại, không lấy")
+        elif _enters3:
+            _reasons.append(f"✅ Nếu rating chỉ {_rating3}: vẫn vào Top 23 {', '.join(_enters3)} — lấy được cả hai trường hợp")
+        else:
+            _reasons.append(f"⚠️ Nếu rating chỉ {_rating3}: không đủ lọt Top 23 squad mục tiêu nào — chỉ lấy nếu chắc chắn đạt {_rating}")
+    # Kịch bản +5 (rating thấp hơn 1): còn vào Top 23 / còn hơn bản cũ không?
+    _rating5 = _base4 + 1
+    _enters5 = []
+    _reasons5 = []
+    _fail5 = []
+    for _label, _col, _val, _targets in [
+        ('Club', 'Club', _club, target_clubs),
+        ('Nation', 'Nation', _nation, target_nations),
+        ('League', 'League', _league, target_leagues),
+    ]:
+        if not _val or _val not in _targets:
+            continue
+        _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
+        _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
+        _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
+        _pool = _pool.dropna(subset=['_r'])
+        if _col in ('Nation', 'League'):
+            _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
+        _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+        _ratings5 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
+        _pool_others['_tc'] = (
+            _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
+            + _pool_others['Nation'].astype(str).isin(target_nations).astype(int)
+            + _pool_others['League'].astype(str).isin(target_leagues).astype(int)
+            + (_pool_others['Club'].astype(str) == 'FC Barcelona').astype(int))
+        _rank5 = int(((_pool_others['_r'] > _rating5)
+                      | ((_pool_others['_r'] == _rating5) & ((_pool_others['Epic_Priority'] < _cand_epic)
+                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] > _cand_tc))
+                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
+        if _rank5 <= 23:
+            _enters5.append(f"{_label} {_val} (hạng {_rank5}/23)")
+            _reasons5.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank5}")
+        else:
+            _thr5 = _ratings5[22] if len(_ratings5) >= 23 else (min(_ratings5) if _ratings5 else 0)
+            _tie_above5 = int(((_pool_others['_r'] == _rating5) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
+            _fail5.append((_rank5, _label, _val, _thr5, _tie_above5))
+            _reasons5.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank5}, ngưỡng Top 23 hiện tại là {_thr5}")
+    _dup5 = _best_same is not None and (_best_same, _best_same_peak) >= (_rating5, _dup_peak + 1)
+    if _dup5:
+        _reasons5.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating5 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating5}) — loại, không lấy")
+    elif _best_same is not None:
+        _reasons5.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} (peak {_dup_peak + 1}) hơn bản cũ ở peak" if _rating5 == _best_same else f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} là nâng cấp +{_rating5 - _best_same}")
+    def _why_text(_fails, _rt):
+        if not _fails:
+            return 'Không vào được Top 23 squad mục tiêu nào — loại'
+        _rk, _lb, _vl, _th, _tie = min(_fails)
+        if _tie:
+            return (f"Không lấy — {_lb} {_vl} hạng {_rk}/23: có {_tie} thẻ cùng {_rt} thuộc nhiều target "
+                    f"club/nation/league hơn xếp trên (thẻ này {_cand_tc} target)")
+        return f"Không lấy — {_lb} {_vl} hạng {_rk}/23, ngưỡng Top 23 là {_th}"
+    _why4_text = _why_text(_fail4, _rating)
+    _why3_text = _why_text(_fail3, _rating3)
+    _why5_text = _why_text(_fail5, _rating5)
+    return {
+        'Player': _info['Player'], 'URL': _url, 'Rating': _rating, 'Precise': _info.get('Auto Max Precise'), 'DefaultPlus': _default_plus, 'Position': _pos,
+        'Club': _club, 'Nation': _nation, 'League': _league,
+        'Type': _type, 'Form': _form, 'Score': round(_score, 1),
+        'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'BestSamePeak': _best_same_peak, 'DupPeak': _dup_peak, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
+    }
+
+
+def _norm_club_key(value):
+    """Khoá so khớp club: bỏ dấu, thường hoá, gộp khoảng trắng."""
+    _s = unicodedata.normalize('NFD', str(value or ''))
+    _s = ''.join(_c for _c in _s if unicodedata.category(_c) != 'Mn')
+    return ' '.join(_s.lower().split())
+
+
+# Club Đức -> nhãn league tự đặt "Bundesliga": game không có bản
+# quyền Bundesliga nên PESDB trả league chung chung "Other (Europe)"
+# cho mọi club Đức; club chưa có trong sheet (vd Eintracht Frankfurt)
+# sẽ không được chuẩn hoá nếu chỉ dựa vào sheet, khiến thẻ bị loại
+# oan khỏi Top 23 Bundesliga. Game dùng tên giả cho hầu hết club Đức
+# nên CHỈ giữ các tên đã kiểm chứng xuất hiện thật trong game/PESDB
+# (user xác nhận 2026-12-19); tên thật ngoài đời không có tác dụng.
+# Map tích hợp này là nền, sheet ghi đè lên trên, mapping user sửa
+# tay trong phiên ghi đè cả hai (trừ club đã có trong sheet). Các
+# league mục tiêu còn lại (Spanish/English/Italian League, Ligue 1,
+# J1, Süper Lig, Brasileirão) PESDB trả đúng tên nên không cần map.
+BUILTIN_CLUB_LEAGUE = {club: 'Bundesliga' for club in [
+    'München RW', 'Borussia Dortmund', 'Bayer 04 Leverkusen',
+    'Eintracht Frankfurt', 'Mainz 05',
+]}
+
+
+def derive_club_league_map(df, learned=None):
+    """Suy ra map club -> league từ sheet: league xuất hiện nhiều nhất
+    cho mỗi club (hoà thì lấy bản ghi gần cuối sheet hơn). Trả về
+    (map, conflicts) — conflicts: club có >1 league trong dữ liệu.
+    learned (user sửa tay trong phiên) chỉ bổ sung club CHƯA có trong
+    sheet; club đã biết thì league của sheet luôn thắng — sửa tay lệch
+    league (vd Barcelona + English League) chỉ áp dụng cho thẻ đang
+    chỉnh, không được học thành mapping."""
+    _counts = {}
+    if df is not None and 'Club' in df.columns and 'League' in df.columns:
+        for _i, (_club, _league) in enumerate(
+                zip(df['Club'].astype(str), df['League'].astype(str))):
+            _club, _league = _club.strip(), _league.strip()
+            if not _club or not _league or _club.lower() == 'nan' or _league.lower() == 'nan':
+                continue
+            _slot = _counts.setdefault(_norm_club_key(_club),
+                                       {'club': _club, 'leagues': {}})
+            _slot['club'] = _club
+            _lg = _slot['leagues'].setdefault(_league, [0, -1])
+            _lg[0] += 1
+            _lg[1] = _i
+    _map, _conflicts = {}, {}
+    for _slot in _counts.values():
+        _best = max(_slot['leagues'].items(), key=lambda kv: (kv[1][0], kv[1][1]))[0]
+        _map[_slot['club']] = _best
+        if len(_slot['leagues']) > 1:
+            _conflicts[_slot['club']] = {k: v[0] for k, v in _slot['leagues'].items()}
+    _sheet_keys = {_norm_club_key(k) for k in _map}
+    # Nền tích hợp (club Đức -> Bundesliga) cho club chưa có trong
+    # sheet; league của sheet luôn thắng nếu club đã có trong sheet.
+    _map = {**BUILTIN_CLUB_LEAGUE, **_map}
+    for _club, _league in (learned or {}).items():
+        _club, _league = str(_club).strip(), str(_league).strip()
+        if _club and _league and _norm_club_key(_club) not in _sheet_keys:
+            _map[_club] = _league
+    return _map, _conflicts
+
+
+def _owned_dup_peak(row):
+    """Owned card peak for duplicate comparison: POTD/Total Package
+    tier +3, normal POTW +3 form booster (estimate base+1, not
+    stored), otherwise base rating."""
+    try:
+        _base = int(float(row.get('Rating', 0) or 0))
+    except (TypeError, ValueError):
+        _base = 0
+    if _normalize_booster_type(row.get('Booster Type', 'None')) == 'National' or _is_total_package(row):
+        try:
+            _tier = int(float(row.get('Booster Rating 11-23', 0) or 0))
+        except (TypeError, ValueError):
+            _tier = 0
+        return _tier if _tier > 0 else _base
+    if normalize_player_type(row.get('Player Type', '')) == 'POTW':
+        return _base + 1
+    return _base
+
+
+def build_verdict_payload(df, mode, orig):
+    """Dữ liệu kho tối thiểu để component tự tính verdict + trùng thẻ
+    trong JS (cập nhật tức thì khi chỉnh, không rerun/lag). Hàng:
+    [name, rating, position, club, nation, league, type,
+     eff_club, eff_nation, eff_league, epic_priority, top23_count]
+    — đúng các trường evaluate_candidate_pick dùng."""
+    _eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
+    if 'Epic_Priority' not in _eff.columns:
+        _eff['Epic_Priority'] = _eff['Player Type'].apply(
+            lambda x: 0 if str(x).upper() == 'EPIC' else 1)
+    def _num(_v):
+        try:
+            _f = float(_v)
+        except (TypeError, ValueError):
+            return 0
+        return int(_f) if _f == int(_f) else _f
+    _rows = [[
+        str(_r.get('Player', '')), _num(_r.get('Rating', 0)),
+        str(_r.get('Position', '')), str(_r.get('Club', '')),
+        str(_r.get('Nation', '')), str(_r.get('League', '')),
+        str(_r.get('Player Type', '')),
+        _num(_r.get('Effective_Club_Rating', _r.get('Rating', 0))),
+        _num(_r.get('Effective_Nation_Rating', _r.get('Rating', 0))),
+        _num(_r.get('Effective_League_Rating', _r.get('Rating', 0))),
+        _num(_r.get('Epic_Priority', 1)), _num(_r.get('Top23_Count', 0)),
+        _num(_owned_dup_peak(_r)),
+    ] for _, _r in _eff.iterrows()]
+    _sheet_map, _ = derive_club_league_map(df)
+    return {
+        'rows': _rows, 'mode': mode, 'orig': orig,
+        'targets': {'club': list(target_clubs), 'nation': list(target_nations),
+                    'league': list(target_leagues)},
+        'sheetClubLeague': _sheet_map,
+    }
+
+def get_player_rank(df, row, group_by, max_size=23):
+    """Trả về rank của 1 cầu thủ trong group (Club/Nation/League) theo Top 23."""
+    value = row.get(group_by, "")
+    if not value:
+        return None
+    
+    group_df = df[df[group_by].astype(str) == str(value)].copy()
+    if group_df.empty:
+        return None
+    
+    # Với Nation/League: loại trùng tên, giữ thẻ tốt nhất
+    _RANK_COL = {'Nation': 'Effective_Nation_Rating', 'Club': 'Effective_Club_Rating', 'League': 'Effective_League_Rating'}
+    _candidate = _RANK_COL.get(group_by, 'Rating')
+    rank_col = _candidate if _candidate in group_df.columns else 'Rating'
+    if group_by in ['Nation', 'League']:
+        group_df = group_df.sort_values(['Player', rank_col, 'Epic_Priority'], ascending=[True, False, True])
+        group_df = group_df.drop_duplicates(subset=['Player'], keep='first')
+
+    # Xác định các tiêu chí sắp xếp
+    sort_keys = [rank_col, 'Epic_Priority']
+    sort_asc = [False, True]
+
+    # Ưu tiên cầu thủ đa dụng khi bị tie trong mọi nhóm (Club/Nation/League)
+    if 'Top23_Count' in group_df.columns:
+        sort_keys.append('Top23_Count')
+        sort_asc.append(False)  # False = Giảm dần
+
+    # Sort theo các tiêu chí đã định
+    group_df = group_df.sort_values(sort_keys, ascending=sort_asc).head(max_size)
+    
+    # Tìm vị trí của cầu thủ theo index gốc
+    try:
+        rank = group_df.index.get_loc(row.name) + 1
+        return f"{rank}/{len(group_df)} {value}"
+    except KeyError:
+        return None
+
+def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.DataFrame:
+    """
+    Recompute effective ratings for the full player pool based on the actual depth
+    inside a built squad (starters + bench), mirroring Squad Builder's logic.
+    """
+    out_df = df.copy()
+
+    if 'National Booster' not in out_df.columns:
+        out_df['National Booster'] = False
+    for col in ['Booster Rating 1-7', 'Booster Rating 8-10', 'Booster Rating 11-23']:
+        if col not in out_df.columns:
+            out_df[col] = 0
+
+    out_df['National Booster'] = out_df['National Booster'].apply(_parse_bool)
+    for col in ['Booster Rating 1-7', 'Booster Rating 8-10', 'Booster Rating 11-23']:
+        out_df[col] = pd.to_numeric(out_df[col], errors='coerce').fillna(0).astype(int)
+
+    def _depth_map_for(group_col: str) -> dict:
+        depth = {}
+        for p in squad or []:
+            if not p.get('Player') or p['Player'] == '---':
+                continue
+            data = p.get('Data', {})
+            nation = str(data.get('Nation', '')).strip()
+            value = str(data.get(group_col, '')).strip()
+            if not value:
+                continue
+
+            if group_col == 'Nation':
+                key = nation
+            elif group_col == 'Club':
+                key = (value, nation)
+            elif group_col == 'League':
+                key = (value, nation)
+            else:
+                key = value
+
+            if key:
+                depth[key] = depth.get(key, 0) + 1
+        return depth
+
+
+    def _effective_for(row, group_col, depth_map, booster_type):
+        if _is_peak_booster_card(row):
+            return _peak_booster_rating(row)
+        if str(row.get('Booster Type', 'None')).strip().title() != booster_type:
+            return row.get('Rating', 0)
+        value = str(row.get(group_col, '')).strip()
+        nation = str(row.get('Nation', '')).strip()
+        key = value if group_col == 'Nation' else (value, nation)
+        return _booster_tier_rating(row, int(depth_map.get(key, 0)))
+
+    nation_depth = _depth_map_for('Nation')
+    club_depth = _depth_map_for('Club')
+    league_depth = _depth_map_for('League')
+
+    out_df['Effective_Nation_Rating'] = out_df.apply(
+        lambda r: _effective_for(r, 'Nation', nation_depth, 'National'), axis=1
+    )
+    out_df['Effective_Club_Rating'] = out_df.apply(
+        lambda r: _effective_for(r, 'Club', club_depth, 'Club'), axis=1
+    )
+    out_df['Effective_League_Rating'] = out_df.apply(
+        lambda r: _effective_for(r, 'League', league_depth, 'League'), axis=1
+    )
+
+    return out_df
+
+
