@@ -174,6 +174,8 @@ from ef_squad import (
     register_custom_formation,
     render_pitch_view,
     second_half_replacements,
+    squad_card_key,
+    validate_squad_designations,
 )
 from ef_verdict import (
     BUILTIN_CLUB_LEAGUE,

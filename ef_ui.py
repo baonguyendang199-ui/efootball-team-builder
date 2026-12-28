@@ -73,6 +73,8 @@ from ef_squad import (
     register_custom_formation,
     render_pitch_view,
     second_half_replacements,
+    squad_card_key,
+    validate_squad_designations,
 )
 from ef_verdict import (
     _norm_club_key,
@@ -1789,6 +1791,8 @@ def render_tab_squad(df):
             stat_type = None
             lock_formation_enabled = False
             locked_formation = None
+            squad_designations = st.session_state.setdefault(
+                'squad_designations', [])
             
             with c1:
 
@@ -1938,16 +1942,18 @@ def render_tab_squad(df):
                         st.session_state.random_squad_seed = random.randrange(1_000_000_000)
                     if lock_formation_enabled:
                         st.session_state.random_squad_formation = locked_formation
-                        locked_feasible = is_formation_feasible(df, locked_formation, filter_col, filter_val)
+                        locked_feasible = is_formation_feasible(df, locked_formation, filter_col, filter_val, designations=squad_designations, sort_mode=sort_mode)
                         if not locked_feasible:
                             st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
                     else:
                         current_random_formation = st.session_state.get('random_squad_formation')
                         if current_random_formation not in ALL_FORMATIONS or not is_formation_feasible(
-                            df, current_random_formation, filter_col, filter_val
+                            df, current_random_formation, filter_col, filter_val,
+                            designations=squad_designations, sort_mode='random'
                         ):
                             st.session_state.random_squad_formation = get_random_feasible_formation(
-                                df, filter_col, filter_val, seed=st.session_state.random_squad_seed
+                                df, filter_col, filter_val, seed=st.session_state.random_squad_seed,
+                                designations=squad_designations
                             ) or next(iter(ALL_FORMATIONS))
                     if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
                         st.session_state.random_squad_seed = random.randrange(1_000_000_000)
@@ -1958,6 +1964,7 @@ def render_tab_squad(df):
                                 filter_val,
                                 exclude=st.session_state.random_squad_formation,
                                 seed=st.session_state.random_squad_seed,
+                                designations=squad_designations,
                             ) or st.session_state.random_squad_formation
                     st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
                 elif build_mode == "By Stats":
@@ -1993,6 +2000,120 @@ def render_tab_squad(df):
                         stat_key = dict(_squad_field_options).get(stat_field, 'rating')
                         sort_mode = f"{stat_key}_{direction}"
                         stat_type = f"{stat_field} ({stat_direction})"
+
+            # --- CHỈ ĐỊNH CẦU THỦ (Squad Auto Build) ---
+            # Hard constraints for the solver: exact starter position or
+            # bench. Everything else (formation, XI, bench) is still
+            # maximised subject to these designations.
+            with st.expander(
+                    "📌 Chỉ định cầu thủ"
+                    + (f" ({len(squad_designations)})" if squad_designations else ""),
+                    expanded=bool(squad_designations)):
+                st.caption(
+                    "Chỉ định ai đá chính ở vị trí nào, hoặc ai phải dự bị. "
+                    "App vẫn tìm formation + XI + dự bị tối đa theo mode hiện "
+                    "tại, nhưng bắt buộc tôn trọng mọi chỉ định.")
+                _designation_pool = df.copy()
+                if filter_col and filter_val and filter_val != "(All)":
+                    _designation_pool = _designation_pool[
+                        _designation_pool[filter_col].astype(str) == filter_val]
+                _designation_pool = _designation_pool.sort_values(
+                    ['Rating', 'Player'], ascending=[False, True])
+                _card_options = {}
+                for _idx, _row in _designation_pool.iterrows():
+                    _key = squad_card_key(_row)
+                    # Duplicate Player IDs should not exist; keep first so
+                    # the selectbox value remains one specific card.
+                    _card_options.setdefault(_key, _row)
+                if _card_options:
+                    def _card_label(_key):
+                        _row = _card_options.get(_key)
+                        if _row is None:
+                            return str(_key)
+                        return (
+                            f"{_row.get('Player', '')} · {_row.get('Rating', '')} "
+                            f"{_row.get('Position', '')} · {_row.get('Club', '')} · "
+                            f"{_row.get('Nation', '')} · {_row.get('Player Type', '')}")
+                    _role_options = [('bench', '')] + [
+                        ('starter', _pos) for _pos in POSITION_ORDER]
+                    _pick_col, _role_col, _add_col = st.columns([5, 2, 2])
+                    with _pick_col:
+                        _picked_card = st.selectbox(
+                            "Cầu thủ / thẻ:",
+                            list(_card_options.keys()),
+                            format_func=_card_label,
+                            key="squad_designation_card",
+                        )
+                    with _role_col:
+                        _picked_role = st.selectbox(
+                            "Chỉ định:",
+                            _role_options,
+                            format_func=lambda item: (
+                                "Dự bị" if item[0] == 'bench'
+                                else f"Đá chính {item[1]}"),
+                            key="squad_designation_role",
+                        )
+                    with _add_col:
+                        st.markdown("<div style='height:1.75rem'></div>",
+                                    unsafe_allow_html=True)
+                        if st.button("➕ Thêm", use_container_width=True,
+                                     key="squad_designation_add"):
+                            _row = _card_options[_picked_card]
+                            _player_name = str(_row.get('Player', '') or '').strip()
+                            # One designation per player: adding again
+                            # replaces that player's previous designation.
+                            squad_designations[:] = [
+                                item for item in squad_designations
+                                if str(item.get('player', '')).strip() != _player_name
+                            ]
+                            squad_designations.append({
+                                'card_key': _picked_card,
+                                'player_id': str(_row.get('Player ID', '') or '').strip(),
+                                'player': _player_name,
+                                'club': str(_row.get('Club', '') or '').strip(),
+                                'nation': str(_row.get('Nation', '') or '').strip(),
+                                'rating': _row.get('Rating', ''),
+                                'primary_position': str(
+                                    _row.get('Position', '') or '').strip().upper(),
+                                'role': _picked_role[0],
+                                'position': _picked_role[1],
+                            })
+                            st.rerun()
+                else:
+                    st.caption("Pool hiện tại không có cầu thủ để chỉ định.")
+
+                if squad_designations:
+                    for _pos_idx, _item in enumerate(list(squad_designations)):
+                        _label = (
+                            f"📌 {_item.get('player', '')} — "
+                            + ("Dự bị" if _item.get('role') == 'bench'
+                               else f"Đá chính {_item.get('position', '')}")
+                            + (f" · {_item.get('rating', '')} "
+                               f"{_item.get('primary_position', '')}"
+                               if _item.get('rating', '') != '' else ""))
+                        _label_col, _remove_col = st.columns([6, 1])
+                        with _label_col:
+                            st.markdown(_label)
+                        with _remove_col:
+                            if st.button(
+                                    "✕", key=f"squad_designation_remove_{_pos_idx}",
+                                    help=f"Xóa chỉ định {_item.get('player', '')}"):
+                                squad_designations.pop(_pos_idx)
+                                st.rerun()
+                    if st.button("Xóa tất cả chỉ định",
+                                 key="squad_designation_clear"):
+                        squad_designations.clear()
+                        st.rerun()
+
+            designation_errors = validate_squad_designations(
+                df, squad_designations, sort_mode=sort_mode,
+                filter_col=filter_col, filter_val=filter_val,
+                required_positions=(
+                    ALL_FORMATIONS.get(locked_formation)
+                    if lock_formation_enabled else None),
+            )
+            for _error in designation_errors:
+                st.error(f"📌 {_error}")
 
         st.session_state.setdefault('random_squad_seed', random.randrange(1_000_000_000))
 
@@ -2038,10 +2159,16 @@ def render_tab_squad(df):
             locked_formation if lock_formation_enabled else st.session_state.get('random_squad_formation'),
             _locked_coords,
             st.session_state.get('random_squad_seed') if build_mode == '🎲 Randomize Squad' else None,
+            tuple(sorted(
+                (str(item.get('card_key', '')), str(item.get('role', '')),
+                 str(item.get('position', '')))
+                for item in squad_designations)),
             _data_fingerprint,
         )
         _build_cache = st.session_state.get('squad_build_cache')
-        if _build_cache and _build_cache[0] == _build_cache_key:
+        if designation_errors:
+            found_name, best_squad = "", []
+        elif _build_cache and _build_cache[0] == _build_cache_key:
             found_name, best_squad = _build_cache[1], _build_cache[2]
         else:
             if lock_formation_enabled:
@@ -2052,6 +2179,7 @@ def render_tab_squad(df):
                         df, found_name, sort_mode=sort_mode,
                         filter_col=filter_col, filter_val=filter_val,
                         random_seed=st.session_state.get('random_squad_seed') if build_mode == "🎲 Randomize Squad" else None,
+                        designations=squad_designations,
                     )
             elif build_mode == "🎲 Randomize Squad":
                 found_name = st.session_state.random_squad_formation
@@ -2060,15 +2188,24 @@ def render_tab_squad(df):
                         df, found_name, sort_mode='random',
                         filter_col=filter_col, filter_val=filter_val,
                         random_seed=st.session_state.random_squad_seed,
+                        designations=squad_designations,
                     )
             else:
                 with st.spinner(f"🤖 Auto-generating and scanning {len(GENERATED_FORMATION_NAMES)} formations..."):
-                    found_name, best_squad = find_best_formation_for_team(df, sort_mode, filter_col, filter_val)
+                    found_name, best_squad = find_best_formation_for_team(
+                        df, sort_mode, filter_col, filter_val,
+                        designations=squad_designations)
             
             st.session_state['squad_build_cache'] = (_build_cache_key, found_name, best_squad)
-        if not best_squad:
-            st.warning("⚠️ No suitable players found for squad formation!")
-        else:
+        if not best_squad and not designation_errors:
+            if squad_designations:
+                st.warning(
+                    "⚠️ Không tìm được đội hình nào thỏa tất cả chỉ định "
+                    "trong pool/mode hiện tại. Hãy xóa bớt chỉ định hoặc "
+                    "đổi formation/mode.")
+            else:
+                st.warning("⚠️ No suitable players found for squad formation!")
+        elif best_squad:
             # Lưu squad vừa build để tab Players dùng chung logic đánh giá Top 23
             st.session_state['last_built_squad'] = best_squad
 
@@ -2182,6 +2319,7 @@ def render_tab_squad(df):
                     ALL_FORMATIONS.get(found_name, []),
                     seed=st.session_state.random_squad_seed + 1,
                     swap_count=5,
+                    designations=squad_designations,
                 )
                 caption_col, randomize_col = st.columns([5, 1], vertical_alignment="center")
                 with caption_col:
@@ -2211,6 +2349,7 @@ def render_tab_squad(df):
                                 filter_val,
                                 exclude=st.session_state.get('random_squad_formation'),
                                 seed=st.session_state.random_squad_seed,
+                                designations=squad_designations,
                             ) or st.session_state.get('random_squad_formation')
                         st.rerun()
                 st.session_state['last_built_squad'] = display_squad
