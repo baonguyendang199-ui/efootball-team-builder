@@ -165,6 +165,8 @@ from ef_squad import (
     _weak_foot_value,
     apply_squad_national_boosters,
     auto_build_squad,
+    choose_random_category,
+    eligible_random_categories,
     find_best_formation_for_team,
     formation_name_for_positions,
     get_random_feasible_formation,

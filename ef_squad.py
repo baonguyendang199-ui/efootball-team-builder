@@ -1146,6 +1146,121 @@ def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=
     return None
 
 
+RANDOM_CATEGORY_COLUMNS = ('Club', 'Nation', 'League', 'Region')
+
+
+def eligible_random_categories(df, designations=None, locked_formation=None):
+    """Category pools that can field a full random 23.
+
+    Returns ``[(column, value, distinct_players), ...]`` for Club /
+    Nation / League / Region pools with at least 23 distinct players,
+    enough non-GK players for XI + bench (bench holds at most one GK),
+    a feasible formation (the locked one when given), and every pinned
+    card inside the pool. Intrinsic designation conflicts (two roles
+    for one player, too many starter slots, ...) make every pool
+    ineligible, matching the hard-constraint rule for pins.
+    """
+    if df is None or len(df) == 0:
+        return []
+    required_locked = (
+        ALL_FORMATIONS.get(locked_formation) if locked_formation else None)
+    if locked_formation and not required_locked:
+        return []
+    if validate_squad_designations(
+            df, designations, sort_mode='random',
+            required_positions=required_locked):
+        return []
+
+    eligible = []
+    for column in RANDOM_CATEGORY_COLUMNS:
+        if column not in df.columns:
+            continue
+        values = df[column].astype(str).str.strip()
+        for value in sorted(set(values)):
+            if value in ('', '(All)', '-', 'nan', 'None'):
+                continue
+            pool_df = df[values == value].reset_index(drop=True)
+            matches, errors = _matched_designations(pool_df, designations)
+            if errors:
+                continue
+            designated_players = {
+                str(row.get('Player', '') or '').strip()
+                for _designation, _pos, row in matches
+            }
+            starter_positions = [
+                designation['position']
+                for designation, _pos, _row in matches
+                if designation['role'] == 'starter'
+            ]
+            by_player = {}
+            non_gk_players = set()
+            for _idx, row in pool_df.iterrows():
+                player = str(row.get('Player', '') or '').strip()
+                if not player:
+                    continue
+                primary = str(row.get('Position', '') or '').strip().upper()
+                if primary != 'GK':
+                    non_gk_players.add(player)
+                if player in designated_players:
+                    continue
+                positions = {primary,
+                             *_parse_secondary_positions(
+                                 row.get('Secondary Positions', ''))}
+                by_player.setdefault(player, set()).update(positions)
+            distinct_players = len(by_player) + len(designated_players)
+            if distinct_players < 23 or len(non_gk_players) < 21:
+                continue
+            formations = (
+                [required_locked] if required_locked else
+                [ALL_FORMATIONS[name] for name in GENERATED_FORMATION_NAMES]
+            )
+            feasible = False
+            for required_positions in formations:
+                remaining = list(required_positions)
+                for position in starter_positions:
+                    if position not in remaining:
+                        break
+                    remaining.remove(position)
+                else:
+                    if _formation_is_feasible(
+                            remaining, list(by_player.values())):
+                        feasible = True
+                        break
+            if feasible:
+                eligible.append((column, value, distinct_players))
+    return eligible
+
+
+def choose_random_category(df, seed=None, exclude=None, designations=None,
+                           locked_formation=None, eligible=None):
+    """Pick one eligible category pool at random.
+
+    The category type (Club/Nation/League/Region) is chosen first so
+    the many club pools do not drown out nations/leagues/regions, then
+    a pool of that type. ``exclude`` (the previous ``(column, value)``)
+    is avoided whenever another eligible pool exists.
+    """
+    if eligible is None:
+        eligible = eligible_random_categories(
+            df, designations=designations,
+            locked_formation=locked_formation)
+    if not eligible:
+        return None
+    candidates = list(eligible)
+    if exclude is not None:
+        alternatives = [
+            item for item in candidates
+            if (item[0], item[1]) != tuple(exclude)
+        ]
+        if alternatives:
+            candidates = alternatives
+    rng = random.Random(seed)
+    columns = [column for column in RANDOM_CATEGORY_COLUMNS
+               if any(item[0] == column for item in candidates)]
+    column = rng.choice(columns)
+    return rng.choice([item for item in candidates if item[0] == column])
+
+
 def _plan_second_half(squad, required_positions, seed=None, swap_count=5, designations=None):
     """Plan exactly ``swap_count`` position-valid second-half substitutions.
 

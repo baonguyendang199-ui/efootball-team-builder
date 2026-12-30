@@ -66,6 +66,8 @@ from ef_squad import (
     _get_squad_total_boosted_rating,
     _parse_secondary_positions,
     auto_build_squad,
+    choose_random_category,
+    eligible_random_categories,
     find_best_formation_for_team,
     get_random_feasible_formation,
     is_formation_feasible,
@@ -1793,6 +1795,10 @@ def render_tab_squad(df):
             locked_formation = None
             squad_designations = st.session_state.setdefault(
                 'squad_designations', [])
+            random_by_category = False
+            random_category = None
+            random_category_unavailable = False
+            reroll_random_squad = None
             
             with c1:
 
@@ -1904,11 +1910,29 @@ def render_tab_squad(df):
                                 lock_formation_enabled = locked_formation is not None
                                 st.caption(f"✅ 🔒 Formation tùy biến: **{locked_formation}**")
                 
+                if build_mode == "🎲 Randomize Squad":
+                    random_by_category = st.checkbox(
+                        "🎲 Random theo category (Club / Nation / League / Region)",
+                        key="random_by_category",
+                        help="Mỗi lần Randomize lại sẽ bốc ngẫu nhiên một "
+                             "category đủ 23 cầu thủ (ví dụ AC Milan, "
+                             "Argentina, Italian League) rồi random đội "
+                             "trong category đó, thay vì random toàn kho.",
+                    )
+                    if random_by_category:
+                        st.caption(
+                            "Đang random theo category: bộ lọc thủ công bên "
+                            "dưới bị bỏ qua. Chỉ định 📌 vẫn là điều kiện "
+                            "cứng — category được bốc phải chứa mọi thẻ "
+                            "đã chỉ định.")
                 if build_mode in ["By Team/League", "🎲 Randomize Squad"]:
                     # Giao diện chọn Team
                     col_a, col_b = st.columns(2)
                     with col_a:
-                        team_type = st.selectbox("Filter by:", ["(All)", "Club", "Nation", "League", "Region"])
+                        team_type = st.selectbox(
+                            "Filter by:",
+                            ["(All)", "Club", "Nation", "League", "Region"],
+                            disabled=random_by_category)
                     with col_b:
                         if team_type != "(All)":
                             # --- CẬP NHẬT: SẮP XẾP THEO SỐ LƯỢNG GIẢM DẦN (GIỐNG TAB THỦ CÔNG) ---
@@ -1925,7 +1949,10 @@ def render_tab_squad(df):
                             formatted_opts = [f"{opt} ({group_counts.get(opt, 0)})" for opt in sorted_opts]
                             
                             # 5. Tạo Selectbox
-                            selected_display = st.selectbox(f"Choose {team_type}:", ["(All)"] + formatted_opts)
+                            selected_display = st.selectbox(
+                                f"Choose {team_type}:",
+                                ["(All)"] + formatted_opts,
+                                disabled=random_by_category)
                             
                             # 6. Tách giá trị thực để lọc (Bỏ phần số lượng đi)
                             if selected_display == "(All)":
@@ -1940,12 +1967,103 @@ def render_tab_squad(df):
                     sort_mode = 'random'
                     if 'random_squad_seed' not in st.session_state:
                         st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+
+                    _eligible_categories = []
+                    if random_by_category:
+                        _category_cols = [c for c in (
+                            'Player', 'Position', 'Secondary Positions',
+                            'Club', 'Nation', 'League', 'Region',
+                            'Player ID', 'Player URL') if c in df.columns]
+                        _category_cache_key = (
+                            int(pd.util.hash_pandas_object(
+                                df[_category_cols].astype(str),
+                                index=False).sum()),
+                            tuple(sorted(
+                                (str(item.get('card_key', '')),
+                                 str(item.get('role', '')),
+                                 str(item.get('position', '')))
+                                for item in squad_designations)),
+                            locked_formation if lock_formation_enabled else None,
+                        )
+                        _category_cache = st.session_state.get(
+                            'random_category_cache')
+                        if _category_cache and _category_cache[0] == _category_cache_key:
+                            _eligible_categories = _category_cache[1]
+                        else:
+                            _eligible_categories = eligible_random_categories(
+                                df, designations=squad_designations,
+                                locked_formation=(
+                                    locked_formation
+                                    if lock_formation_enabled else None))
+                            st.session_state['random_category_cache'] = (
+                                _category_cache_key, _eligible_categories)
+                        _stored_category = st.session_state.get(
+                            'random_category_scope')
+                        if _stored_category not in [
+                                (item[0], item[1])
+                                for item in _eligible_categories]:
+                            _chosen = choose_random_category(
+                                df, seed=st.session_state.random_squad_seed,
+                                exclude=_stored_category,
+                                eligible=_eligible_categories)
+                            st.session_state.random_category_scope = (
+                                (_chosen[0], _chosen[1]) if _chosen else None)
+                        _scope = st.session_state.get('random_category_scope')
+                        random_category = next(
+                            (item for item in _eligible_categories
+                             if (item[0], item[1]) == _scope), None)
+                        if random_category:
+                            # Category random overrides the manual scope
+                            # (whose controls are disabled above).
+                            filter_col, filter_val = (
+                                random_category[0], random_category[1])
+                            st.info(
+                                f"🎲 Category lần này: **{random_category[0]}"
+                                f" · {random_category[1]}** "
+                                f"({random_category[2]} cầu thủ)")
+                        else:
+                            random_category_unavailable = True
+                            filter_col, filter_val = None, None
+                            st.warning(
+                                "Không có category nào đủ 23 cầu thủ, lấp "
+                                "được formation"
+                                + (" đã lock" if lock_formation_enabled else "")
+                                + " và chứa mọi chỉ định 📌. Hãy xóa bớt "
+                                  "chỉ định hoặc bỏ tick random theo category.")
+
+                    def reroll_random_squad():
+                        nonlocal filter_col, filter_val, random_category
+                        nonlocal random_category_unavailable
+                        st.session_state.random_squad_seed = random.randrange(1_000_000_000)
+                        if random_by_category:
+                            _previous = st.session_state.get(
+                                'random_category_scope')
+                            _chosen = choose_random_category(
+                                df, seed=st.session_state.random_squad_seed,
+                                exclude=_previous,
+                                eligible=_eligible_categories)
+                            st.session_state.random_category_scope = (
+                                (_chosen[0], _chosen[1]) if _chosen else None)
+                            random_category = _chosen
+                            random_category_unavailable = _chosen is None
+                            if _chosen:
+                                filter_col, filter_val = _chosen[0], _chosen[1]
+                        if not lock_formation_enabled:
+                            st.session_state.random_squad_formation = get_random_feasible_formation(
+                                df,
+                                filter_col,
+                                filter_val,
+                                exclude=st.session_state.get('random_squad_formation'),
+                                seed=st.session_state.random_squad_seed,
+                                designations=squad_designations,
+                            ) or st.session_state.get('random_squad_formation')
+
                     if lock_formation_enabled:
                         st.session_state.random_squad_formation = locked_formation
                         locked_feasible = is_formation_feasible(df, locked_formation, filter_col, filter_val, designations=squad_designations, sort_mode=sort_mode)
-                        if not locked_feasible:
+                        if not locked_feasible and not random_category_unavailable:
                             st.warning("Pool hiện tại không đủ cầu thủ hợp lệ để lấp kín formation đã lock.")
-                    else:
+                    elif not random_category_unavailable:
                         current_random_formation = st.session_state.get('random_squad_formation')
                         if current_random_formation not in ALL_FORMATIONS or not is_formation_feasible(
                             df, current_random_formation, filter_col, filter_val,
@@ -1956,17 +2074,14 @@ def render_tab_squad(df):
                                 designations=squad_designations
                             ) or next(iter(ALL_FORMATIONS))
                     if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
-                        st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                        if not lock_formation_enabled:
-                            st.session_state.random_squad_formation = get_random_feasible_formation(
-                                df,
-                                filter_col,
-                                filter_val,
-                                exclude=st.session_state.random_squad_formation,
-                                seed=st.session_state.random_squad_seed,
-                                designations=squad_designations,
-                            ) or st.session_state.random_squad_formation
-                    st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
+                        reroll_random_squad()
+                        if random_by_category:
+                            # Re-render so the category banner, formation
+                            # caption and pitch all show the new category
+                            # in the same state.
+                            st.rerun()
+                    if st.session_state.get('random_squad_formation'):
+                        st.caption(f"Formation hiện tại: **{st.session_state.random_squad_formation}**{' 🔒' if lock_formation_enabled else ''}")
                 elif build_mode == "By Stats":
                     # Giao diện chọn loại Squad
                     stat_category = st.radio(
@@ -2014,7 +2129,10 @@ def render_tab_squad(df):
                     "App vẫn tìm formation + XI + dự bị tối đa theo mode hiện "
                     "tại, nhưng bắt buộc tôn trọng mọi chỉ định.")
                 _designation_pool = df.copy()
-                if filter_col and filter_val and filter_val != "(All)":
+                # Random theo category: pins are picked from the whole
+                # collection and the drawn category must contain them.
+                if (not random_by_category and filter_col and filter_val
+                        and filter_val != "(All)"):
                     _designation_pool = _designation_pool[
                         _designation_pool[filter_col].astype(str) == filter_val]
                 _designation_pool = _designation_pool.sort_values(
@@ -2112,6 +2230,10 @@ def render_tab_squad(df):
                     ALL_FORMATIONS.get(locked_formation)
                     if lock_formation_enabled else None),
             )
+            if random_category_unavailable:
+                designation_errors = designation_errors + [
+                    "Random theo category: không có category đủ điều kiện "
+                    "chứa mọi chỉ định hiện tại."]
             for _error in designation_errors:
                 st.error(f"📌 {_error}")
 
@@ -2156,6 +2278,9 @@ def render_tab_squad(df):
         )
         _build_cache_key = (
             build_mode, filter_col, filter_val, sort_mode,
+            random_by_category,
+            (random_category[0], random_category[1])
+            if random_category else None,
             locked_formation if lock_formation_enabled else st.session_state.get('random_squad_formation'),
             _locked_coords,
             st.session_state.get('random_squad_seed') if build_mode == '🎲 Randomize Squad' else None,
@@ -2211,7 +2336,10 @@ def render_tab_squad(df):
 
             if found_name:
                 formation_label = '🔒 Locked formation' if lock_formation_enabled else ('Random formation' if build_mode == '🎲 Randomize Squad' else 'Best optimal lineup (Starters)')
-                st.caption(f"✅ {formation_label}: **{found_name}**")
+                _category_text = (
+                    f" · 🎲 {random_category[0]}: **{random_category[1]}**"
+                    if random_by_category and random_category else "")
+                st.caption(f"✅ {formation_label}: **{found_name}**{_category_text}")
 
 # --- CODE MỚI: KIỂM TRA & BÁO THIẾU NGƯỜI ---
                 missing_slots = [p['Position'] for p in best_squad if p.get('Is_Starter') and p['Player'] == "---"]
@@ -2341,16 +2469,8 @@ def render_tab_squad(df):
                         unsafe_allow_html=True,
                     )
                     if st.button("🎲", key="randomize_corner_btn", help="Randomize lại đội hình"):
-                        st.session_state.random_squad_seed = random.randrange(1_000_000_000)
-                        if not lock_formation_enabled:
-                            st.session_state.random_squad_formation = get_random_feasible_formation(
-                                df,
-                                filter_col,
-                                filter_val,
-                                exclude=st.session_state.get('random_squad_formation'),
-                                seed=st.session_state.random_squad_seed,
-                                designations=squad_designations,
-                            ) or st.session_state.get('random_squad_formation')
+                        if reroll_random_squad is not None:
+                            reroll_random_squad()
                         st.rerun()
                 st.session_state['last_built_squad'] = display_squad
 
