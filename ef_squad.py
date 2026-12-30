@@ -1078,35 +1078,41 @@ def _pool_eligible_positions(df, filter_col=None, filter_val=None):
     return list(by_player.values())
 
 
-def _formation_is_feasible(required_positions, eligible_positions):
-    """Bipartite matching: can 11 distinct pool players fill these slots?"""
+def _formation_matching_size(required_positions, eligible_positions):
+    """Maximum number of these slots distinct pool players can fill."""
     slot_candidates = [
         [idx for idx, positions in enumerate(eligible_positions) if required in positions]
         for required in required_positions
     ]
-    if any(not candidates for candidates in slot_candidates):
-        return False
     matched_player_for_slot = [-1] * len(required_positions)
+    matched_slot_for_player = {}
 
     def assign(slot_idx, seen_players):
         for player_idx in slot_candidates[slot_idx]:
             if player_idx in seen_players:
                 continue
             seen_players.add(player_idx)
-            owner_slot = next(
-                (slot for slot, player in enumerate(matched_player_for_slot) if player == player_idx),
-                None,
-            )
+            owner_slot = matched_slot_for_player.get(player_idx)
             if owner_slot is None or assign(owner_slot, seen_players):
                 matched_player_for_slot[slot_idx] = player_idx
+                matched_slot_for_player[player_idx] = slot_idx
                 return True
         return False
 
-    # Most constrained slots first keeps the matching fast.
+    # Most constrained slots first keeps the matching fast.  Unlike a
+    # feasibility-only check, keep going after a failed slot so the
+    # result is the true maximum matching size for incomplete pools.
+    matched = 0
     for slot_idx in sorted(range(len(required_positions)), key=lambda idx: len(slot_candidates[idx])):
-        if not assign(slot_idx, set()):
-            return False
-    return True
+        if assign(slot_idx, set()):
+            matched += 1
+    return matched
+
+
+def _formation_is_feasible(required_positions, eligible_positions):
+    """Bipartite matching: can 11 distinct pool players fill these slots?"""
+    return _formation_matching_size(
+        required_positions, eligible_positions) == len(required_positions)
 
 
 def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None,
@@ -1145,17 +1151,100 @@ def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None,
         remaining_positions, list(by_player.values()))
 
 
+def _random_formation_pool(df, filter_col=None, filter_val=None,
+                           designations=None):
+    """Distinct-player eligibility for random formation choice.
+
+    Returns ``(eligible_by_player, starter_pin_positions, distinct)``
+    or ``None`` when a pinned card is absent from the pool.  Pinned
+    starters occupy their exact slots; pinned bench players are
+    unavailable for the XI.  Positions are unioned across cards of
+    the same player, while the solver still selects one card only.
+    """
+    pool_df = df.copy()
+    if filter_col and filter_val and filter_val != "(All)":
+        pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
+    pool_df = pool_df.reset_index(drop=True)
+    if pool_df.empty:
+        return None
+    matches, errors = _matched_designations(pool_df, designations)
+    if errors:
+        return None
+    designated_players = {
+        str(row.get('Player', '') or '').strip()
+        for _designation, _pos, row in matches
+    }
+    starter_pin_positions = [
+        designation['position']
+        for designation, _pos, _row in matches
+        if designation['role'] == 'starter'
+    ]
+    by_player = {}
+    for _idx, row in pool_df.iterrows():
+        player = str(row.get('Player', '') or '').strip()
+        if not player or player in designated_players:
+            continue
+        positions = {str(row.get('Position', '') or '').strip().upper(),
+                     *_parse_secondary_positions(
+                         row.get('Secondary Positions', ''))}
+        by_player.setdefault(player, set()).update(positions)
+    distinct_players = len(by_player) + len(designated_players)
+    return list(by_player.values()), starter_pin_positions, distinct_players
+
+
+def _formation_missing_slots(required_positions, eligible_positions,
+                             starter_pin_positions=()):
+    """Starter slots left empty, or ``None`` if pins do not fit."""
+    remaining = list(required_positions)
+    for position in starter_pin_positions:
+        if position not in remaining:
+            return None
+        remaining.remove(position)
+    return len(remaining) - _formation_matching_size(
+        remaining, eligible_positions)
+
+
 def get_random_feasible_formation(df, filter_col=None, filter_val=None, exclude=None, seed=None,
                                   designations=None, sort_mode='random'):
-    """Pick a random feasible Edit Position shape without scanning all shapes."""
-    names = [name for name in GENERATED_FORMATION_NAMES if name != exclude]
-    random.Random(seed).shuffle(names)
-    for name in names:
-        if is_formation_feasible(
-                df, name, filter_col, filter_val,
-                designations=designations, sort_mode=sort_mode):
-            return name
-    return None
+    """Pick a random Edit Position shape for a full or incomplete pool.
+
+    Full pools keep the old behaviour: a random shape whose XI can be
+    filled.  An incomplete manual pool (for example 20 distinct AC
+    Milan players) has no shape satisfying the full-23 feasibility
+    check, so falling back to the first generated shape made every
+    reroll identical.  Instead, scan the shapes and choose uniformly
+    at random among those with the fewest unfilled starter slots;
+    the number of extra distinct players needed to reach 23 is the
+    next criterion.  ``exclude`` is avoided whenever another shape
+    ties for best, so rerolls visibly vary.
+    """
+    if validate_squad_designations(
+            df, designations, sort_mode=sort_mode,
+            filter_col=filter_col, filter_val=filter_val):
+        return None
+    pool = _random_formation_pool(
+        df, filter_col=filter_col, filter_val=filter_val,
+        designations=designations)
+    if pool is None:
+        return None
+    eligible_positions, starter_pin_positions, distinct_players = pool
+    additional_players = max(0, MAX_SQUAD_SIZE - distinct_players)
+
+    scored = []
+    for name in GENERATED_FORMATION_NAMES:
+        missing = _formation_missing_slots(
+            ALL_FORMATIONS[name], eligible_positions,
+            starter_pin_positions)
+        if missing is not None:
+            scored.append(((missing, additional_players), name))
+    if not scored:
+        return None
+    best_score = min(score for score, _name in scored)
+    candidates = [name for score, name in scored if score == best_score]
+    alternatives = [name for name in candidates if name != exclude]
+    if alternatives:
+        candidates = alternatives
+    return random.Random(seed).choice(candidates)
 
 
 RANDOM_CATEGORY_COLUMNS = ('Club', 'Nation', 'League', 'Region')
@@ -1274,16 +1363,21 @@ def choose_random_category(df, seed=None, exclude=None, designations=None,
 
 
 def _plan_second_half(squad, required_positions, seed=None, swap_count=5, designations=None):
-    """Plan exactly ``swap_count`` position-valid second-half substitutions.
+    """Plan up to ``swap_count`` position-valid second-half substitutions.
 
     Returns ``(starters, bench, promoted_by_slot)`` where
     ``promoted_by_slot`` maps a starter slot index to the bench player who
     enters that slot in the second half, or ``None`` when no valid matching
-    exists.
+    exists.  Incomplete squads get the maximum feasible number of swaps
+    (which may be below ``swap_count``) instead of no plan at all.
     """
-    starters = [player for player in squad if player.get('Is_Starter') and player.get('Player') != '---']
+    starter_entries = [player for player in squad if player.get('Is_Starter')]
+    starters = [
+        player if player.get('Player') != '---' else None
+        for player in starter_entries
+    ]
     bench = [player for player in squad if not player.get('Is_Starter') and player.get('Player') != '---']
-    if len(starters) != len(required_positions) or len(bench) < swap_count:
+    if len(starters) != len(required_positions) or not bench or swap_count <= 0:
         return None
 
     def primary_position(player):
@@ -1309,7 +1403,8 @@ def _plan_second_half(squad, required_positions, seed=None, swap_count=5, design
     # in the second-half plan too, so a designation is never flipped away.
     slot_order = [
         i for i, pos in enumerate(required_positions)
-        if pos != 'GK' and not is_designated(starters[i], 'starter')
+        if pos != 'GK' and starters[i] is not None
+        and not is_designated(starters[i], 'starter')
     ]
     bench_order = [
         i for i, player in enumerate(bench)
@@ -1320,42 +1415,35 @@ def _plan_second_half(squad, required_positions, seed=None, swap_count=5, design
     rng.shuffle(bench_order)
     bench_eligibility = [eligible_positions(player) for player in bench]
 
-    assignments = []
-    used_bench = set()
+    # Maximum bipartite matching (slots -> bench players), with both
+    # sides shuffled first so equal-size plans still vary by seed.
+    # Augmenting paths guarantee the largest feasible swap count;
+    # taking a shuffled subset then caps it at ``swap_count``.
+    bench_for_slot = {}
+    slot_for_bench = {}
 
-    def search(slot_cursor):
-        if len(assignments) == swap_count:
-            return True
-        if slot_cursor >= len(slot_order):
-            return False
-        remaining_slots = len(slot_order) - slot_cursor
-        if len(assignments) + remaining_slots < swap_count:
-            return False
-
-        slot_idx = slot_order[slot_cursor]
+    def assign(slot_idx, seen_bench):
         required_position = required_positions[slot_idx]
-        candidates = [
-            bench_idx for bench_idx in bench_order
-            if bench_idx not in used_bench and required_position in bench_eligibility[bench_idx]
-        ]
-        slot_choices = [True, False] if remaining_slots > swap_count - len(assignments) else [True]
-        rng.shuffle(slot_choices)
-        for use_slot in slot_choices:
-            if not use_slot:
-                if search(slot_cursor + 1):
-                    return True
+        for bench_idx in bench_order:
+            if bench_idx in seen_bench:
                 continue
-            for bench_idx in candidates:
-                assignments.append((slot_idx, bench_idx))
-                used_bench.add(bench_idx)
-                if search(slot_cursor + 1):
-                    return True
-                assignments.pop()
-                used_bench.remove(bench_idx)
+            if required_position not in bench_eligibility[bench_idx]:
+                continue
+            seen_bench.add(bench_idx)
+            owner_slot = slot_for_bench.get(bench_idx)
+            if owner_slot is None or assign(owner_slot, seen_bench):
+                bench_for_slot[slot_idx] = bench_idx
+                slot_for_bench[bench_idx] = slot_idx
+                return True
         return False
 
-    if not search(0):
+    for slot_idx in slot_order:
+        assign(slot_idx, set())
+    assignments = list(bench_for_slot.items())
+    if not assignments:
         return None
+    rng.shuffle(assignments)
+    assignments = assignments[:swap_count]
     promoted_by_slot = {slot_idx: bench[bench_idx] for slot_idx, bench_idx in assignments}
     return starters, bench, promoted_by_slot
 

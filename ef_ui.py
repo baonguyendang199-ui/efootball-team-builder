@@ -2078,7 +2078,7 @@ def render_tab_squad(df):
                             st.session_state.random_squad_formation = get_random_feasible_formation(
                                 df, filter_col, filter_val, seed=st.session_state.random_squad_seed,
                                 designations=squad_designations
-                            ) or next(iter(ALL_FORMATIONS))
+                            ) or current_random_formation or next(iter(ALL_FORMATIONS))
                     if st.button("🎲 Randomize lại", type="primary", use_container_width=True):
                         reroll_random_squad()
                         if random_by_category:
@@ -2354,7 +2354,12 @@ def render_tab_squad(df):
                     missing_counts = Counter(missing_slots)
                     missing_text = ", ".join([f"{k} ({v})" for k, v in missing_counts.items()])
                     st.error(f"⚠️ Lineup incomplete! Missing {len(missing_slots)} positions: **{missing_text}**")
-                    st.info("💡 Formation đã lock nên hệ thống không tự đổi sang sơ đồ khác." if lock_formation_enabled else "💡 The system chose this formation because it requires the fewest additional players.")
+                    if lock_formation_enabled:
+                        st.info("💡 Formation đã lock nên hệ thống không tự đổi sang sơ đồ khác.")
+                    elif build_mode == "🎲 Randomize Squad":
+                        st.info("💡 Pool chưa đủ người/vị trí: app bốc ngẫu nhiên trong các formation thiếu ít vị trí đá chính nhất, bấm 🎲 để đổi formation và cầu thủ.")
+                    else:
+                        st.info("💡 Hệ thống chọn formation này vì nó cần ít cầu thủ bổ sung nhất.")
                 # ---------------------------------------------
 
             # --- TÍNH TOÁN CHỈ SỐ (CHO TOÀN BỘ 23 NGƯỜI) ---
@@ -2443,7 +2448,13 @@ def render_tab_squad(df):
                 st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · {custom_label}: **{custom_value}**")
             else:
                 st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · **{total_players}/23** cầu thủ")
-            
+            if (build_mode == "🎲 Randomize Squad"
+                    and not lock_formation_enabled and total_players < 23):
+                st.caption(
+                    f"Pool chỉ có {total_players}/23 cầu thủ khác nhau nên "
+                    "dự bị không đủ 12; formation vẫn được bốc ngẫu nhiên "
+                    "trong các sơ đồ thiếu ít vị trí đá chính nhất.")
+
             # --- HIỂN THỊ SÂN VÀ BẢNG ---
             display_squad = best_squad
             second_half_by_slot = {}
@@ -2457,10 +2468,28 @@ def render_tab_squad(df):
                 )
                 caption_col, randomize_col = st.columns([5, 1], vertical_alignment="center")
                 with caption_col:
-                    if len(second_half_swaps) != 5:
-                        st.warning("Không tìm được 5 lượt thay người hợp lệ theo vị trí cho hiệp 2.")
+                    _bench_count = sum(
+                        1 for _player in best_squad
+                        if not _player.get('Is_Starter')
+                        and _player.get('Player') != '---')
+                    _unused_bench = max(
+                        0, _bench_count - len(second_half_swaps))
+                    if len(second_half_swaps) == 5:
+                        st.caption(
+                            "👆 Chạm vào bất kỳ card nào trên sân để đổi "
+                            "sang hiệp 2, chạm lần nữa để quay lại hiệp 1. "
+                            f"Bench chỉ còn {_unused_bench} người chưa dùng.")
+                    elif second_half_swaps:
+                        st.warning(
+                            f"Chỉ tìm được {len(second_half_swaps)}/5 lượt "
+                            "thay người hợp lệ theo vị trí cho hiệp 2 "
+                            "(pool/dự bị chưa đủ để thay đủ 5). Chạm card "
+                            "có người thay để xem hiệp 2; bench còn "
+                            f"{_unused_bench} người chưa dùng.")
                     else:
-                        st.caption("👆 Chạm vào bất kỳ card nào trên sân để đổi sang hiệp 2, chạm lần nữa để quay lại hiệp 1. Bench chỉ còn 7 người chưa dùng.")
+                        st.warning(
+                            "Không tìm được lượt thay người hợp lệ nào "
+                            "theo vị trí cho hiệp 2.")
                 with randomize_col:
                     st.markdown(
                         """<style>
