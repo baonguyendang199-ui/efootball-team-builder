@@ -52,6 +52,12 @@ from ef_skills import (
     is_bench_player,
     normalize_player_type,
 )
+# See app.py: guard against Streamlit keeping a stale ef_squad module.
+import importlib as _importlib
+import ef_squad as _ef_squad_module
+if not hasattr(_ef_squad_module, "choose_random_category"):
+    _importlib.reload(_ef_squad_module)
+
 from ef_squad import (
     ALL_FORMATIONS,
     ALL_FORMATION_COORDS,

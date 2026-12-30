@@ -114,6 +114,15 @@ from ef_data import (
     target_leagues,
     target_nations,
 )
+# Streamlit can rerun app.py while keeping an older ef_squad module in
+# sys.modules after a git update. Reload it when newly added names are
+# missing, and force ef_ui to load fresh against the reloaded module.
+import importlib as _importlib
+import ef_squad as _ef_squad_module
+if not hasattr(_ef_squad_module, "choose_random_category"):
+    _importlib.reload(_ef_squad_module)
+    sys.modules.pop("ef_ui", None)
+
 from ef_squad import (
     ALL_FORMATIONS,
     ALL_FORMATION_COORDS,
