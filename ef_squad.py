@@ -539,21 +539,35 @@ def _generated_formation_coords(positions):
         6: [12, 27, 42, 58, 73, 88],
         7: [10, 23, 36, 50, 64, 77, 90],
     }
-    # DMF + CMF form one central-midfield row when both are present:
-    # same height, spread side by side across the combined count instead
-    # of stacking DMF below CMF in the centre.
+    # DMF + CMF central midfield. The small shapes the user has shaped
+    # by hand stay on one row: 1 DMF + 1 CMF side by side, 1 DMF + 2 CMF
+    # with the sole DMF anchoring the centre, and 2 DMF + 1 CMF with the
+    # sole CMF in the centre and the DMFs flanking him. Every larger
+    # mix (3 DMF + 1 CMF, 2 + 2, 1 + 3, ...) instead stands in two
+    # rows: the CMF row pushed higher, the DMF row spread below it, so
+    # e.g. 3 DMF + 1 CMF shows the CMF alone in the centre above a
+    # three-man DMF line instead of the CMF stranded at the right end
+    # of a four-man row just because DMF precedes CMF in position order.
     paired_midfield = counts['DMF'] > 0 and counts['CMF'] > 0
-    paired_count = counts['DMF'] + counts['CMF']
-    paired_seen = 0
-    # Midfield triple (1 DMF + 2 CMF): the sole DMF anchors the centre
-    # and the two CMFs flank him, instead of the DMF taking the leftmost
-    # slot just because DMF precedes CMF in the position order. The CMF
-    # outer pair is then arranged left/right by preferred foot at render.
-    sole_dmf_triple = counts['DMF'] == 1 and counts['CMF'] == 2
+    # Left-to-right role order for the one-row shapes.
+    one_row_midfield = {
+        (1, 1): ('DMF', 'CMF'),
+        (1, 2): ('CMF', 'DMF', 'CMF'),
+        (2, 1): ('DMF', 'CMF', 'DMF'),
+    }.get((counts['DMF'], counts['CMF']))
+    # Slot rank (left to right) of each DMF/CMF occurrence in a one-row
+    # shape, so the second DMF of 2 + 1 lands on the right flank.
+    one_row_rank = {}
+    if one_row_midfield:
+        _role_seen = Counter()
+        for _rank, _role in enumerate(one_row_midfield):
+            one_row_rank[(_role, _role_seen[_role])] = _rank
+            _role_seen[_role] += 1
     # Diamond midfield (1 DMF + 2 CMF + 1 AMF): the DMF sits a little
     # lower than the CMF row, anchoring the base of the diamond instead
     # of standing flush with the two CMFs.
-    diamond_midfield = sole_dmf_triple and counts['AMF'] == 1
+    diamond_midfield = (counts['DMF'] == 1 and counts['CMF'] == 2
+                        and counts['AMF'] == 1)
     # A lone CF + SS form one attacking row, side by side, instead of
     # stacking CF above SS in the centre. Left/right is then arranged
     # by preferred foot (attacking inverted rule) at render.
@@ -578,22 +592,20 @@ def _generated_formation_coords(positions):
     for position in positions:
         index = seen[position]
         seen[position] += 1
-        if sole_dmf_triple and position in ('DMF', 'CMF'):
-            left = 50 if position == 'DMF' else (25 if index == 0 else 75)
-            top = 65 if diamond_midfield and position == 'DMF' else 60
-            coords.append((top, left))
-            continue
         if paired_midfield and position in ('DMF', 'CMF'):
-            left = central_spread[paired_count][paired_seen]
-            # Five or six central midfielders cannot fit side by side
-            # at full card width on a phone, so alternate them between
-            # two rows instead of shrinking the cards; the mobile
-            # remap then spaces those rows at least 12% apart.
-            if paired_count >= 5:
-                top = 55 if paired_seen % 2 == 0 else 65
+            if one_row_midfield:
+                left = central_spread[len(one_row_midfield)][
+                    one_row_rank[(position, index)]]
+                top = 65 if diamond_midfield and position == 'DMF' else 60
             else:
-                top = 60
-            paired_seen += 1
+                # Two rows: CMFs higher, DMFs spread below, each row
+                # centred on its own count (sole CMF dead centre above
+                # the DMF line). 16% of pitch height between the rows
+                # clears the 115px desktop card; the mobile remap
+                # forces its own 94px row separation where cards would
+                # overlap horizontally.
+                left = central_spread[counts[position]][index]
+                top = 52 if position == 'CMF' else 68
             coords.append((top, left))
             continue
         if lone_cf_ss and position in ('CF', 'SS'):
