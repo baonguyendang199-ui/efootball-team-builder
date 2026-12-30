@@ -3674,13 +3674,9 @@ def render_tab_calculator(df):
                 "precise": _row_f_num(row, 'F Precise'),
             }
             for _, row in df.iterrows()
-            # Calculator Database hides all POTW, plus any level-1 card
-            # rated 96+ (any type). They remain in the sheet (with saved
-            # F stats) and everywhere else (Add/compare/squad/etc.).
+            # Calculator Database is the full collection: POTW and
+            # level-1 cards rated 96+ are included like every other card.
             if str(row.get('Player ID', '')).strip()
-            and str(row.get('Player Type', '')).strip().upper() != 'POTW'
-            and not (_row_level(row) == 1 and int(pd.to_numeric(
-                pd.Series([row.get('Rating')]), errors='coerce').fillna(0).iloc[0]) >= 96)
         ]
         _owned_index = [
             {"id": str(r.get('Player ID','')).strip(), "name": str(r.get('Player','')).strip(),
