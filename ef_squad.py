@@ -1145,8 +1145,10 @@ def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None,
         positions = {str(row.get('Position', '')).strip().upper(),
                      *_parse_secondary_positions(row.get('Secondary Positions', ''))}
         by_player.setdefault(player, set()).update(positions)
-    if len(by_player) + len(designated_players) < 23:
-        return False
+    # A random pool does not need a full 23: XI feasibility is the
+    # threshold, with bench/second-half swaps using whoever remains.
+    # Pinned bench players are excluded from ``by_player`` above, so
+    # the matching itself proves 11 other distinct starters exist.
     return _formation_is_feasible(
         remaining_positions, list(by_player.values()))
 
@@ -1251,15 +1253,19 @@ RANDOM_CATEGORY_COLUMNS = ('Club', 'Nation', 'League', 'Region')
 
 
 def eligible_random_categories(df, designations=None, locked_formation=None):
-    """Category pools that can field a full random 23.
+    """Category pools that can field a random starting XI.
 
     Returns ``[(column, value, distinct_players), ...]`` for Club /
-    Nation / League / Region pools with at least 23 distinct players,
-    enough non-GK players for XI + bench (bench holds at most one GK),
-    a feasible formation (the locked one when given), and every pinned
-    card inside the pool. Intrinsic designation conflicts (two roles
-    for one player, too many starter slots, ...) make every pool
-    ineligible, matching the hard-constraint rule for pins.
+    Nation / League / Region pools that can fill every XI slot with
+    distinct players in a feasible formation (the locked one when
+    given), with every pinned card inside the pool.  A full 23 is
+    deliberately not required: AC Milan with 20 distinct players is
+    still drawable, and bench/second-half swaps simply use whoever
+    remains.  Pools that cannot fill the XI (including pools whose
+    pinned bench players leave fewer than 11 starters) are excluded.
+    Intrinsic designation conflicts (two roles for one player, too
+    many starter slots, ...) make every pool ineligible, matching
+    the hard-constraint rule for pins.
     """
     if df is None or len(df) == 0:
         return []
@@ -1294,14 +1300,11 @@ def eligible_random_categories(df, designations=None, locked_formation=None):
                 if designation['role'] == 'starter'
             ]
             by_player = {}
-            non_gk_players = set()
             for _idx, row in pool_df.iterrows():
                 player = str(row.get('Player', '') or '').strip()
                 if not player:
                     continue
                 primary = str(row.get('Position', '') or '').strip().upper()
-                if primary != 'GK':
-                    non_gk_players.add(player)
                 if player in designated_players:
                     continue
                 positions = {primary,
@@ -1309,7 +1312,10 @@ def eligible_random_categories(df, designations=None, locked_formation=None):
                                  row.get('Secondary Positions', ''))}
                 by_player.setdefault(player, set()).update(positions)
             distinct_players = len(by_player) + len(designated_players)
-            if distinct_players < 23 or len(non_gk_players) < 21:
+            # XI is the floor, never an empty/near-empty pool.  The
+            # formation matching below is the real test (it also
+            # accounts for pinned bench players being unavailable).
+            if distinct_players < 11:
                 continue
             formations = (
                 [required_locked] if required_locked else

@@ -1921,9 +1921,11 @@ def render_tab_squad(df):
                         "🎲 Random theo category (Club / Nation / League / Region)",
                         key="random_by_category",
                         help="Mỗi lần Randomize lại sẽ bốc ngẫu nhiên một "
-                             "category đủ 23 cầu thủ (ví dụ AC Milan, "
+                             "category đủ người lấp đội hình đá chính "
+                             "(không cần đủ 23; ví dụ AC Milan 20/23, "
                              "Argentina, Italian League) rồi random đội "
-                             "trong category đó, thay vì random toàn kho.",
+                             "trong category đó, thay vì random toàn kho. "
+                             "Thiếu người thì dự bị/hiệp 2 dùng số còn lại.",
                     )
                     if random_by_category:
                         st.caption(
@@ -1981,6 +1983,7 @@ def render_tab_squad(df):
                             'Club', 'Nation', 'League', 'Region',
                             'Player ID', 'Player URL') if c in df.columns]
                         _category_cache_key = (
+                            'xi-feasible-v2',
                             int(pd.util.hash_pandas_object(
                                 df[_category_cols].astype(str),
                                 index=False).sum()),
@@ -2023,16 +2026,21 @@ def render_tab_squad(df):
                             # (whose controls are disabled above).
                             filter_col, filter_val = (
                                 random_category[0], random_category[1])
+                            _missing_players = max(
+                                0, 23 - random_category[2])
                             st.info(
                                 f"🎲 Category lần này: **{random_category[0]}"
                                 f" · {random_category[1]}** "
-                                f"({random_category[2]} cầu thủ)")
+                                f"({random_category[2]}/23 cầu thủ"
+                                + (f" · thiếu {_missing_players}"
+                                   if _missing_players else "")
+                                + ")")
                         else:
                             random_category_unavailable = True
                             filter_col, filter_val = None, None
                             st.warning(
-                                "Không có category nào đủ 23 cầu thủ, lấp "
-                                "được formation"
+                                "Không có category nào đủ người lấp "
+                                "đội hình đá chính theo formation"
                                 + (" đã lock" if lock_formation_enabled else "")
                                 + " và chứa mọi chỉ định 📌. Hãy xóa bớt "
                                   "chỉ định hoặc bỏ tick random theo category.")
@@ -2448,12 +2456,14 @@ def render_tab_squad(df):
                 st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · {custom_label}: **{custom_value}**")
             else:
                 st.markdown(f"**💪 {t_rat}** · Avg **{a_rat:.1f}** · **{total_players}/23** cầu thủ")
-            if (build_mode == "🎲 Randomize Squad"
-                    and not lock_formation_enabled and total_players < 23):
+            if build_mode == "🎲 Randomize Squad" and total_players < 23:
                 st.caption(
-                    f"Pool chỉ có {total_players}/23 cầu thủ khác nhau nên "
-                    "dự bị không đủ 12; formation vẫn được bốc ngẫu nhiên "
-                    "trong các sơ đồ thiếu ít vị trí đá chính nhất.")
+                    f"Pool chỉ có {total_players}/23 cầu thủ khác nhau "
+                    f"(thiếu {23 - total_players}) nên dự bị không đủ 12; "
+                    + ("formation đã lock vẫn được giữ nguyên."
+                       if lock_formation_enabled else
+                       "formation vẫn được bốc ngẫu nhiên trong các sơ đồ "
+                       "lấp được đội hình đá chính."))
 
             # --- HIỂN THỊ SÂN VÀ BẢNG ---
             display_squad = best_squad
