@@ -18,9 +18,14 @@ from ef_calculator import (
     EFConstants,
     _CALC_ALL_STATS,
     _CALC_NORMAL_BOOSTERS,
+    _CALC_POS_INDEX,
     _CALC_SCRAPER_MAP,
+    _CALC_STAT_COEF,
     compute_auto_max_rating,
 )
+
+# Marker for Streamlit stale-module guard in app.py.
+EXACT_PEAK_LOGIC = True
 from ef_skills import (
     normalize_player_type,
 )
@@ -229,11 +234,123 @@ def _build_sheet_fields(build):
     return fields
 
 
+_PEAK_BUILD_KEYS = (
+    'peakKind', 'peakRating', 'peakAutoPrecise', 'peakPrecise',
+    'peakStats90', 'peakStats80', 'peakOptimized',
+    'tierRatings', 'tierPrecise', 'squadLinkBooster', 'squadLinkGrade',
+)
+
+
+def _parse_build_json(raw):
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(str(raw or ''))
+    except Exception:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _enrich_build_peak(build, auto_payload, player_type='', rating=0):
+    """Attach exact peak cache to a panel build before saving.
+
+    peakRating/peakAutoPrecise are the Auto Max values at booster +3
+    (normal POTW form booster, squad-link/Total Package booster;
+    normal cards peak = rating).  peakPrecise/peakStats90/80 describe
+    the build being saved with that booster raised to +3.
+    """
+    if not isinstance(build, dict):
+        return build
+    auto = auto_payload if isinstance(auto_payload, dict) else {}
+    specials = auto.get('specials') or []
+    is_tp = bool(auto.get('is_total_package')) or any(
+        sp.get('type') == 'total' for sp in specials if isinstance(sp, dict))
+    squad_sp = next((sp for sp in specials
+                     if isinstance(sp, dict) and sp.get('squad_link')), None)
+    is_squad = bool(auto.get('is_squad_link')) or is_tp
+    ptype = normalize_player_type(player_type or '')
+    if is_squad:
+        kind = 'squad_link'
+        peak_rating = auto.get('peak_rating')
+        peak_auto_precise = auto.get('peak_precise')
+        delta_stats = list(_CALC_ALL_STATS) if is_tp else list(
+            (squad_sp or {}).get('stats') or [])
+        delta_grade = 2
+    elif ptype == 'POTW':
+        kind = 'potw'
+        peak_rating = auto.get('potw_peak_rating') or rating or None
+        peak_auto_precise = auto.get('potw_peak_precise') or auto.get('precise')
+        delta_stats = [st for sp in specials if isinstance(sp, dict)
+                       for st in (sp.get('stats') or [])]
+        delta_grade = 3
+    else:
+        kind = 'normal'
+        peak_rating = rating or auto.get('rating')
+        peak_auto_precise = auto.get('precise')
+        delta_stats = []
+        delta_grade = 0
+    if peak_rating:
+        build['peakKind'] = kind
+        build['peakRating'] = int(peak_rating)
+        if peak_auto_precise:
+            build['peakAutoPrecise'] = round(float(peak_auto_precise), 4)
+        if kind == 'squad_link':
+            build['peakOptimized'] = True
+            if auto.get('tier_ratings'):
+                build['tierRatings'] = [int(x) for x in auto['tier_ratings']]
+            if auto.get('tier_precise'):
+                build['tierPrecise'] = [round(float(x), 4)
+                                         for x in auto['tier_precise']]
+            if squad_sp:
+                build['squadLinkBooster'] = squad_sp.get('name', '')
+                build['squadLinkGrade'] = 1
+        precise = build.get('precise')
+        finals = build.get('finalStats')
+        pos = str(build.get('position') or auto.get('position') or '').upper()
+        if isinstance(precise, (int, float)) and pos in _CALC_POS_INDEX:
+            pi = _CALC_POS_INDEX[pos]
+            delta = delta_grade * sum(
+                _CALC_STAT_COEF[st][pi] for st in delta_stats
+                if st in _CALC_STAT_COEF) / 1000
+            build['peakPrecise'] = round(float(precise) + delta, 4)
+            if isinstance(finals, dict) and all(
+                    st in finals for st in _CALC_ALL_STATS):
+                peak_finals = [
+                    min(120, int(finals[st]) + delta_grade * delta_stats.count(st))
+                    for st in _CALC_ALL_STATS]
+                build['peakStats90'] = sum(v >= 90 for v in peak_finals)
+                build['peakStats80'] = sum(v >= 80 for v in peak_finals)
+    return build
+
+
 def _write_build_fields(df, idx, build):
+    # A fresh panel build must not erase the exact peak cache: merge
+    # peak fields from the row's previous Build when the new payload
+    # does not carry them (Calculator Save Build path).
+    if isinstance(build, dict) and 'Build' in df.columns:
+        old_build = _parse_build_json(df.at[idx, 'Build'])
+        for key in _PEAK_BUILD_KEYS:
+            if key not in build and key in old_build:
+                build[key] = old_build[key]
     for col, val in _build_sheet_fields(build).items():
         if col not in df.columns:
             df[col] = ''
         df.at[idx, col] = val
+    # Squad-link tier columns follow the exact peak cache.
+    if isinstance(build, dict) and build.get('peakKind') == 'squad_link':
+        tiers = build.get('tierRatings') or []
+        if len(tiers) == 3:
+            for col, val in zip(
+                    ('Booster Rating 1-7', 'Booster Rating 8-10',
+                     'Booster Rating 11-23'), tiers):
+                if col not in df.columns:
+                    df[col] = 0
+                df.at[idx, col] = int(val)
+        if 'Booster Type' in df.columns and str(
+                df.at[idx, 'Booster Type'] or 'None') == 'None':
+            is_tp = (build.get('specialBooster') == 'Total Package'
+                     or build.get('specialBooster2') == 'Total Package')
+            df.at[idx, 'Booster Type'] = 'League' if is_tp else 'National'
 
 
 def apply_saved_build(df, player_id, build):
@@ -323,17 +440,40 @@ def _is_total_package(row) -> bool:
     return '"specialBooster": "Total Package"' in build or '"specialBooster2": "Total Package"' in build
 
 
+def _exact_peak_rating(row):
+    """Exact Auto Max peak rating (+3) cached in Build JSON, or None.
+
+    Single source of truth for peak everywhere (verdict duplicate
+    gate, Player List effective ratings, Squad builder): written by
+    the 2026-12-31 whole-collection recalculation and by
+    _enrich_build_peak on every Add/Upgrade save.
+    """
+    build = _parse_build_json(row.get('Build', ''))
+    try:
+        val = int(float(build.get('peakRating') or 0))
+    except (TypeError, ValueError):
+        val = 0
+    return val if val > 0 else None
+
+
 def _is_peak_booster_card(row) -> bool:
     """Squad-Link card compared at peak tier in EVERY Top-23 pool:
     Total Package (league) and POTD International Cup National cards
     (same-nationality count), any card type. Build/stats stay at
-    grade +1; ranking uses Booster Rating 11-23 (peak +3)."""
+    grade +1; ranking uses the exact +3 peak rating."""
     if _is_total_package(row):
         return True
-    return _normalize_booster_type(row.get('Booster Type', 'None')) == 'National'
+    if _normalize_booster_type(row.get('Booster Type', 'None')) == 'National':
+        return True
+    build = _parse_build_json(row.get('Build', ''))
+    return (build.get('peakKind') == 'squad_link'
+            or bool(build.get('squadLinkBooster')))
 
 
 def _peak_booster_rating(row):
+    exact = _exact_peak_rating(row)
+    if exact:
+        return exact
     try:
         val = int(float(row.get('Booster Rating 11-23', 0) or 0))
     except (TypeError, ValueError):
@@ -1637,13 +1777,14 @@ def extract_full_player_info(player_url: str) -> dict:
                     info['Squad Link'] = bool(_auto_max.get('is_squad_link'))
                     info['Auto Max Peak Rating'] = _auto_max.get('peak_rating')
                     info['Auto Max Peak Precise'] = _auto_max.get('peak_precise')
-                    if _auto_max.get('is_squad_link'):
-                        _tiers = _auto_max.get('tier_ratings') or []
-                        info['Booster Type'] = 'National'
-                        if len(_tiers) == 3:
-                            info['Booster Rating 1-7'] = _tiers[0]
-                            info['Booster Rating 8-10'] = _tiers[1]
-                            info['Booster Rating 11-23'] = _tiers[2]
+                    _tiers = _auto_max.get('tier_ratings') or []
+                    info['Booster Type'] = (
+                        'League' if _auto_max.get('is_total_package')
+                        else 'National')
+                    if len(_tiers) == 3:
+                        info['Booster Rating 1-7'] = _tiers[0]
+                        info['Booster Rating 8-10'] = _tiers[1]
+                        info['Booster Rating 11-23'] = _tiers[2]
 
             if info.get('Player') or info.get('Rating') or info.get('Club') or info.get('League'):
                 return info

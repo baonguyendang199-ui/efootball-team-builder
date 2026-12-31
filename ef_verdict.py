@@ -11,6 +11,7 @@ import pandas as pd
 
 from ef_data import (
     _booster_tier_rating,
+    _exact_peak_rating,
     _is_peak_booster_card,
     _is_total_package,
     _normalize_booster_type,
@@ -31,6 +32,7 @@ from ef_skills import (
 # Marker for Streamlit stale-module guard in app.py.
 OTHER_VERSION_DUPLICATE_LOGIC = True
 EXACT_ID_DUPLICATE_LOGIC = True
+EXACT_PEAK_LOGIC = True
 
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
@@ -645,13 +647,18 @@ def _owned_potw_exact_peak(row):
 
 
 def _owned_dup_peak(row):
-    """Owned card peak for duplicate comparison: POTD/Total Package
-    tier +3, normal POTW exact +3 form-booster peak from the saved
-    Build cache (base+1 only as fallback), otherwise base rating."""
+    """Owned card peak for duplicate comparison: exact Auto Max +3
+    peak cached in Build JSON (2026-12-31 recalculation); fallbacks
+    only for rows without the cache: POTD/Total Package tier +3,
+    normal POTW exact +3 from saved precise/coefficients, otherwise
+    base rating."""
     try:
         _base = int(float(row.get('Rating', 0) or 0))
     except (TypeError, ValueError):
         _base = 0
+    _exact_cached = _exact_peak_rating(row)
+    if _exact_cached:
+        return max(_base, _exact_cached)
     if _normalize_booster_type(row.get('Booster Type', 'None')) == 'National' or _is_total_package(row):
         try:
             _tier = int(float(row.get('Booster Rating 11-23', 0) or 0))

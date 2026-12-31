@@ -500,16 +500,26 @@ function verdictInner(precise){
   secondary:e.secondary,playerId:(vd.orig||{}).playerId||"",
   otherVersionIds:(vd.orig||{}).otherVersionIds||[]};
  const _tp=(S.spec||[]).find(x=>x.name==="Total Package"||x.squad_link);
- if(_tp&&_tp.grade<3){const _pi=POS.indexOf(S.pos);
-  const _stats=_tp.name==="Total Package"?A.stats:(A.specialDefs[_tp.name]||[]);
-  const _delta=(3-_tp.grade)*_stats.reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000;
-  cand.peakRating=Math.floor((precise??S._precise??e.rating)+_delta);
+ // Exact Auto Max peak (+3) from the Python payload when position and
+ // booster grades are still canonical; the saved-build delta below is
+ // only for manually edited grades/position (it can floor 1 lower).
+ const _pay=A.payload||{};
+ const _grpPay=(_pay.specials||[]).filter(x=>["regular","total","custom","group"].includes(x.type));
+ const _canonical=S.pos===_pay.position&&(S.spec||[]).every((x,i)=>
+  (!_grpPay[i]&&x.name==="Không có")||(_grpPay[i]&&x.name===_grpPay[i].name&&+x.grade===+_grpPay[i].grade));
+ if(_tp&&_tp.grade<3){
+  if(_canonical&&_pay.peak_rating){cand.peakRating=Math.floor(+_pay.peak_rating)}
+  else{const _pi=POS.indexOf(S.pos);
+   const _stats=_tp.name==="Total Package"?A.stats:(A.specialDefs[_tp.name]||[]);
+   const _delta=(3-_tp.grade)*_stats.reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000;
+   cand.peakRating=Math.floor((precise??S._precise??e.rating)+_delta)}
   cand.dupPeakRating=cand.peakRating;cand.squadLink=!!_tp.squad_link}
  else if(String(e.cardType||"").toUpperCase()==="POTW"){
-  const _pi=POS.indexOf(S.pos);let _delta=0;
-  (S.spec||[]).forEach(x=>{if(x.name!=="Không có"&&A.specialDefs[x.name])
-   _delta+=(3-(+x.grade||0))*A.specialDefs[x.name].reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000});
-  cand.dupPeakRating=Math.floor((precise??S._precise??e.rating)+_delta)}
+  if(_canonical&&_pay.potw_peak_rating){cand.dupPeakRating=Math.floor(+_pay.potw_peak_rating)}
+  else{const _pi=POS.indexOf(S.pos);let _delta=0;
+   (S.spec||[]).forEach(x=>{if(x.name!=="Không có"&&A.specialDefs[x.name])
+    _delta+=(3-(+x.grade||0))*A.specialDefs[x.name].reduce((t,st)=>t+((A.coef[st]||[])[_pi]||0),0)/1000});
+   cand.dupPeakRating=Math.floor((precise??S._precise??e.rating)+_delta)}}
  if(!String(cand.name||"").trim())return"";
  const v=computeVerdict(cand,vd);
  const good=v.verdict!=="⏭️ Bỏ qua";

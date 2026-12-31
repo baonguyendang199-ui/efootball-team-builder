@@ -27,6 +27,7 @@ from ef_data import (
     PROTECTED_CLUBS,
     _F_STAT_ORDER,
     _build_pesdb_player_url,
+    _enrich_build_peak,
     _extract_featured_pack_from_player_html,
     _extract_pack_player_links,
     _normalize_booster_type,
@@ -2565,11 +2566,13 @@ def render_tab_add(df):
                         'Player_URL': pesdb_url,
                         'Player_ID': extract_pesdb_player_id(pesdb_url),
                         'Other Version IDs': player_info.get('Other Version IDs') or [],
-                        'Booster Type': 'None',
-                        'National Booster': False,
-                        'Booster Rating 1-7': 0,
-                        'Booster Rating 8-10': 0,
-                        'Booster Rating 11-23': 0,
+                        # Exact squad-link/Total Package tiers from
+                        # Auto Max (peak +3); never reset to None/0.
+                        'Booster Type': player_info.get('Booster Type', 'None'),
+                        'National Booster': player_info.get('Booster Type') == 'National',
+                        'Booster Rating 1-7': int(player_info.get('Booster Rating 1-7', 0) or 0),
+                        'Booster Rating 8-10': int(player_info.get('Booster Rating 8-10', 0) or 0),
+                        'Booster Rating 11-23': int(player_info.get('Booster Rating 11-23', 0) or 0),
                         'Auto Max Payload': player_info.get('Auto Max Payload'),
                         'Auto Max Precise': player_info.get('Auto Max Precise'),
                     }
@@ -3207,6 +3210,10 @@ def render_tab_add(df):
                     cancel_btn = _comp_action == 'cancel'
                     save_btn = _comp_action == 'save'
                     _panel_build = st.session_state.get(_edit_key + '_build')
+                    if isinstance(_panel_build, dict):
+                        _panel_build = _enrich_build_peak(
+                            dict(_panel_build), data.get('Auto Max Payload'),
+                            player_type, rating)
 
                 if not _payload:
                     st.divider()
