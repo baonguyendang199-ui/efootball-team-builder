@@ -37,6 +37,7 @@ DUPLICATE_REASON_LOGIC = True
 BASE_FIRST_DUPLICATE_LOGIC = True
 UPGRADE_POOL_LOGIC = True
 TARGET_EFFECTIVE_DUPLICATE_LOGIC = True
+BOOSTER_CERTAINTY_DUPLICATE_LOGIC = True
 
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
@@ -82,14 +83,15 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _base4 = int(rating_override)
         _default_plus = 4
         _rating = _base4
-    # Squad-Link (Total Package / POTD National): stored/build rating
-    # is grade +1; its +3 peak is the target-effective rating only in
-    # the pool where that booster activates (League for Total Package,
-    # Nation for POTD).  Normal POTW target-effective rating is its
-    # +3 form peak.  Duplicate comparison per target pool is therefore
-    # lexicographic (target-effective, base): Ronaldo 101/peak101 does
-    # not replace owned Ronaldo 100/peak102 in Portugal, while
-    # Odegaard 101/peak103 replaces owned 101/peak102 at Arsenal.
+    # Booster certainty decides the comparison key per target pool:
+    # squad-link peak is guaranteed when that target squad activates
+    # it, so it is the first key.  Normal POTW peak depends on form,
+    # so base rating is first and peak only breaks a base tie.
+    # Key = (guaranteed target rating, base, peak), where guaranteed
+    # is squad-link peak in its activating pool and base otherwise.
+    # Enzo 101/peak101 therefore replaces owned POTW 100/peak102;
+    # Odegaard 101/peak103 replaces 101/peak102; Ronaldo 101 does
+    # not replace owned squad-link 100/peak102 in Portugal.
     _peak_rating = int(_info.get('Auto Max Peak Rating', 0) or 0)
     if _peak_rating and rating_override is None:
         _dup_peak = _peak_rating
@@ -108,10 +110,10 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     if _candidate_booster_type == 'National':
         _candidate_booster_type = 'Nation'
     def _candidate_target(_label, _base=None, _peak=None):
+        # Guaranteed rating in this pool.  POTW form peak is not
+        # guaranteed, so it deliberately does not enter here.
         _base = _rating if _base is None else _base
         _peak = _dup_peak if _peak is None else _peak
-        if _type == 'POTW' and not _info.get('Squad Link'):
-            return _peak
         if (_peak_rating and rating_override is None
                 and _candidate_booster_type == _label):
             return _peak
@@ -119,7 +121,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     def _candidate_tuple(_label, _delta=0):
         return (_candidate_target(_label, _rating + _delta,
                                   _dup_peak + _delta),
-                _rating + _delta)
+                _rating + _delta, _dup_peak + _delta)
     _target_pool_specs = [
         ('Club', 'Club', _club, target_clubs),
         ('Nation', 'Nation', _nation, target_nations),
@@ -143,12 +145,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             return 'Nation'
         return 'Nation' if _bt == 'National' else _bt
     def _owned_target(_row, _label):
+        # Guaranteed rating in this pool: squad-link peak where the
+        # booster activates; POTW form peak is not guaranteed.
         _base = _row_base(_row)
         _peak = _owned_peak(_row)
         _squad_link = _is_peak_booster_card(_row)
-        if normalize_player_type(_row.get('Player Type', '')) == 'POTW' \
-                and not _squad_link:
-            return _peak
         if _squad_link:
             return _peak if _owned_booster_type(_row) == _label else _base
         if _owned_booster_type(_row) == _label:
@@ -162,7 +163,8 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             return max(_base, _eff)
         return _base
     def _owned_tuple(_row, _label):
-        return (_owned_target(_row, _label), _row_base(_row))
+        return (_owned_target(_row, _label), _row_base(_row),
+                _owned_peak(_row))
     def _exact_best(_exact):
         # Reference version only: highest peak, then base.  Pool
         # decisions use _pool_contrib's target-effective tuple.
@@ -173,7 +175,10 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                 _best = (_t, _row)
         return _best
     def _tuple_gain(_cand, _owned):
-        return (_cand[0] - _owned[0]) if _cand[0] != _owned[0] else (_cand[1] - _owned[1])
+        for _c, _o in zip(_cand, _owned):
+            if _c != _o:
+                return _c - _o
+        return 0
     def _norm_name(_n):
         _n = unicodedata.normalize('NFKD', str(_n))
         _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
@@ -255,7 +260,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         for _, _row in _contrib.iterrows():
             _vals = (_row_base(_row), _owned_peak(_row),
                      _owned_target(_row, _label))
-            if _best is None or (_vals[2], _vals[0]) > (_best[0][2], _best[0][0]):
+            if _best is None or (_vals[2], _vals[0], _vals[1]) > (_best[0][2], _best[0][0], _best[0][1]):
                 _best = (_vals, _row)
         return _best
     def _pool_blocker(_label, _col, _val, _delta=0):
@@ -263,7 +268,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _best = _pool_contrib(_label, _col, _val)
         if not _best:
             return None
-        _owned_tuple_value = (_best[0][2], _best[0][0])
+        _owned_tuple_value = (_best[0][2], _best[0][0], _best[0][1])
         return _best if _owned_tuple_value >= _candidate_tuple(_label, _delta) else None
     _score = float(_rating)
     _reasons = []
@@ -335,12 +340,13 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                     continue
                 _contrib = _pool_contrib(_label, _col, _val)
                 if _contrib:
-                    _target_gains.append(
-                        _candidate_target(_label) - _contrib[0][2])
+                    _target_gains.append(_tuple_gain(
+                        _candidate_tuple(_label),
+                        (_contrib[0][2], _contrib[0][0], _contrib[0][1])))
             _gain = max(_target_gains or [0])
             if _gain > 0:
                 _score += min(_gain, 5)
-                _reasons.append(f"Đã có bản {_old_best} (peak {_old_peak}) cùng Club/Nation/League, thẻ này {_rating} peak {_dup_peak} — target cao hơn +{_gain}, vẫn nên lấy")
+                _reasons.append(f"Đã có bản {_old_best} (peak {_old_peak}) cùng Club/Nation/League, thẻ này {_rating} peak {_dup_peak} — xét độ chắc booster cao hơn +{_gain}, vẫn nên lấy")
             # No global exact-triple block: each target pool below is
             # suppressed only when its owned target-effective tuple is
             # equal/better.  A stronger target in one pool can credit.
@@ -380,8 +386,8 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _reasons.append(
                 f"⛔ {_label} {_val}: kho đã có bản cùng cầu thủ "
                 f"{_block_row.get('Player', _info['Player'])} {_block_base} "
-                f"(peak {_block_peak}, target {_block_target}, {_block_row.get('Club', '')}) đóng góp cho pool này, "
-                f"bằng/tốt hơn thẻ này {_rating} (peak {_dup_peak}, target {_cand_target}) — pool này không được điểm")
+                f"(peak {_block_peak}, rating chắc chắn ở target {_block_target}, {_block_row.get('Club', '')}) đóng góp cho pool này, "
+                f"bằng/tốt hơn thẻ này {_rating} (peak {_dup_peak}, rating chắc chắn ở target {_cand_target}) — pool này không được điểm")
             continue
         _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
         _pool['_r'] = [_owned_target(_row, _label) for _, _row in _pool.iterrows()]
@@ -408,7 +414,8 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                 # entry gain over threshold when owned was outside.
                 (_cb, _cp, _ct), _crow = _contrib
                 _owned_rank = int((_pool_others['_r'] > _ct).sum()) + 1
-                _gain = (_cand_target - _ct) if _owned_rank <= 23 else max(0, _cand_target - _threshold)
+                _gain = (_tuple_gain(_candidate_tuple(_label), (_ct, _cb, _cp))
+                         if _owned_rank <= 23 else max(0, _cand_target - _threshold))
                 _completion_pts = 0
             else:
                 _gain = max(0, _cand_target - _threshold) if len(_ratings) >= 23 else _cand_target - _threshold
@@ -427,7 +434,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _best_rank = min(_best_rank, _rank)
             _max_gain = max(_max_gain, _gain)
             if _contrib:
-                _reasons.append(f"🎯 Top 23 {_label} {_val}: hạng {_rank}, target bản cũ {_ct} ({_cb} peak {_cp}) → bản này target {_cand_target} ({_rating} peak {_dup_peak}), nâng squad +{_gain} (+{_pts} điểm)")
+                _reasons.append(f"🎯 Top 23 {_label} {_val}: hạng {_rank}, rating chắc chắn ở target bản cũ {_ct} ({_cb} peak {_cp}) → bản này {_cand_target} ({_rating} peak {_dup_peak}), nâng squad +{_gain} (+{_pts} điểm)")
             else:
                 _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
             if not _contrib and _pool_count == 22:
@@ -608,13 +615,15 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         for _label, _col, _val, _targets in _target_pool_specs
         if _val and _val in _targets
     ]
-    # Upgrade only when candidate is credited and no owned served
-    # pool is retained.  If owned serves nothing, require every
-    # credited pool to already have an owned contributor; otherwise
-    # it is an additional version for a new pool (Thêm).
+    # Upgrade when candidate replaces an owned contributor in at
+    # least one credited pool, even if a different owned version
+    # retains another pool (Enzo: replace Manchester B version,
+    # keep Chelsea B version).  Thêm when it only gains pools with
+    # no owned contributor while an owned version retains a served
+    # pool (Messi Real / Ronaldo Milan), or no pool is replaced.
     _is_upgrade = bool(
-        _same_person_idx and _credited_pools and not _retained_pools
-        and (_served_pools or all(_covered for _, _, _covered in _credited_pools)))
+        _same_person_idx and _credited_pools
+        and any(_covered for _, _, _covered in _credited_pools))
     _dup_ref = None
     if _best_same is not None:
         _dup_ref = (_best_same, _best_same_peak, _best_row)
@@ -625,17 +634,20 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     if _dup_ref and _credited_pools:
         _credited_text = ', '.join(f"{_label} {_val}"
                                    for _label, _val, _ in _credited_pools)
-        if _retained_pools:
+        if _is_upgrade:
+            _duplicate_reason = (
+                f"🔄 Đã có {_dup_ref[2].get('Player', _info['Player'])} "
+                f"{_dup_ref[0]} peak {_dup_ref[1]} → bản này {_rating} peak {_dup_peak} "
+                f"(so rating chắc chắn ở target, rồi rating nền, rồi peak; cao hơn ở {_credited_text})")
+            if _retained_pools:
+                _duplicate_reason += (
+                    f"; phiên bản khác vẫn giữ {', '.join(_retained_pools)}")
+        elif _retained_pools:
             _duplicate_reason = (
                 f"➕ Đã có {_dup_ref[2].get('Player', _info['Player'])} "
                 f"{_dup_ref[0]} peak {_dup_ref[1]} giữ {', '.join(_retained_pools)}; "
                 f"bản này {_rating} peak {_dup_peak} phục vụ {_credited_text} "
                 f"→ Thêm, giữ cả hai")
-        elif _is_upgrade:
-            _duplicate_reason = (
-                f"🔄 Đã có {_dup_ref[2].get('Player', _info['Player'])} "
-                f"{_dup_ref[0]} peak {_dup_ref[1]} → bản này {_rating} peak {_dup_peak} "
-                f"(target cao hơn ở {_credited_text})")
         else:
             _duplicate_reason = (
                 f"➕ Đã có {_dup_ref[2].get('Player', _info['Player'])} "
