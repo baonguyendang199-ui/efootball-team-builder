@@ -136,6 +136,11 @@ GENERIC_SQUAD_FIELDS = [
     ("Height", "height"),
     ("Weight", "weight"),
     ("Age", "age"),
+    ("Leg Coverage", "leg_coverage"),
+    ("Arm Coverage", "arm_coverage"),
+    ("Peak Jump Height", "peak_jump_height"),
+    ("Torso Collision Width", "torso_collision_width"),
+    ("Leg-length Equivalent Height", "leg_length_equivalent_height"),
 ]
 GENERIC_SORT_DIRECTIONS = [
     ("Highest first", "desc"),
@@ -2402,7 +2407,7 @@ def render_tab_squad(df):
                     vals = [get_val(p, stat_field) for p in all_valid_players]
                     avg = sum(vals) / len(vals) if vals else 0
                     custom_label = f"{stat_field} TB (23)"
-                    custom_value = f"{avg:.1f}"
+                    custom_value = f"{avg:.1f} cm" if stat_field not in ("Rating", "Age") else f"{avg:.1f}"
                 elif "Ambidextrous" in stat_type:
                     count_tier1 = 0
                     count_tier2 = 0
@@ -3338,6 +3343,9 @@ def render_tab_add(df):
                         _panel_build = _enrich_build_peak(
                             dict(_panel_build), data.get('Auto Max Payload'),
                             player_type, rating)
+                        if isinstance(data.get('Player Model'), dict) and data['Player Model']:
+                            _meta = _panel_build.get('cardMeta') if isinstance(_panel_build.get('cardMeta'), dict) else {}
+                            _panel_build['cardMeta'] = {**_meta, 'playerModel': data['Player Model']}
 
                 if not _payload:
                     st.divider()

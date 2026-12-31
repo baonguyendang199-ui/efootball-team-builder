@@ -12,16 +12,27 @@ import streamlit as st
 from scipy.optimize import linear_sum_assignment
 
 from ef_data import (
+    PHYSIQUE_METRICS,
     _actual_booster_rating,
     _booster_depth_type,
     _is_peak_booster_card,
     _peak_booster_rating,
+    add_physique_metrics,
 )
 
 
 # Marker for Streamlit stale-module guard in app.py.
 ACTUAL_SQUAD_DEPTH_LOGIC = True
 BALANCED_SQUAD_LOGIC = True
+PHYSIQUE_SQUAD_LOGIC = True
+
+PHYSIQUE_SORT_MODES = {
+    'leg_coverage': 'Leg Coverage',
+    'arm_coverage': 'Arm Coverage',
+    'peak_jump_height': 'Peak Jump Height',
+    'torso_collision_width': 'Torso Collision Width',
+    'leg_length_equivalent_height': 'Leg-length Equivalent Height',
+}
 
 # --- CONFIG ---
 MAX_SQUAD_SIZE = 23
@@ -376,6 +387,16 @@ def _squad_objective_score(row, sort_mode, effective_rating=None):
         return value if sort_mode.endswith('desc') else -value
     if sort_mode in ('age_desc', 'age_asc'):
         value = _squad_numeric(row, 'Age_num', 'Age')
+        return value if sort_mode.endswith('desc') else -value
+    physique_key = sort_mode.rsplit('_', 1)[0] if sort_mode.endswith(('_desc', '_asc')) else ''
+    if physique_key in PHYSIQUE_SORT_MODES:
+        raw = row.get(PHYSIQUE_SORT_MODES[physique_key]) if hasattr(row, 'get') else None
+        try:
+            value = float(raw)
+            if value != value:
+                raise ValueError
+        except (TypeError, ValueError):
+            return -1e6  # missing physique data is worst in both directions
         return value if sort_mode.endswith('desc') else -value
     if sort_mode == 'ambidextrous':
         accuracy = _weak_foot_value(row.get('Weak Foot Accuracy', ''))
@@ -2278,7 +2299,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     23, so selection iterates to a fixed point and, if it cycles, keeps
     the best squad encountered rather than the last one.
     """
-    pool_df = df.copy()
+    pool_df = add_physique_metrics(df.copy())
 
     def clean_and_to_num(val):
         if pd.isna(val) or str(val).strip() == "":
@@ -2534,7 +2555,7 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     above bench total, while balance decides between equal-XI,
     equal-preference shapes before bench total.
     """
-    pool_df = df.copy()
+    pool_df = add_physique_metrics(df.copy())
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
     if pool_df.empty:
@@ -2730,6 +2751,9 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     elif sort_mode.startswith('age'):
         highlight_type = 'Age'
         is_reverse = 'asc' not in sort_mode
+    elif sort_mode.rsplit('_', 1)[0] in PHYSIQUE_SORT_MODES:
+        highlight_type = PHYSIQUE_SORT_MODES[sort_mode.rsplit('_', 1)[0]]
+        is_reverse = 'asc' not in sort_mode
     elif sort_mode == 'potw_only':
         highlight_type = 'Type'
     elif sort_mode == 'ambidextrous':
@@ -2838,6 +2862,12 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         elif highlight_type == 'Rating':
             raw = get_data_value('Rating')
             val_display = str(int(raw or p.get('Rating', 0)))
+        elif highlight_type in PHYSIQUE_METRICS:
+            raw = get_data_value(highlight_type)
+            try:
+                val_display = f"{float(raw):.1f} cm"
+            except (TypeError, ValueError):
+                val_display = ''
         elif highlight_type:
             raw_val = get_data_value(highlight_type)
             val_display = str(raw_val) if raw_val not in [None, ''] else ''

@@ -27,6 +27,106 @@ from ef_calculator import (
 # Marker for Streamlit stale-module guard in app.py.
 EXACT_PEAK_LOGIC = True
 ACTUAL_SQUAD_DEPTH_LOGIC = True
+PHYSIQUE_SQUAD_LOGIC = True
+
+# Derived physique metrics (reverse-engineered eFHUB/Amadeusz formulas;
+# see workspace/efhub-physics-formulas.md).  Player Model parameters are
+# cached in Build JSON cardMeta.playerModel; metric columns are derived
+# on load and never persisted as sheet columns.
+PLAYER_MODEL_FIELDS = (
+    'Neck Length', 'Neck Size', 'Shoulder Height', 'Shoulder Width',
+    'Chest Measurement', 'Waist Size', 'Arm Size', 'Arm Length',
+    'Thigh Size', 'Calf Size', 'Leg Length',
+)
+PHYSIQUE_METRICS = (
+    'Leg Coverage', 'Arm Coverage', 'Peak Jump Height',
+    'Torso Collision Width', 'Leg-length Equivalent Height',
+)
+
+
+def _physique_number(value):
+    try:
+        if value is None or (isinstance(value, float) and value != value):
+            return None
+        text = re.sub(r'[^0-9.\-]', '', str(value).replace(',', '.'))
+        return float(text) if text not in ('', '-', '.') else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_player_model_html(html):
+    """Player Model parameters from a PESDB/eFHUB-shaped player page."""
+    if not html:
+        return {}
+    text = re.sub(r'\s+', ' ', BeautifulSoup(html, 'html.parser').get_text(' ', strip=True))
+    start = text.lower().find('physique parameters')
+    if start < 0:
+        start = text.lower().find('player model')
+    segment = text[start:start + 700] if start >= 0 else text
+    model = {}
+    for field in PLAYER_MODEL_FIELDS:
+        match = re.search(re.escape(field) + r'\s*,?\s*(\d{1,2})\b', segment, flags=re.IGNORECASE)
+        if match:
+            model[field] = int(match.group(1))
+    return model
+
+
+def compute_physique_metrics(height, player_model, final_jump):
+    """Five derived physique metrics in cm; missing inputs stay None.
+
+    Peak Jump Height deliberately uses the saved final Jumping stat
+    (F Jump), not the card's base Jumping shown on PESDB.
+    """
+    h = _physique_number(height)
+    model = player_model if isinstance(player_model, dict) else {}
+    def param(name):
+        return _physique_number(model.get(name))
+    leg, arm = param('Leg Length'), param('Arm Length')
+    shoulder = param('Shoulder Width')
+    chest, thigh, waist = (param('Chest Measurement'), param('Thigh Size'),
+                           param('Waist Size'))
+    neck = param('Neck Length')
+    jump = _physique_number(final_jump)
+    out = {metric: None for metric in PHYSIQUE_METRICS}
+    if h:
+        if leg is not None:
+            out['Leg Coverage'] = round(h * (0.944 + 0.003 * leg), 2)
+            out['Leg-length Equivalent Height'] = round(h + leg - 7, 2)
+        if arm is not None and shoulder is not None:
+            out['Arm Coverage'] = round(
+                h * (0.861 + 0.001 * shoulder + 0.005714 * arm), 2)
+        if None not in (shoulder, chest, thigh, waist):
+            out['Torso Collision Width'] = round(
+                (0.26 + 0.032 * shoulder / 14) * 0.7 * h
+                + (1 + 0.115 * (chest + thigh + waist) / 42) * 0.081 * h, 2)
+        if jump is not None and neck is not None:
+            out['Peak Jump Height'] = round(
+                h + 28.02 + 0.6565 * jump + 0.264 * neck, 2)
+    return out
+
+
+def add_physique_metrics(df):
+    """Derive physique metric columns from cached Player Model + F Jump."""
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    values = {metric: [] for metric in PHYSIQUE_METRICS}
+    for _, row in out.iterrows():
+        build = _parse_build_json(row.get('Build', '')) if '_parse_build_json' in globals() else {}
+        meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+        model = meta.get('playerModel') if isinstance(meta.get('playerModel'), dict) else {}
+        final_jump = row.get('F Jump')
+        if _physique_number(final_jump) is None:
+            finals = build.get('finalStats') if isinstance(build.get('finalStats'), dict) else {}
+            base = build.get('baseStats') if isinstance(build.get('baseStats'), dict) else {}
+            final_jump = finals.get('Jump', base.get('Jump'))
+        metrics = compute_physique_metrics(row.get('Height'), model, final_jump)
+        for metric in PHYSIQUE_METRICS:
+            values[metric].append(metrics[metric])
+    for metric in PHYSIQUE_METRICS:
+        out[metric] = pd.to_numeric(pd.Series(values[metric], index=out.index), errors='coerce')
+    return out
+
 from ef_skills import (
     normalize_player_type,
 )
@@ -139,6 +239,7 @@ def load_data_from_gsheet():
         df['Booster Type'] = df['Booster Type'].apply(_normalize_booster_type)
         df['National Booster'] = df['Booster Type'].apply(lambda t: t == 'National')
 
+        df = add_physique_metrics(df)
         df = apply_national_booster(df)
         df = apply_club_league_booster(df)
         df = calculate_top23_count(df)
@@ -170,6 +271,8 @@ def save_data_to_gsheet(df):
             'Thigh Size', 'Waist Size', 'Arm Size', 'Calf Size',
             'Leg Coverage Radius', 'Arm Coverage Radius', 'Jumping Height',
             'Torso Collision', 'Leg Length Based Height',
+            'Leg Coverage', 'Arm Coverage', 'Peak Jump Height',
+            'Torso Collision Width', 'Leg-length Equivalent Height',
         ], errors='ignore').copy()
 
         
@@ -341,6 +444,11 @@ def _write_build_fields(df, idx, build):
         for key in _PEAK_BUILD_KEYS:
             if key not in build and key in old_build:
                 build[key] = old_build[key]
+        old_meta = old_build.get('cardMeta') if isinstance(old_build.get('cardMeta'), dict) else {}
+        if isinstance(old_meta.get('playerModel'), dict) and old_meta['playerModel']:
+            new_meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+            if not isinstance(new_meta.get('playerModel'), dict) or not new_meta['playerModel']:
+                build['cardMeta'] = {**new_meta, 'playerModel': old_meta['playerModel']}
     for col, val in _build_sheet_fields(build).items():
         if col not in df.columns:
             df[col] = ''
@@ -415,7 +523,12 @@ def apply_base_cache(df, player_id, base_stats, card_meta):
     build.setdefault('v', 1)
     build['baseStats'] = base_stats
     if isinstance(card_meta, dict):
-        build['cardMeta'] = card_meta
+        old_meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+        merged_meta = dict(card_meta)
+        if (isinstance(old_meta.get('playerModel'), dict) and old_meta['playerModel']
+                and not merged_meta.get('playerModel')):
+            merged_meta['playerModel'] = old_meta['playerModel']
+        build['cardMeta'] = merged_meta
     new_df.at[idx, 'Build'] = json.dumps(build, ensure_ascii=False, separators=(',', ':'))
     return new_df, str(new_df.at[idx, 'Player'])
 
@@ -1650,6 +1763,7 @@ def parse_efhub_player(html: str, player_id: str) -> dict:
         'injury': _field('Injury Resistance', r'(High|Medium|Low)'),
         'stats': stats, 'skills': skills, 'boosters': boosters[:2],
         'max_level': max_level, 'card_type': card_type,
+        'player_model': parse_player_model_html(html),
     }
 
 def efhub_to_pesdb_html(p: dict) -> str:
@@ -1671,6 +1785,9 @@ def efhub_to_pesdb_html(p: dict) -> str:
         options = ''.join(f'<option>{esc(n)} +1</option>' for n, _ in _CALC_NORMAL_BOOSTERS)
         craft_html = f'<select data-booster-select="1">{options}</select>'
     skills_html = ''.join(f'<span>{esc(s)}</span>' for s in p['skills'])
+    model_rows = ''.join(
+        f'<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>'
+        for k, v in (p.get('player_model') or {}).items())
     rows = ''.join(f'<tr><th>{k}</th><td>{esc(v)}</td></tr>' for k, v in [
         ('Player Name', p['name']), ('Team Name', p['club']), ('League', p['league']),
         ('Nationality', p['nation']), ('Height', p['height']), ('Weight', p['weight']),
@@ -1685,6 +1802,7 @@ def efhub_to_pesdb_html(p: dict) -> str:
             f'<h1>{esc(p["name"])}</h1><section><h2>Player Details</h2><table>{rows}</table></section>'
             f'{stat_spans}<input data-max-level value="{p["max_level"]}">'
             f'{booster_html}{craft_html}'
+            f'<section><h2>Physique Parameters</h2><table>{model_rows}</table></section>'
             f'<section><h2>Player Skills</h2><div class="skill-chips">{skills_html}</div></section>'
             f'</body></html>')
 
@@ -1834,6 +1952,7 @@ def extract_full_player_info(player_url: str) -> dict:
             else:
                 info['Skills'] = extract_player_skills(pesdb_url)
             info['Player_ID'] = _player_id
+            info['Player Model'] = parse_player_model_html(html)
             info['Other Version IDs'] = (
                 [] if _efhub_source else _extract_other_version_ids(html, _player_id))
             info['Player_Type'] = normalize_player_type(extract_card_type_from_html(soup))
