@@ -26,6 +26,7 @@ from ef_calculator import (
 
 # Marker for Streamlit stale-module guard in app.py.
 EXACT_PEAK_LOGIC = True
+ACTUAL_SQUAD_DEPTH_LOGIC = True
 from ef_skills import (
     normalize_player_type,
 )
@@ -444,8 +445,13 @@ def _is_total_package(row) -> bool:
     User rule 2026-12-20: build/final stats count booster grade +1 only,
     but KEEP/SELL comparison rating keeps the +3 peak (e.g. Murilo 100
     normally, 103 in a Brazilian-league squad = Brazil nation top)."""
-    build = str(row.get('Build', '') or '')
-    return '"specialBooster": "Total Package"' in build or '"specialBooster2": "Total Package"' in build
+    build = _parse_build_json(row.get('Build', ''))
+    if build:
+        return (build.get('specialBooster') == 'Total Package'
+                or build.get('specialBooster2') == 'Total Package')
+    raw = str(row.get('Build', '') or '')
+    return bool(re.search(
+        r'"specialBooster2?"\s*:\s*"Total Package"', raw))
 
 
 def _exact_peak_rating(row):
@@ -489,9 +495,52 @@ def _peak_booster_rating(row):
     return val if val > 0 else int(row.get('Rating', 0) or 0)
 
 
+def _booster_depth_type(row):
+    """Which selected-23 count activates this card's squad booster.
+
+    Total Package is same-league even when an older row left Booster
+    Type blank; other squad-link cards without an explicit type are
+    same-nationality.  Normal POTW form boosters deliberately return
+    None here: Squad Builder keeps their stored base rating and does
+    not pretend the form peak is guaranteed.
+    """
+    if _is_total_package(row):
+        return 'League'
+    booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
+    if booster_type != 'None':
+        return booster_type
+    if _is_peak_booster_card(row):
+        return 'National'
+    return 'None'
+
+
 def _booster_tier_rating(row, depth):
-    """Booster rating at a squad depth (single tier definition)."""
-    tier = '1-7' if depth <= 7 else '8-10' if depth <= 10 else '11-23'
+    """Booster rating at an actual selected-23 depth.
+
+    The three stored tier ratings are grade +1/+2/+3.  POTD and other
+    same-nationality squad-link cards reach those grades at depths
+    1-7 / 8-10 / 11+; Total Package same-league cards reach them at
+    1-13 / 14-19 / 20-23.  Depth 0 is the hypothetical rating if the
+    card were selected alone, hence the first tier.
+    """
+    try:
+        depth = int(depth or 0)
+    except (TypeError, ValueError):
+        depth = 0
+    if _is_total_package(row):
+        tier_index = 0 if depth <= 13 else 1 if depth <= 19 else 2
+    else:
+        tier_index = 0 if depth <= 7 else 1 if depth <= 10 else 2
+    build = _parse_build_json(row.get('Build', ''))
+    tiers = build.get('tierRatings') or []
+    if len(tiers) == 3:
+        try:
+            val = int(float(tiers[tier_index] or 0))
+        except (TypeError, ValueError):
+            val = 0
+        if val > 0:
+            return val
+    tier = ('1-7', '8-10', '11-23')[tier_index]
     try:
         val = int(float(row.get(f'Booster Rating {tier}', 0) or 0))
     except (TypeError, ValueError):
@@ -502,6 +551,32 @@ def _booster_tier_rating(row, depth):
         return int(float(row.get('Rating', 0) or 0))
     except (TypeError, ValueError):
         return 0
+
+
+def _actual_booster_rating(row, nation_depth, club_depth, league_depth):
+    """Exact Squad Builder rating for a card at the given 23 depths.
+
+    Depth dictionaries are plain counts by Nation, Club and League.
+    Squad-link cards use the tier their actual count reaches, never
+    the unconditional +3 peak.  Cards without a depth booster (incl.
+    normal POTW form cards) keep their stored Rating.
+    """
+    booster_type = _booster_depth_type(row)
+    if booster_type == 'None':
+        try:
+            return int(float(row.get('Rating', 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+    if booster_type == 'National':
+        depth = (nation_depth or {}).get(
+            str(row.get('Nation', '') or '').strip(), 0)
+    elif booster_type == 'Club':
+        depth = (club_depth or {}).get(
+            str(row.get('Club', '') or '').strip(), 0)
+    else:  # League, including Total Package
+        depth = (league_depth or {}).get(
+            str(row.get('League', '') or '').strip(), 0)
+    return _booster_tier_rating(row, depth)
 
 
 def apply_national_booster(df: pd.DataFrame) -> pd.DataFrame:

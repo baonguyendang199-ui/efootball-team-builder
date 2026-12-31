@@ -119,19 +119,21 @@ from ef_data import (
 # missing, and force ef_ui to load fresh against the reloaded module.
 import importlib as _importlib
 import ef_squad as _ef_squad_module
-if not hasattr(_ef_squad_module, "choose_random_category"):
-    _importlib.reload(_ef_squad_module)
-    sys.modules.pop("ef_ui", None)
 import ef_data as _ef_data_module
 import ef_verdict as _ef_verdict_module
-if (not hasattr(_ef_data_module, "_extract_other_version_ids")
+if (not hasattr(_ef_squad_module, "choose_random_category")
+        or not hasattr(_ef_squad_module, "ACTUAL_SQUAD_DEPTH_LOGIC")
+        or not hasattr(_ef_data_module, "_extract_other_version_ids")
         or not hasattr(_ef_data_module, "EXACT_PEAK_LOGIC")
+        or not hasattr(_ef_data_module, "ACTUAL_SQUAD_DEPTH_LOGIC")
         or not hasattr(_ef_verdict_module, "EXACT_PEAK_LOGIC")
         or not hasattr(_ef_verdict_module, "DUPLICATE_REASON_LOGIC")
         or not hasattr(_ef_verdict_module, "BASE_FIRST_DUPLICATE_LOGIC")
         or not hasattr(_ef_verdict_module, "TARGET_EFFECTIVE_DUPLICATE_LOGIC")
-        or not hasattr(_ef_verdict_module, "BOOSTER_CERTAINTY_DUPLICATE_LOGIC")):
+        or not hasattr(_ef_verdict_module, "BOOSTER_CERTAINTY_DUPLICATE_LOGIC")
+        or not hasattr(_ef_verdict_module, "ACTUAL_SQUAD_DEPTH_LOGIC")):
     _importlib.reload(_ef_data_module)
+    _importlib.reload(_ef_squad_module)
     _importlib.reload(_ef_verdict_module)
     sys.modules.pop("ef_ui", None)
 

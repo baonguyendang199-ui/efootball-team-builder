@@ -12,12 +12,15 @@ import streamlit as st
 from scipy.optimize import linear_sum_assignment
 
 from ef_data import (
-    _booster_tier_rating,
+    _actual_booster_rating,
+    _booster_depth_type,
     _is_peak_booster_card,
-    _normalize_booster_type,
     _peak_booster_rating,
 )
 
+
+# Marker for Streamlit stale-module guard in app.py.
+ACTUAL_SQUAD_DEPTH_LOGIC = True
 
 # --- CONFIG ---
 MAX_SQUAD_SIZE = 23
@@ -391,7 +394,7 @@ def _max_possible_booster_rating(row):
     if _is_peak_booster_card(row):
         return _peak_booster_rating(row)
     values = [_squad_numeric(row, 'Rating')]
-    if _normalize_booster_type(row.get('Booster Type', 'None')) != 'None':
+    if _booster_depth_type(row) != 'None':
         values.extend(
             _squad_numeric(row, f'Booster Rating {tier}')
             for tier in ('1-7', '8-10', '11-23')
@@ -770,62 +773,39 @@ def register_custom_formation(positions, coords=None):
 # ==========================================
 
 def _calculate_squad_depths(squad):
-    """
-    Calculate Nation/Club/League depth for a squad.
-    Returns (nation_depth, club_depth, league_depth) dicts.
-    Single source of truth for booster depth calculation.
+    """Plain Nation/Club/League counts inside the selected 23.
+
+    These are the counts the game uses for squad-link tiers: same
+    nationality for POTD/National cards and same league (regardless
+    of nationality) for Total Package.  Club depth is likewise the
+    plain club count.
     """
     nation_depth = {}
     club_depth = {}
     league_depth = {}
-    
+
     for p in squad:
         if p.get('Player') and p['Player'] != '---':
-            data = p.get('Data', {})
-            nation = str(data.get('Nation', '')).strip()
-            club = str(data.get('Club', '')).strip()
-            league = str(data.get('League', '')).strip()
-            
+            data = p.get('Data', {}) or {}
+            nation = str(data.get('Nation', '') or '').strip()
+            club = str(data.get('Club', '') or '').strip()
+            league = str(data.get('League', '') or '').strip()
+
             if nation:
                 nation_depth[nation] = nation_depth.get(nation, 0) + 1
-            if club and nation:
-                club_depth[(club, nation)] = club_depth.get((club, nation), 0) + 1
-            if league and nation:
-                league_depth[(league, nation)] = league_depth.get((league, nation), 0) + 1
-    
+            if club:
+                club_depth[club] = club_depth.get(club, 0) + 1
+            if league:
+                league_depth[league] = league_depth.get(league, 0) + 1
+
     return nation_depth, club_depth, league_depth
 
 
 def _get_player_boosted_rating(player_dict, nation_depth, club_depth, league_depth):
-    """
-    Get a single player's final boosted rating based on squad depth.
-    SINGLE SOURCE OF TRUTH: Uses same tier logic as apply_squad_national_boosters.
-    """
-    data = player_dict.get('Data', {})
-    base_rating = int(data.get('Rating', 0))
-    if _is_peak_booster_card(data):
-        return _peak_booster_rating(data)
-    booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
-    
-    if booster_type == 'None':
-        return base_rating
-    
-    # Determine depth for this player's booster type
-    if booster_type == 'National':
-        nation = str(data.get('Nation', '')).strip()
-        depth = nation_depth.get(nation, 0)
-    elif booster_type == 'Club':
-        club = str(data.get('Club', '')).strip()
-        nation = str(data.get('Nation', '')).strip()
-        depth = club_depth.get((club, nation), 0)
-    elif booster_type == 'League':
-        league = str(data.get('League', '')).strip()
-        nation = str(data.get('Nation', '')).strip()
-        depth = league_depth.get((league, nation), 0)
-    else:
-        return base_rating
-    
-    return _booster_tier_rating(data, depth)
+    """Exact final rating at the selected 23's actual booster depth."""
+    data = player_dict.get('Data', {}) or {}
+    return _actual_booster_rating(
+        data, nation_depth, club_depth, league_depth)
 
 
 
@@ -857,6 +837,52 @@ def _calculate_squad_final_ratings(squad):
         result.append((p, final_rating))
     
     return result
+
+
+def _ratings_at_squad_depths(pool_df, squad):
+    """Candidate ratings for the next fixed-point iteration.
+
+    Cards already in ``squad`` get their exact tier at that squad's
+    Nation/Club/League counts.  A card outside it is rated as if it
+    joined those counts (+1 on its booster key), so a threshold
+    synergy (e.g. the 11th Dutch player or 20th same-league player)
+    is visible to the solver instead of being understated by the
+    previous squad's depth.  Every squad the solver returns is then
+    re-rated exactly from its own 23 and only that exact quality is
+    kept, so this optimistic outside-card value can guide search but
+    can never inflate the final objective or display.
+    """
+    nation_depth, club_depth, league_depth = _calculate_squad_depths(squad)
+    selected_keys = {
+        squad_card_key(player.get('Data', {}) or {})
+        for player in squad
+        if player.get('Player') and player.get('Player') != '---'
+    }
+    ratings = []
+    for row_pos in range(len(pool_df)):
+        row = pool_df.iloc[row_pos]
+        booster_type = _booster_depth_type(row)
+        if booster_type == 'None' or squad_card_key(row) in selected_keys:
+            ratings.append(_actual_booster_rating(
+                row, nation_depth, club_depth, league_depth))
+            continue
+        nd = dict(nation_depth)
+        cd = dict(club_depth)
+        ld = dict(league_depth)
+        if booster_type == 'National':
+            key = str(row.get('Nation', '') or '').strip()
+            if key:
+                nd[key] = nd.get(key, 0) + 1
+        elif booster_type == 'Club':
+            key = str(row.get('Club', '') or '').strip()
+            if key:
+                cd[key] = cd.get(key, 0) + 1
+        else:
+            key = str(row.get('League', '') or '').strip()
+            if key:
+                ld[key] = ld.get(key, 0) + 1
+        ratings.append(_actual_booster_rating(row, nd, cd, ld))
+    return ratings
 
 
 def _prefer_higher_rated_strikers_at_cf(starters, required_positions, designations=None):
@@ -971,6 +997,9 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
     ]
     if not valid_players or not required_positions:
         return squad
+    # Depth is a property of the whole 23, unchanged by XI/bench
+    # reassignment; re-rate here so a stale peak can never decide it.
+    apply_squad_national_boosters(squad)
 
     normalized_designations = _normalize_designations(designations)
     def designation_for(player):
@@ -1466,6 +1495,9 @@ def second_half_replacements(squad, required_positions, seed=None, swap_count=5,
     substitution flips it to the second-half player for that slot. ``swaps``
     entries are ``(bench_player_name, starter_player_name, position)``.
     """
+    # H1 and H2 share the same selected 23, hence the same actual
+    # booster depth and ratings on both faces of a flip card.
+    apply_squad_national_boosters(squad)
     plan = _plan_second_half(squad, required_positions, seed=seed, swap_count=swap_count, designations=designations)
     if plan is None:
         return {}, []
@@ -1485,29 +1517,27 @@ def second_half_replacements(squad, required_positions, seed=None, swap_count=5,
 def _united_nations_effective_rating(row):
     """Final rating of a card inside a United Nations squad.
 
-    At most one player per nation is selected, so every depth key the
-    booster tiers use -- nation, (club, nation) and (league, nation) --
-    has depth exactly 1. Peak squad-link cards keep their peak rating
-    (the standing Top-23 rule); other National/Club/League booster cards land on
-    their 1-7 tier. The value is therefore fixed before selection, which
-    is what makes an exact XI+bench optimisation possible.
+    At most one player per nation is selected, so a same-nationality
+    squad-link card is necessarily at depth 1 and therefore only its
+    +1 tier -- never the unconditional peak.  Club/League depth can
+    still exceed 1 across different nations, so those cards cannot
+    be fixed exactly before selection; depth 1 is the guaranteed
+    floor used by the exact solver, and the finished 23 is then
+    re-rated at its actual club/league counts for display, totals
+    and strongest-XI assignment.
     """
-    if _is_peak_booster_card(row):
-        return _peak_booster_rating(row)
-    if _normalize_booster_type(row.get('Booster Type', 'None')) in ('National', 'Club', 'League'):
-        try:
-            tier = int(float(row.get('Booster Rating 1-7', 0) or 0))
-        except (TypeError, ValueError):
-            tier = 0
-        if tier > 0:
-            return tier
-    try:
-        return int(float(row.get('Rating', 0) or 0))
-    except (TypeError, ValueError):
-        return 0
+    nation = str(row.get('Nation', '') or '').strip()
+    club = str(row.get('Club', '') or '').strip()
+    league = str(row.get('League', '') or '').strip()
+    return _actual_booster_rating(
+        row,
+        {nation: 1} if nation else {},
+        {club: 1} if club else {},
+        {league: 1} if league else {},
+    )
 
 
-def _united_nations_candidates(pool_df):
+def _united_nations_candidates(pool_df, rating_values=None):
     """Every card in the pool as a United Nations candidate.
 
     No representative is locked in per nation and duplicate-name cards
@@ -1534,7 +1564,9 @@ def _united_nations_candidates(pool_df):
             'primary': primary,
             'secondary': secondary,
             'eligible': {primary, *secondary} - {''},
-            'rating': _united_nations_effective_rating(row),
+            'rating': (
+                float(rating_values[row_pos]) if rating_values is not None
+                else _united_nations_effective_rating(row)),
             'epic': epic_priority == 0,
         })
     return candidates
@@ -1963,13 +1995,11 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             filter_val=filter_val, required_positions=required_positions):
         return []
 
-    if sort_mode == 'united_nations':
-        pool_df['_build_rating'] = pool_df.apply(
-            _united_nations_effective_rating, axis=1)
-    else:
-        pool_df['_build_rating'] = pool_df.apply(
-            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r)
-            else r['Rating'], axis=1)
+    # Search bound only: maximum reachable booster rating.  The
+    # fixed-point loop below re-rates every squad at actual depth
+    # before comparing or returning it.
+    pool_df['_build_rating'] = pool_df.apply(
+        _max_possible_booster_rating, axis=1).astype(float)
 
     rng = random.Random(random_seed)
     pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
@@ -2058,21 +2088,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
                 bench_count += 1
         return squad
 
-    if sort_mode == 'united_nations':
-        candidates = _united_nations_candidates(pool_df)
-        solution = _solve_united_nations_assignment(
-            candidates, required_positions, designations=designations)
-        if solution is None:
-            return []
-        # United Nations candidates carry final rating as their score.
-        for cand in candidates:
-            cand['score'] = cand['rating']
-        squad = squad_from_solution(candidates, solution)
-        boosted = apply_squad_national_boosters(squad)
-        return prioritize_strongest_starting_xi(
-            boosted, required_positions, sort_mode=sort_mode,
-            designations=designations)
-
     def squad_quality(squad):
         starters = [p for p in squad if p.get('Is_Starter')
                     and p.get('Player') != '---']
@@ -2095,13 +2110,30 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             sum(float(p.get('Rating', 0) or 0) for p in bench),
         )
 
+    # Fixed point over actual booster depth.  Iteration 0 may use the
+    # peak upper bound already in _build_rating so a synergy squad is
+    # discovered; every returned squad is immediately re-rated at its
+    # own Nation/Club/League counts and only that exact quality can
+    # become best_squad.  Later iterations rate candidates at the
+    # previous squad's depths (outside cards +1 on their booster key,
+    # see _ratings_at_squad_depths).  United Nations uses the same
+    # loop: same-nation depth is 1 there, while Club/League depth is
+    # settled by the finished 23.
     best_squad, best_quality = [], None
     seen_signatures = set()
-    for _ in range(8):
-        candidates = _squad_candidates(pool_df, sort_mode)
-        solution = _solve_squad_assignment(
-            candidates, required_positions, sort_mode,
-            designations=designations)
+    for _ in range(12):
+        if sort_mode == 'united_nations':
+            candidates = _united_nations_candidates(
+                pool_df, rating_values=pool_df['_build_rating'].to_numpy())
+            solution = _solve_united_nations_assignment(
+                candidates, required_positions, designations=designations)
+            for cand in candidates:
+                cand['score'] = cand['rating']
+        else:
+            candidates = _squad_candidates(pool_df, sort_mode)
+            solution = _solve_squad_assignment(
+                candidates, required_positions, sort_mode,
+                designations=designations)
         if solution is None:
             break
         squad = squad_from_solution(candidates, solution)
@@ -2112,35 +2144,18 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         if sort_mode == 'random':
             break
         signature = tuple(sorted(
-            (p.get('Player', ''), bool(p.get('Is_Starter')),
-             str(p.get('Position', '')))
+            (squad_card_key(p.get('Data', {}) or {}),
+             bool(p.get('Is_Starter')), str(p.get('Position', '')))
             for p in boosted if p.get('Player') != '---'
         ))
         if signature in seen_signatures:
             break
         seen_signatures.add(signature)
 
-        nation_depth, club_depth, league_depth = _calculate_squad_depths(boosted)
-        refreshed = pool_df.apply(
-            lambda r: _peak_booster_rating(r) if _is_peak_booster_card(r)
-            else _booster_tier_rating(
-                r,
-                nation_depth.get(str(r.get('Nation', '')).strip(), 0)
-                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'National'
-                else club_depth.get(
-                    (str(r.get('Club', '')).strip(),
-                     str(r.get('Nation', '')).strip()), 0)
-                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'Club'
-                else league_depth.get(
-                    (str(r.get('League', '')).strip(),
-                     str(r.get('Nation', '')).strip()), 0)
-                if _normalize_booster_type(r.get('Booster Type', 'None')) == 'League'
-                else 0,
-            ) if _normalize_booster_type(r.get('Booster Type', 'None')) != 'None'
-            else r['Rating'],
-            axis=1,
-        )
-        if refreshed.equals(pool_df['_build_rating']):
+        refreshed = pd.Series(
+            _ratings_at_squad_depths(pool_df, boosted),
+            index=pool_df.index, dtype=float)
+        if refreshed.equals(pool_df['_build_rating'].astype(float)):
             break
         pool_df['_build_rating'] = refreshed
 
@@ -2175,7 +2190,12 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
         )
 
     if sort_mode == 'united_nations':
-        candidates = _united_nations_candidates(pool_df)
+        # Preselection bound only; find_best_formation_for_team then
+        # compares the shortlisted formations by exact actual depth.
+        max_ratings = pool_df.apply(
+            _max_possible_booster_rating, axis=1).to_numpy(dtype=float)
+        candidates = _united_nations_candidates(
+            pool_df, rating_values=max_ratings)
         ranked = []
         for formation_name in GENERATED_FORMATION_NAMES:
             required_positions = ALL_FORMATIONS[formation_name]
@@ -2297,6 +2317,18 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
     import re
     import math
 
+    # Display is exact-depth even if a cached squad predates this fix.
+    apply_squad_national_boosters(squad_list)
+    if second_half_by_slot:
+        for _player in second_half_by_slot.values():
+            _match = next(
+                (p for p in squad_list
+                 if squad_card_key(p.get('Data', {}) or {})
+                 == squad_card_key(_player.get('Data', {}) or {})),
+                None)
+            if _match is not None:
+                _player['Rating'] = _match.get('Rating', _player.get('Rating', 0))
+
     # --- 1. XỬ LÝ SORT MODE ---
     highlight_type = None
     is_reverse = True
@@ -2361,7 +2393,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
 
         data = p.get('Data', {})
         base_rating = int(data.get('Rating', p['Rating']) or p['Rating'])
-        booster_type = _normalize_booster_type(data.get('Booster Type', 'None'))
+        booster_type = _booster_depth_type(data)
         rating = int(p.get('Rating', base_rating) or base_rating)
 
         booster_badge = ""

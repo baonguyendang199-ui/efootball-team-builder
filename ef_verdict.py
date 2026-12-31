@@ -10,6 +10,7 @@ import unicodedata
 import pandas as pd
 
 from ef_data import (
+    _actual_booster_rating,
     _booster_tier_rating,
     _exact_peak_rating,
     _is_peak_booster_card,
@@ -38,6 +39,7 @@ BASE_FIRST_DUPLICATE_LOGIC = True
 UPGRADE_POOL_LOGIC = True
 TARGET_EFFECTIVE_DUPLICATE_LOGIC = True
 BOOSTER_CERTAINTY_DUPLICATE_LOGIC = True
+ACTUAL_SQUAD_DEPTH_LOGIC = True
 
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
@@ -962,54 +964,30 @@ def build_squad_based_effective_ratings(df: pd.DataFrame, squad: list) -> pd.Dat
     for col in ['Booster Rating 1-7', 'Booster Rating 8-10', 'Booster Rating 11-23']:
         out_df[col] = pd.to_numeric(out_df[col], errors='coerce').fillna(0).astype(int)
 
-    def _depth_map_for(group_col: str) -> dict:
-        depth = {}
-        for p in squad or []:
-            if not p.get('Player') or p['Player'] == '---':
-                continue
-            data = p.get('Data', {})
-            nation = str(data.get('Nation', '')).strip()
-            value = str(data.get(group_col, '')).strip()
-            if not value:
-                continue
+    # Plain counts in the built 23, exactly as Squad Builder rates
+    # them: same nationality for National/POTD, same club for Club,
+    # same league (any nationality) for League/Total Package.  A
+    # squad-link card therefore gets its actual tier here, not peak.
+    nation_depth, club_depth, league_depth = {}, {}, {}
+    for p in squad or []:
+        if not p.get('Player') or p['Player'] == '---':
+            continue
+        data = p.get('Data', {}) or {}
+        for depth, group_col in (
+                (nation_depth, 'Nation'), (club_depth, 'Club'),
+                (league_depth, 'League')):
+            value = str(data.get(group_col, '') or '').strip()
+            if value:
+                depth[value] = depth.get(value, 0) + 1
 
-            if group_col == 'Nation':
-                key = nation
-            elif group_col == 'Club':
-                key = (value, nation)
-            elif group_col == 'League':
-                key = (value, nation)
-            else:
-                key = value
+    def _effective(row):
+        return _actual_booster_rating(
+            row, nation_depth, club_depth, league_depth)
 
-            if key:
-                depth[key] = depth.get(key, 0) + 1
-        return depth
-
-
-    def _effective_for(row, group_col, depth_map, booster_type):
-        if _is_peak_booster_card(row):
-            return _peak_booster_rating(row)
-        if str(row.get('Booster Type', 'None')).strip().title() != booster_type:
-            return row.get('Rating', 0)
-        value = str(row.get(group_col, '')).strip()
-        nation = str(row.get('Nation', '')).strip()
-        key = value if group_col == 'Nation' else (value, nation)
-        return _booster_tier_rating(row, int(depth_map.get(key, 0)))
-
-    nation_depth = _depth_map_for('Nation')
-    club_depth = _depth_map_for('Club')
-    league_depth = _depth_map_for('League')
-
-    out_df['Effective_Nation_Rating'] = out_df.apply(
-        lambda r: _effective_for(r, 'Nation', nation_depth, 'National'), axis=1
-    )
-    out_df['Effective_Club_Rating'] = out_df.apply(
-        lambda r: _effective_for(r, 'Club', club_depth, 'Club'), axis=1
-    )
-    out_df['Effective_League_Rating'] = out_df.apply(
-        lambda r: _effective_for(r, 'League', league_depth, 'League'), axis=1
-    )
+    # One in-squad rating, whichever pool is being ranked.
+    out_df['Effective_Nation_Rating'] = out_df.apply(_effective, axis=1)
+    out_df['Effective_Club_Rating'] = out_df['Effective_Nation_Rating']
+    out_df['Effective_League_Rating'] = out_df['Effective_Nation_Rating']
 
     return out_df
 
