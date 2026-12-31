@@ -127,7 +127,8 @@ import ef_verdict as _ef_verdict_module
 if (not hasattr(_ef_data_module, "_extract_other_version_ids")
         or not hasattr(_ef_data_module, "EXACT_PEAK_LOGIC")
         or not hasattr(_ef_verdict_module, "EXACT_PEAK_LOGIC")
-        or not hasattr(_ef_verdict_module, "DUPLICATE_REASON_LOGIC")):
+        or not hasattr(_ef_verdict_module, "DUPLICATE_REASON_LOGIC")
+        or not hasattr(_ef_verdict_module, "PEAK_FIRST_DUPLICATE_LOGIC")):
     _importlib.reload(_ef_data_module)
     _importlib.reload(_ef_verdict_module)
     sys.modules.pop("ef_ui", None)

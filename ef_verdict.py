@@ -34,6 +34,7 @@ OTHER_VERSION_DUPLICATE_LOGIC = True
 EXACT_ID_DUPLICATE_LOGIC = True
 EXACT_PEAK_LOGIC = True
 DUPLICATE_REASON_LOGIC = True
+PEAK_FIRST_DUPLICATE_LOGIC = True
 
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
@@ -99,11 +100,13 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     def _owned_peak(_row):
         return _owned_dup_peak(_row)
     def _exact_best(_exact):
-        # Best owned exact version by (base, peak) lexicographic.
+        # Best owned version for squad purposes: peak first, then base.
+        # Ronaldo 100/peak102 already serves Portugal better than a
+        # 101/peak101 version, despite the lower base rating.
         _best = None
         for _, _row in _exact.iterrows():
             _t = (int(float(_row.get('Rating', 0) or 0)), _owned_peak(_row))
-            if _best is None or _t > _best[0]:
+            if _best is None or (_t[1], _t[0]) > (_best[0][1], _best[0][0]):
                 _best = (_t, _row)
         return _best
     def _norm_name(_n):
@@ -171,16 +174,18 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             'SuppressedPools': [], 'ExactOwnedID': _exact_id,
             'DuplicateReason': _exact_reason,
         }
-    def _pool_blocker(_col, _val, _pair):
-        """Best owned same-person card already contributing to this pool
-        at (base, peak) >= candidate; such a pool earns no credit."""
+    def _pool_contrib(_col, _val):
+        """Best owned same-person card already contributing to pool."""
         if _same_person.empty:
             return None
         _contrib = _same_person[_same_person[_col].astype(str) == str(_val)]
-        if _contrib.empty:
-            return None
-        _best = _exact_best(_contrib)
-        return _best if _best and _best[0] >= _pair else None
+        return _exact_best(_contrib) if not _contrib.empty else None
+    def _pool_blocker(_col, _val, _cand_peak):
+        """Pool earns no credit when owned peak >= candidate peak,
+        even if candidate base is higher (Ronaldo 101/101 vs owned
+        100/102): squad Top-23 value is peak-first."""
+        _best = _pool_contrib(_col, _val)
+        return _best if _best and _best[0][1] >= _cand_peak else None
     _score = float(_rating)
     _reasons = []
     if _pool_rating != _rating:
@@ -245,13 +250,10 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                        & (_same['League'].astype(str) == str(_league))]
         if not _exact.empty:
             (_old_best, _old_peak), _old_row = _exact_best(_exact)
-            if (_rating, _dup_peak) > (_old_best, _old_peak):
-                _gain = (_rating - _old_best) if _rating != _old_best else (_dup_peak - _old_peak)
+            if _dup_peak > _old_peak:
+                _gain = _dup_peak - _old_peak
                 _score += min(max(_gain, 1), 5)
-                if _rating == _old_best:
-                    _reasons.append(f"Đã có bản {_old_best} cùng Club/Nation/League, thẻ này {_rating} ở booster nền nhưng peak {_dup_peak} > {_old_peak} — vẫn nên lấy")
-                else:
-                    _reasons.append(f"Đã có bản cũ {_old_best} cùng Club/Nation/League — đây là bản nâng cấp +{_rating - _old_best}")
+                _reasons.append(f"Đã có bản {_old_best} (peak {_old_peak}) cùng Club/Nation/League, thẻ này {_rating} peak {_dup_peak} — nâng peak +{_gain}, vẫn nên lấy")
             else:
                 _score -= 15
                 _reasons.append(f"Đã có bản {_old_best} (peak {_old_peak}) cùng Club/Nation/League bằng/tốt hơn thẻ này {_rating} (peak {_dup_peak}) — lấy thêm là trùng (−15)")
@@ -281,7 +283,8 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             if _val:
                 _reasons.append(f"{_label} {_val} không thuộc squad mục tiêu")
             continue
-        _blocker = _pool_blocker(_col, _val, (_rating, _dup_peak))
+        _blocker = _pool_blocker(_col, _val, _dup_peak)
+        _contrib = _pool_contrib(_col, _val)
         if _blocker:
             (_block_base, _block_peak), _block_row = _blocker
             _suppressed_pools.append(f"{_label} {_val}")
@@ -310,25 +313,38 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                         | ((_pool_others['Epic_Priority'] == _cand_epic) & (_pool_others['Top23_Count'] == _cand_tc) & (_pool_others['_tc'] > _cand_tc))))).sum()) + 1
         _threshold = _ratings[22] if len(_ratings) >= 23 else (min(_ratings) if _ratings else 0)
         if _rank <= 23:
-            _gain = max(0, _pool_rating - _threshold) if len(_ratings) >= 23 else _pool_rating - _threshold
-            _pts = _base + min(max(_gain, 0), 10) * 2 + (10 if _rank <= 11 else 0)
-            # Tổng số cầu thủ của target cũng quan trọng: squad đang thiếu
-            # người thì thẻ này càng giá trị, đủ 23/23 là bước nhảy lớn nhất
             _pool_count = int(_pool_others['Player'].astype(str).str.lower().nunique())
-            _completion_pts = {22: 30, 21: 12, 20: 9, 19: 6, 18: 3}.get(_pool_count, 0)
+            if _contrib:
+                # Same person already in this pool: candidate replaces
+                # the owned version, it is NOT a new distinct player.
+                # No completion/progress points; squad gain is only
+                # the peak upgrade when owned was already Top-23, or
+                # entry gain over threshold when owned was outside.
+                (_cb, _cp), _crow = _contrib
+                _owned_eff = _pool.loc[_crow.name, '_r'] if _crow.name in _pool.index else _cp
+                _owned_rank = int((_pool_others['_r'] > _owned_eff).sum()) + 1
+                _gain = (_dup_peak - _cp) if _owned_rank <= 23 else max(0, _pool_rating - _threshold)
+                _completion_pts = 0
+            else:
+                _gain = max(0, _pool_rating - _threshold) if len(_ratings) >= 23 else _pool_rating - _threshold
+                _completion_pts = {22: 30, 21: 12, 20: 9, 19: 6, 18: 3}.get(_pool_count, 0)
+            _pts = _base + min(max(_gain, 0), 10) * 2 + (10 if _rank <= 11 else 0)
             _pts += _completion_pts
             _squad_points += _pts
             _enter_text = f"{_label} {_val} (hạng {_rank}/23)"
-            if _pool_count == 22:
+            if not _contrib and _pool_count == 22:
                 _enter_text += " · 🏁 đủ 23/23"
                 _completes.append(f"{_label} {_val}")
-            elif _pool_count < 22:
+            elif not _contrib and _pool_count < 22:
                 _enter_text += f" · squad {_pool_count + 1}/23"
             _enters.append(_enter_text)
             _best_rank = min(_best_rank, _rank)
             _max_gain = max(_max_gain, _gain)
-            _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
-            if _pool_count == 22:
+            if _contrib:
+                _reasons.append(f"🎯 Top 23 {_label} {_val}: hạng {_rank}, thay bản cùng cầu thủ {_cb} peak {_cp} bằng bản này {_rating} peak {_dup_peak}, nâng squad +{_gain} (+{_pts} điểm)")
+            else:
+                _reasons.append(f"🎯 Chen được vào Top 23 {_label} {_val}: hạng {_rank}, ngưỡng người thứ 23 hiện tại là {_threshold}, nâng squad +{_gain} (+{_pts} điểm)")
+            if not _contrib and _pool_count == 22:
                 _reasons.append(f"🏁 Lấy thẻ này là đủ build squad 23/23 {_label} {_val} (hiện có 22 cầu thủ) (+30 điểm hoàn thiện)")
             elif _completion_pts:
                 _reasons.append(f"Squad {_label} {_val} hiện có {_pool_count} cầu thủ, lấy thẻ này lên {_pool_count + 1}/23 (+{_completion_pts} điểm tiến độ)")
@@ -354,7 +370,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         (_best_same, _best_same_peak), _best_row = _exact_best(_exact_same)
     _best_any = int(_same['_r'].max()) if not _same.empty else None
     _dup_better = any('trùng (−15)' in _r for _r in _reasons)
-    if _best_same is not None and (_best_same, _best_same_peak) >= (_rating, _dup_peak):
+    if _best_same is not None and _best_same_peak >= _dup_peak:
         _reasons.append(
             f"⛔ Đã có phiên bản tốt hơn trong kho: {_best_row['Player']} "
             f"{_best_same} (peak {_best_same_peak}, {_best_row.get('Club', '')}) ≥ thẻ này {_rating} (peak {_dup_peak}) — không lấy"
@@ -363,10 +379,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _enters = []
         _score = min(_score, 0)
     elif _best_same is not None:
-        if _rating == _best_same:
-            _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này bằng ở booster nền nhưng peak {_dup_peak} > {_best_same_peak} — vẫn nên lấy")
-        else:
-            _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
+        _reasons.append(f"Đã có bản {_best_same} (peak {_best_same_peak}) trong kho, thẻ này {_rating} peak {_dup_peak} — nâng peak +{_dup_peak - _best_same_peak}, vẫn nên lấy")
     elif _best_any is not None:
         _reasons.append(f"Kho đã có phiên bản khác của cùng cầu thủ (tốt nhất {_best_any}) — chỉ xét điểm ở pool mục tiêu mà bản cũ chưa đóng góp bằng/tốt hơn")
     if _suppressed_pools and not _enters:
@@ -390,7 +403,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     ]:
         if not _val or _val not in _targets:
             continue
-        if _pool_blocker(_col, _val, (_rating3, _dup_peak - 1)):
+        if _pool_blocker(_col, _val, _dup_peak - 1):
             _reasons3.append(f"⛔ {_label} {_val}: bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn — pool này không được điểm")
             continue
         _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
@@ -418,7 +431,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _tie_above3 = int(((_pool_others['_r'] == _rating3) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
             _fail3.append((_rank3, _label, _val, _thr3, _tie_above3))
             _reasons3.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank3}, ngưỡng Top 23 hiện tại là {_thr3}")
-    _dup3 = _best_same is not None and (_best_same, _best_same_peak) >= (_rating3, _dup_peak - 1)
+    _dup3 = _best_same is not None and _best_same_peak >= _dup_peak - 1
     if _dup3:
         _reasons3.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating3 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating3}) — loại, không lấy")
     elif _best_same is not None:
@@ -442,7 +455,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     ]:
         if not _val or _val not in _targets:
             continue
-        if _pool_blocker(_col, _val, (_rating5, _dup_peak + 1)):
+        if _pool_blocker(_col, _val, _dup_peak + 1):
             _reasons5.append(f"⛔ {_label} {_val}: bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn — pool này không được điểm")
             continue
         _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
@@ -470,7 +483,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _tie_above5 = int(((_pool_others['_r'] == _rating5) & ((_pool_others['Epic_Priority'] < _cand_epic) | (_pool_others['Top23_Count'] > _cand_tc) | (_pool_others['_tc'] > _cand_tc))).sum())
             _fail5.append((_rank5, _label, _val, _thr5, _tie_above5))
             _reasons5.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank5}, ngưỡng Top 23 hiện tại là {_thr5}")
-    _dup5 = _best_same is not None and (_best_same, _best_same_peak) >= (_rating5, _dup_peak + 1)
+    _dup5 = _best_same is not None and _best_same_peak >= _dup_peak + 1
     if _dup5:
         _reasons5.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating5 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating5}) — loại, không lấy")
     elif _best_same is not None:
@@ -485,7 +498,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     elif not _same.empty:
         (_any_base, _any_peak), _any_row = _exact_best(_same)
         _dup_ref = (_any_base, _any_peak, _any_row)
-    if _dup_ref and (_rating, _dup_peak) > (_dup_ref[0], _dup_ref[1]):
+    if _dup_ref and _dup_peak > _dup_ref[1]:
         _duplicate_reason = (
             f"🔄 Đã có {_dup_ref[2].get('Player', _info['Player'])} "
             f"{_dup_ref[0]} peak {_dup_ref[1]} → bản này {_rating} peak {_dup_peak}")
