@@ -2619,7 +2619,7 @@ def render_tab_add(df):
                         _build_text = player_info.get('Auto Max Build', '')
                         _booster_text = player_info.get('Auto Max Booster', '')
                         st.success(
-                            f"✅ Auto Max rating: {player_info.get('Auto Max Precise', _auto_max_rating):.2f} (lưu {_auto_max_rating}) "
+                            f"✅ 💎 Max 90 rating: {player_info.get('Auto Max Precise', _auto_max_rating):.2f} (lưu {_auto_max_rating}) "
                             f"(PESDB Max Overall {_scraped_rating} · build: {_build_text}"
                             + (f" · booster {_booster_text}" if _booster_text else "")
                             + (" · POTW: booster cố định tính +0 (phong độ A/B mới buff)" if player_info.get('POTW Booster Zeroed') else "") + ")")
@@ -2938,6 +2938,15 @@ def render_tab_add(df):
                                 for _e in (_enters or []))
                             if not _chips:
                                 _chips = f"<span style='background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.5);border-radius:999px;padding:2px 9px;font-size:.72rem;display:inline-block'>{_why}</span>"
+                            _build_line = ''
+                            if r.get('BuildCode'):
+                                _build_line = (
+                                    f"<div style='margin-top:5px;font-size:.68rem;line-height:1.45;color:#c7d2fe'>"
+                                    f"💎 <b>{r['BuildCode']}</b>"
+                                    + (f" · {r.get('Stats90')} stat 90+" if r.get('Stats90') is not None else '')
+                                    + f"<br>{r.get('BuildGroups', '')}"
+                                    + (f"<br>Booster: {r.get('Boosters')}" if r.get('Boosters') else '')
+                                    + "</div>")
                             _dup_reason = r.get('DuplicateReason') or ''
                             if _dup_reason and _good:
                                 _chips += (f"<span style='background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.65);border-radius:999px;padding:2px 9px;font-size:.72rem;margin:2px 3px 0 0;display:inline-block'>"
@@ -2950,20 +2959,20 @@ def render_tab_add(df):
                                 f"<div style='font-size:.68rem;font-weight:800;color:{_color}'>{_plus}</div></div>"
                                 f"<div style='flex:1;min-width:0'><div style='font-weight:800;font-size:1.02rem'>{_icon} #{_i} {r['Player']}</div>"
                                 f"<div style='font-size:.8rem;opacity:.75'>{r['Club']} · {r['Nation']} · {r['Type']}</div>"
-                                f"<div>{_chips}</div>"
+                                f"<div>{_chips}</div>{_build_line}"
                                 f"</div>"
                                 f"<div style='text-align:center;min-width:44px'><div style='font-size:1.15rem;font-weight:800'>{r['Score']}</div>"
                                 f"<div style='font-size:.65rem;opacity:.7'>ĐIỂM</div></div></div>")
                         _why4 = next((_x for _x in r['Reasons'] if _x.startswith('⛔')), r.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
-                        _front = _face(f"{r['Precise']:.2f}" if r.get('Precise') else r['Rating'], "AUTO MAX", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
+                        _front = _face(f"{r['Precise']:.2f}" if r.get('Precise') else r['Rating'], "💎 MAX 90", _good4, r.get('Enters'), _why4, _dup=_why4.startswith('⛔'))
                         import streamlit.components.v1 as _components
                         _txt = '#f2f5f9'
                         _card_col, _add_col = st.columns([5, 1], vertical_alignment="center")
                         with _card_col:
                             _components.html(
                                 f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}</style>"
-                                f"<div style='min-height:{168 if r.get('DuplicateReason') and _good4 else 136}px;margin:8px 0'>{_front}</div>",
-                                height=184 if r.get('DuplicateReason') and _good4 else 152, scrolling=False)
+                                f"<div style='min-height:{224 if r.get('DuplicateReason') and _good4 else 192}px;margin:8px 0'>{_front}</div>",
+                                height=240 if r.get('DuplicateReason') and _good4 else 208, scrolling=False)
                         with _add_col:
                             # Verdict quyết định: pool mục tiêu mới -> Thêm
                             # (giữ bản cũ), mọi pool được điểm đã có bản
@@ -3087,7 +3096,7 @@ def render_tab_add(df):
                                        _verdict.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')
                     _frame = (f"Xét theo thông tin đang chỉnh (rating {_shown_rating} · {_verdict.get('Club', '')} · "
                               f"{_verdict.get('Nation', '')} · {_verdict.get('League', '')})"
-                              if _edited else f"Rating Auto Max chính xác: {_shown_rating}")
+                              if _edited else f"Rating 💎 Max 90 chính xác: {_shown_rating}")
                     _verdict_slot.markdown(
                         f"<div style='border:1px solid {_color}66;border-left:5px solid {_color};border-radius:14px;"
                         f"padding:12px 14px;background:{_bg};margin:6px 0 10px'>"

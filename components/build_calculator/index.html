@@ -274,7 +274,7 @@ function currentBuildPayload(){try{
    squadLinkBooster:(S.spec.find(x=>x.squad_link)||{}).name||"",
    specials:(A.payload.specials||[]).map(x=>({name:x.name,grade:x.grade,stats:A.specialDefs[x.name]||x.stats||[],
     type:x.type,stat:x.stat||null,squadLink:!!x.squad_link}))},
-  precise,finalStats:finals,
+  precise,finalStats:finals,buildMode:S.maxOvrInfo?'maxovr':undefined,
   stats90:Object.values(finals).filter(v=>v>=90).length,
   stats80:Object.values(finals).filter(v=>v>=80).length,
   code,savedAt:new Date().toISOString()};
@@ -579,7 +579,7 @@ function verdictInner(precise){
   ||String(cand.cardType)!==String(o.cardType||"");
  const frame=edited
   ?`Xét theo thông tin đang chỉnh (rating ${v.rating} · ${esc(cand.club)} · ${esc(cand.nation)} · ${esc(cand.league)})`
-  :`Rating Auto Max chính xác: ${(precise??S._precise??v.rating).toFixed(2)}`;
+  :`Rating 💎 Max 90 chính xác: ${(precise??S._precise??v.rating).toFixed(2)}`;
  let detail=good?v.enters.map(x=>"🎯 "+esc(x)).join(" · ")
   :esc(v.reasons.find(r=>r.startsWith("⛔"))||v.why);
  if(good&&v.duplicateReason)detail+=(detail?" · ":"")+esc(v.duplicateReason);
@@ -790,6 +790,9 @@ function initState(){const p=A.payload,scraped=p.specials||[];
   normal:p.normal_booster||"Không có",autoNormal:p.craft_slot!=null,
   base:{...p.base_stats},build:{...p.build},targets:{}};
  A.stats.forEach(s=>S.targets[s]=0);
+ if(p.build_mode==='maxovr')S.maxOvrInfo={target:p.rating,count90:p.stats90||0,
+  targetsMet:0,targetsTotal:0,autoCount90:p.auto_max_stats90||0,
+  precise:p.precise,autoPrecise:p.auto_max_precise||p.precise};
  S.edit={...(A.edit||{})};S.ratingAuto=!S.edit.ratingManual;S.editTab=0;S.manually=false;S.showTargets=false;S.copied=false;S.dockSheet=null;S.dockHidden=false;
  S.sheetClubLeague={...(A.clubLeagueSheetMap||A.clubLeagueMap||{})};
  S.clubLeague={...(A.clubLeagueMap||{})};
@@ -1179,7 +1182,7 @@ function bind(){
    const points=Math.max(0,(S.level-1)*2);
    const used=groupsFor(S.pos).reduce((t,x)=>t+totalCost(x===g?v:(S.build[x]||0)),0);
    if(v>old&&used>points){r.value=old;return}
-   S.build[g]=v;S.manually=true;S.ratingAuto=true;render()});
+   S.build[g]=v;S.manually=true;S.maxOvrInfo=null;S.ratingAuto=true;render()});
  document.querySelectorAll("[data-spec]").forEach(s=>s.onchange=()=>{S.spec[+s.dataset.spec].name=s.value;render()});
  document.querySelectorAll("[data-specg]").forEach(s=>s.oninput=()=>{if(s.value==="")return;const v=+s.value;
    if(isNaN(v)||v<0||v>6)return;S.spec[+s.dataset.specg].grade=v;renderKeepFocus(s)});
@@ -1210,7 +1213,7 @@ function bind(){
    const old=S.build[g]||0,v=Math.max(0,Math.min(15,old+ +d));
    const points=Math.max(0,(S.level-1)*2);
    const used=groupsFor(S.pos).reduce((t,x)=>t+totalCost(x===g?v:(S.build[x]||0)),0);
-   if(v>old&&used>points)return;S.build[g]=v;S.manually=true;S.ratingAuto=true;render()});
+   if(v>old&&used>points)return;S.build[g]=v;S.manually=true;S.maxOvrInfo=null;S.ratingAuto=true;render()});
  const ns2=$("normalSel2");if(ns2)ns2.onchange=e=>{S.normal=e.target.value;render()};
  $("bScrollSliders").onclick=()=>{const el=$("progressionSliders");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})};
  $("bCopy").onclick=async()=>{const groups=groupsFor(S.pos);

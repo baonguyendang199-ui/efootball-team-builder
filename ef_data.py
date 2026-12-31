@@ -312,7 +312,15 @@ def _enrich_build_peak(build, auto_payload, player_type='', rating=0):
             delta = delta_grade * sum(
                 _CALC_STAT_COEF[st][pi] for st in delta_stats
                 if st in _CALC_STAT_COEF) / 1000
-            build['peakPrecise'] = round(float(precise) + delta, 4)
+            if (kind == 'potw' and build.get('buildMode') == 'maxovr'
+                    and auto.get('potw_peak_precise')):
+                build['peakPrecise'] = round(float(auto['potw_peak_precise']), 4)
+                if auto.get('potw_peak_stats90') is not None:
+                    build['peakStats90'] = int(auto['potw_peak_stats90'])
+                    build['peakStats80'] = int(auto['potw_peak_stats80'])
+                    finals = None
+            else:
+                build['peakPrecise'] = round(float(precise) + delta, 4)
             if isinstance(finals, dict) and all(
                     st in finals for st in _CALC_ALL_STATS):
                 peak_finals = [
@@ -1765,8 +1773,28 @@ def extract_full_player_info(player_url: str) -> dict:
             if _auto_max:
                 info['Auto Max Rating'] = _auto_max['rating']
                 info['Auto Max Precise'] = _auto_max['precise']
+                _group_order = (['Aerial Strength', 'GK 1', 'GK 2', 'GK 3']
+                                if info.get('Position') == 'GK' else
+                                ['Shooting', 'Passing', 'Dribbling', 'Dexterity',
+                                 'Lower Body Strength', 'Aerial Strength', 'Defending'])
                 info['Auto Max Build'] = ' · '.join(
-                    f"{_g} {_v}" for _g, _v in _auto_max['build'].items() if _v)
+                    f"{_g} {_auto_max['build'].get(_g, 0)}" for _g in _group_order)
+                info['Diamond Build Code'] = '-'.join(
+                    str(_auto_max['build'].get(_g, 0)) for _g in _group_order)
+                _booster_parts = []
+                for _sp in (_auto_max.get('specials') or []):
+                    _grade = int(_sp.get('grade') or 0)
+                    _label = f"{_sp.get('name')} +{_grade}"
+                    if _sp.get('squad_link') or _sp.get('type') == 'total':
+                        _label += '→+3'
+                    elif _is_potw:
+                        _label += ' (peak +3)'
+                    _booster_parts.append(_label)
+                if _auto_max.get('normal_booster'):
+                    _booster_parts.append(f"{_auto_max['normal_booster']} +1 (craft)")
+                info['Diamond Boosters'] = ' · '.join(_booster_parts)
+                info['Diamond Stats90'] = _auto_max.get('stats90')
+                info['Diamond Stats80'] = _auto_max.get('stats80')
                 info['Auto Max Booster'] = _auto_max['normal_booster']
                 info['Auto Max Payload'] = _auto_max
                 if _auto_max.get('potw_peak_rating'):

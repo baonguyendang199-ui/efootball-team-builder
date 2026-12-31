@@ -388,8 +388,201 @@ def _calc_precise_for_build(base_stats, position, build, fixed_boosts, height, w
 _SQUAD_LINK_SINGLE_IDS = {'105854569403412', '105855106317534'}
 
 
+# 💎 Max 90 stats objective, mirrored from Calculator/Add JS:
+# max rating first, then stats90 > Speed90 > Speed80 > stats80 >
+# utility. Candidate verdict/pack/Add use this build by default.
+_CALC_MO_WEIGHTS = {'GK': {'Goalkeeping': 3, 'GK Reflexes': 3, 'GK Reach': 3, 'GK Catching': 2, 'GK Parrying': 2, 'Jump': 1, 'Low Pass': 1, 'Lofted Pass': 1}, 'CB': {'Defensive Awareness': 3, 'Tackling': 3, 'Speed': 2.5, 'Acceleration': 2, 'Physical Contact': 2, 'Jump': 1.5, 'Heading': 1.5, 'Defensive Engagement': 1, 'Aggression': 1, 'Low Pass': 1, 'Stamina': 1}, 'LB': {'Speed': 3, 'Acceleration': 3, 'Stamina': 2.5, 'Defensive Awareness': 2, 'Tackling': 2, 'Lofted Pass': 2, 'Ball Control': 1, 'Dribbling': 1, 'Low Pass': 1, 'Physical Contact': 1}, 'RB': {'Speed': 3, 'Acceleration': 3, 'Stamina': 2.5, 'Defensive Awareness': 2, 'Tackling': 2, 'Lofted Pass': 2, 'Ball Control': 1, 'Dribbling': 1, 'Low Pass': 1, 'Physical Contact': 1}, 'DMF': {'Defensive Awareness': 3, 'Tackling': 3, 'Physical Contact': 2, 'Defensive Engagement': 1.5, 'Aggression': 1, 'Low Pass': 2, 'Speed': 1.5, 'Acceleration': 1.5, 'Stamina': 2, 'Ball Control': 1}, 'CMF': {'Low Pass': 3, 'Ball Control': 2.5, 'Tight Possession': 2.5, 'Stamina': 2.5, 'Defensive Awareness': 1.5, 'Tackling': 1.5, 'Lofted Pass': 2, 'Speed': 1, 'Acceleration': 1, 'Dribbling': 1.5, 'Physical Contact': 1}, 'LMF': {'Speed': 3, 'Acceleration': 3, 'Lofted Pass': 2.5, 'Stamina': 2.5, 'Ball Control': 2, 'Dribbling': 2, 'Low Pass': 1.5, 'Defensive Awareness': 1, 'Tackling': 1, 'Curl': 1}, 'RMF': {'Speed': 3, 'Acceleration': 3, 'Lofted Pass': 2.5, 'Stamina': 2.5, 'Ball Control': 2, 'Dribbling': 2, 'Low Pass': 1.5, 'Defensive Awareness': 1, 'Tackling': 1, 'Curl': 1}, 'AMF': {'Ball Control': 3, 'Low Pass': 3, 'Tight Possession': 2.5, 'Dribbling': 2.5, 'Finishing': 2, 'Kicking Power': 1.5, 'Offensive Awareness': 2, 'Acceleration': 1.5, 'Balance': 1.5, 'Lofted Pass': 1.5, 'Curl': 1}, 'LWF': {'Speed': 3, 'Acceleration': 3, 'Ball Control': 2.5, 'Dribbling': 2.5, 'Tight Possession': 2.5, 'Finishing': 2, 'Curl': 1.5, 'Low Pass': 1, 'Lofted Pass': 1, 'Balance': 1.5, 'Offensive Awareness': 1.5}, 'RWF': {'Speed': 3, 'Acceleration': 3, 'Ball Control': 2.5, 'Dribbling': 2.5, 'Tight Possession': 2.5, 'Finishing': 2, 'Curl': 1.5, 'Low Pass': 1, 'Lofted Pass': 1, 'Balance': 1.5, 'Offensive Awareness': 1.5}, 'SS': {'Finishing': 3, 'Ball Control': 2.5, 'Tight Possession': 2.5, 'Offensive Awareness': 2.5, 'Low Pass': 2, 'Acceleration': 2, 'Balance': 1.5, 'Dribbling': 2, 'Speed': 1.5, 'Kicking Power': 1}, 'CF': {'Finishing': 3, 'Offensive Awareness': 3, 'Acceleration': 2.5, 'Speed': 2.5, 'Ball Control': 2, 'Tight Possession': 2, 'Balance': 1.5, 'Kicking Power': 1.5, 'Physical Contact': 1.5, 'Heading': 1, 'Jump': 1, 'Dribbling': 1}}
+_CALC_MO_THRESH = {
+    'Speed', 'Acceleration', 'Offensive Awareness', 'Defensive Awareness',
+    'Finishing', 'Low Pass', 'Lofted Pass', 'Heading', 'Curl',
+    'Goalkeeping', 'GK Catching', 'GK Parrying', 'GK Reflexes', 'GK Reach',
+}
+
+
+def _calc_mo_utility(stat, value):
+    if stat == 'Aggression':
+        return min(value, 95) * 0.85
+    if stat == 'Physical Contact':
+        return value * 0.88 + (3 if value >= 85 else 0)
+    if stat == 'Balance':
+        utility = (value * 0.55 if value <= 60 else
+                   33 + (value - 60) * 1.2 if value <= 90 else
+                   69 + (value - 90) * 0.55)
+        return utility + (2 if value >= 83 else 0) + (3 if value >= 89 else 0) + (3 if value >= 94 else 0)
+    if stat in _CALC_MO_THRESH:
+        utility = (value * 0.55 if value <= 60 else
+                   33 + (value - 60) * 1.25 if value <= 90 else
+                   70.5 + (value - 90) * 0.55)
+        if value >= 90:
+            utility += 4
+        if stat.startswith('GK') or stat == 'Goalkeeping':
+            utility += (2 if value >= 91 else 0) + (4 if value >= 99 else 0)
+        return utility
+    return value * 0.9 if value <= 95 else 85.5 + (value - 95) * 0.5
+
+
+def _calc_mo_objective(position, finals):
+    weights = _CALC_MO_WEIGHTS.get(position, {})
+    den = sum(weights.get(stat, 0.15) for stat in _CALC_ALL_STATS)
+    objective = 0.0
+    for stat in _CALC_ALL_STATS:
+        final = finals[stat]
+        objective += ((20000000 if final >= 90 else 0)
+                      + (6000000 if stat == 'Speed' and final >= 90 else 0)
+                      + (3000000 if stat == 'Speed' and final >= 80 else 0)
+                      + (100000 if final >= 80 else 0)
+                      + weights.get(stat, 0.15) * _calc_mo_utility(stat, final) / den / 1000)
+    return objective
+
+
+def _calc_diamond_build(base_stats, position, available_points, fixed_boosts,
+                        height, weak_foot_acc, target_rating,
+                        peak_fixed_boosts=None, peak_target_rating=None):
+    """Pareto DP for 💎 build. Objective is evaluated at peak boosts
+    for squad-link cards, with both peak and base rating floors kept."""
+    pos_idx = _CALC_POS_INDEX[position]
+    group_names = (['Aerial Strength', 'GK 1', 'GK 2', 'GK 3'] if position == 'GK'
+                   else [g for g in _CALC_GROUPS if not g.startswith('GK')])
+    weights = _CALC_MO_WEIGHTS.get(position, {})
+    den = sum(weights.get(stat, 0.15) for stat in _CALC_ALL_STATS)
+    constant_raw = ((height - 136) * _CALC_HEIGHT_COEF[pos_idx]
+                    + (math.floor(59 * weak_foot_acc / 3 + 40) - 25) * 4)
+    raw_threshold = ((peak_target_rating if peak_fixed_boosts is not None else target_rating)
+                     * 1000 - 500 - constant_raw)
+    raw_threshold1 = target_rating * 1000 - 500 - constant_raw
+
+    def part(stat, prog):
+        objective_fixed = peak_fixed_boosts if peak_fixed_boosts is not None else fixed_boosts
+        final_obj = _calc_final_stat(base_stats[stat], prog, objective_fixed.get(stat, 0))
+        final_base = _calc_final_stat(base_stats[stat], prog, fixed_boosts.get(stat, 0))
+        objective = ((20000000 if final_obj >= 90 else 0)
+                     + (6000000 if stat == 'Speed' and final_obj >= 90 else 0)
+                     + (3000000 if stat == 'Speed' and final_obj >= 80 else 0)
+                     + (100000 if final_obj >= 80 else 0)
+                     + weights.get(stat, 0.15) * _calc_mo_utility(stat, final_obj) / den / 1000)
+        return ((final_obj - 25) * _CALC_STAT_COEF[stat][pos_idx],
+                (final_base - 25) * _CALC_STAT_COEF[stat][pos_idx], objective)
+
+    option_sets = []
+    handled = set()
+    handled_stats = set()
+    for group in group_names:
+        if group in handled:
+            continue
+        options = []
+        if position == 'GK' and group == 'Aerial Strength':
+            for aerial in range(16):
+                for gk1 in range(16):
+                    parts = [part(stat, aerial + gk1 if stat == 'Jump' else aerial)
+                             for stat in _CALC_GROUPS[group]]
+                    parts.append(part('Goalkeeping', gk1))
+                    options.append((_calc_total_cost(aerial) + _calc_total_cost(gk1),
+                                    sum(p[0] for p in parts), sum(p[1] for p in parts),
+                                    sum(p[2] for p in parts),
+                                    {'Aerial Strength': aerial, 'GK 1': gk1}))
+            handled.update(['Aerial Strength', 'GK 1'])
+            handled_stats.update(_CALC_GROUPS[group])
+            handled_stats.add('Goalkeeping')
+        else:
+            for value in range(16):
+                parts = [part(stat, value) for stat in _CALC_GROUPS[group]]
+                options.append((_calc_total_cost(value), sum(p[0] for p in parts),
+                                sum(p[1] for p in parts), sum(p[2] for p in parts),
+                                {group: value}))
+            handled.add(group)
+            handled_stats.update(_CALC_GROUPS[group])
+        option_sets.append(options)
+
+    constant_parts = [part(stat, 0) for stat in _CALC_ALL_STATS if stat not in handled_stats]
+    suffix_min = [0] * (len(option_sets) + 1)
+    suffix_max = [0] * (len(option_sets) + 1)
+    suffix_max1 = [0] * (len(option_sets) + 1)
+    for idx in range(len(option_sets) - 1, -1, -1):
+        suffix_min[idx] = suffix_min[idx + 1] + min(o[1] for o in option_sets[idx])
+        suffix_max[idx] = suffix_max[idx + 1] + max(o[1] for o in option_sets[idx])
+        suffix_max1[idx] = suffix_max1[idx + 1] + max(o[2] for o in option_sets[idx])
+
+    dp = {0: [(sum(p[0] for p in constant_parts), sum(p[1] for p in constant_parts),
+                sum(p[2] for p in constant_parts), {})]}
+    for group_idx, options in enumerate(option_sets):
+        cap = raw_threshold - suffix_min[group_idx + 1]
+        new_dp = {}
+        for used, frontier in dp.items():
+            for raw, raw1, objective, build in frontier:
+                for cost, opt_raw, opt_raw1, opt_objective, opt_build in options:
+                    total_used = used + cost
+                    if total_used > available_points:
+                        continue
+                    total_raw = raw + opt_raw
+                    total_raw1 = raw1 + opt_raw1
+                    if total_raw + suffix_max[group_idx + 1] < raw_threshold - 1e-9:
+                        continue
+                    if (peak_fixed_boosts is not None
+                            and total_raw1 + suffix_max1[group_idx + 1] < raw_threshold1 - 1e-9):
+                        continue
+                    new_dp.setdefault(total_used, []).append(
+                        (total_raw, total_raw1, objective + opt_objective,
+                         {**build, **opt_build}))
+        pruned = {}
+        for used, candidates in new_dp.items():
+            if peak_fixed_boosts is None:
+                ordered = sorted(candidates,
+                                 key=lambda c: (min(c[0], cap), c[2], c[0]),
+                                 reverse=True)
+                kept = []
+                best_objective = -float('inf')
+                for candidate in ordered:
+                    if candidate[2] > best_objective + 1e-9:
+                        kept.append(candidate)
+                        best_objective = candidate[2]
+            else:
+                ordered = sorted(candidates, key=lambda c: c[2], reverse=True)
+                kept = []
+                for candidate in ordered:
+                    capped = min(candidate[0], raw_threshold)
+                    capped1 = min(candidate[1], raw_threshold1)
+                    if any(min(k[0], raw_threshold) >= capped - 1e-9
+                           and min(k[1], raw_threshold1) >= capped1 - 1e-9
+                           and k[2] >= candidate[2] - 1e-9 for k in kept):
+                        continue
+                    kept.append(candidate)
+            pruned[used] = kept
+        dp = pruned
+        if not dp:
+            return None
+
+    best = None
+    for frontier in dp.values():
+        for candidate in frontier:
+            if candidate[0] < raw_threshold - 1e-9:
+                continue
+            if peak_fixed_boosts is not None and candidate[1] < raw_threshold1 - 1e-9:
+                continue
+            if (best is None or candidate[2] > best[2] + 1e-9
+                    or (abs(candidate[2] - best[2]) <= 1e-9 and candidate[0] > best[0])):
+                best = candidate
+    if best is None:
+        return None
+    build = best[3]
+    precise, finals = _calc_precise_for_build(
+        base_stats, position, build, fixed_boosts, height, weak_foot_acc)
+    peak_precise = peak_finals = None
+    if peak_fixed_boosts is not None:
+        peak_precise, peak_finals = _calc_precise_for_build(
+            base_stats, position, build, peak_fixed_boosts, height, weak_foot_acc)
+    return {'build': build, 'precise': precise, 'finals': finals,
+             'objective': best[2], 'peak_precise': peak_precise,
+             'peak_finals': peak_finals,
+             'stats90': sum(v >= 90 for v in finals.values()),
+             'stats80': sum(v >= 80 for v in finals.values()),
+             'peak_stats90': (sum(v >= 90 for v in peak_finals.values())
+                              if peak_finals else None),
+             'peak_stats80': (sum(v >= 80 for v in peak_finals.values())
+                              if peak_finals else None)}
+
+
 def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zero_special_boosters=False):
-    """Auto Max rating from a PESDB player page, mirroring the calculator.
+    """💎 Max 90 stats build from a PESDB player page, mirroring the calculator.
 
     Returns dict(rating, precise, build, normal_booster) or None if the page
     lacks the data needed (base stats / max level / position).
@@ -580,55 +773,152 @@ def compute_auto_max_rating(html, position, height=0, weak_foot_accuracy='', zer
 
         _is_total_package_card = any(sp['type'] == 'total' for sp in specials)
         _squad_link_sp = next((sp for sp in specials if sp.get('squad_link')), None)
-        best = None
+        _is_squad_peak = (_squad_link_sp is not None
+                          or (_is_total_package_card and not zero_special_boosters))
+        _peak_stats = (list(_squad_link_sp['stats']) if _squad_link_sp is not None
+                       else list(_CALC_ALL_STATS) if _is_squad_peak else [])
+
+        def _boosted(boosts, stats, extra):
+            out = dict(boosts)
+            for stat in stats:
+                out[stat] = out.get(stat, 0) + extra
+            return out
+
+        # Auto Max first establishes the maximum rating floors. The
+        # candidate build shown/saved by verdict, pack and Add is then
+        # 💎 Max 90 stats subject to those floors (user, 2026-12-31).
+        _auto_candidates = []
         for booster_name, boosts in candidates:
             precise, build = _calc_best_build(
                 base_stats, position, available_points, boosts, height, weak_foot_acc)
-            if best is None or precise > best['precise']:
-                best = {'rating': int(math.floor(precise)), 'precise': precise,
-                        'build': build, 'normal_booster': booster_name,
-                        'base_stats': base_stats, 'points': available_points,
-                        'fixed_boosts': boosts, 'height': height,
-                        'weak_foot_acc': weak_foot_acc, 'position': position, 'specials': specials, 'max_level': max_level, 'craft_slot': craft_slot, 'craft_options': craft_options}
-        if best is not None and (_squad_link_sp is not None
-                                 or (_is_total_package_card and not zero_special_boosters)):
-            # Peak (+3) Auto Max for Top-23 ranking comparison only;
-            # tier ratings at squad-link grade +1/+2/+3.
-            _peak_stats = (list(_squad_link_sp['stats']) if _squad_link_sp is not None
-                           else list(_CALC_ALL_STATS))
-            _tiers = []
+            _auto_candidates.append({'booster': booster_name, 'boosts': boosts,
+                                     'precise': precise, 'build': build})
+        _auto_best = max(_auto_candidates, key=lambda c: c['precise'])
+        _target_rating = int(math.floor(_auto_best['precise'] + 1e-9))
+
+        _peak_auto_precise = None
+        _peak_target_rating = None
+        _tier_auto_precise = []
+        if _is_squad_peak:
             for _extra in (0, 1, 2):
-                _tier_best = None
-                for booster_name, boosts in candidates:
-                    _pb = dict(boosts)
-                    for st in _peak_stats:
-                        _pb[st] = _pb.get(st, 0) + _extra
-                    _pp, _ = _calc_best_build(base_stats, position, available_points, _pb, height, weak_foot_acc)
-                    if _tier_best is None or _pp > _tier_best:
-                        _tier_best = _pp
-                _tiers.append(_tier_best)
-            best['peak_precise'] = _tiers[2]
-            best['peak_rating'] = int(math.floor(_tiers[2]))
-            best['tier_precise'] = _tiers
-            best['tier_ratings'] = [int(math.floor(t)) for t in _tiers]
+                _tier_auto_precise.append(max(
+                    _calc_best_build(base_stats, position, available_points,
+                                     _boosted(c['boosts'], _peak_stats, _extra),
+                                     height, weak_foot_acc)[0]
+                    for c in _auto_candidates))
+            _peak_auto_precise = _tier_auto_precise[2]
+            _peak_target_rating = int(math.floor(_peak_auto_precise + 1e-9))
+
+        _diamond_best = None
+        for candidate in _auto_candidates:
+            if _is_squad_peak:
+                diamond = _calc_diamond_build(
+                    base_stats, position, available_points, candidate['boosts'],
+                    height, weak_foot_acc, _target_rating,
+                    peak_fixed_boosts=_boosted(candidate['boosts'], _peak_stats, 2),
+                    peak_target_rating=_peak_target_rating)
+            else:
+                diamond = _calc_diamond_build(
+                    base_stats, position, available_points, candidate['boosts'],
+                    height, weak_foot_acc, _target_rating)
+            if diamond is None:
+                continue
+            diamond = {**diamond, 'booster': candidate['booster'],
+                       'boosts': candidate['boosts']}
+            if (_diamond_best is None
+                    or diamond['objective'] > _diamond_best['objective'] + 1e-9
+                    or (abs(diamond['objective'] - _diamond_best['objective']) <= 1e-9
+                        and diamond['precise'] > _diamond_best['precise'])):
+                _diamond_best = diamond
+        if _diamond_best is None:
+            _precise, _finals = _calc_precise_for_build(
+                base_stats, position, _auto_best['build'], _auto_best['boosts'],
+                height, weak_foot_acc)
+            _diamond_best = {'build': _auto_best['build'], 'precise': _precise,
+                             'finals': _finals, 'objective': _calc_mo_objective(position, _finals),
+                             'booster': _auto_best['booster'], 'boosts': _auto_best['boosts'],
+                             'stats90': sum(v >= 90 for v in _finals.values()),
+                             'stats80': sum(v >= 80 for v in _finals.values())}
+
+        best = {'rating': _target_rating, 'precise': _diamond_best['precise'],
+                'auto_max_precise': _auto_best['precise'],
+                'auto_max_stats90': sum(v >= 90 for v in _calc_precise_for_build(base_stats, position, _auto_best['build'], _auto_best['boosts'], height, weak_foot_acc)[1].values()),
+                'build': _diamond_best['build'],
+                'build_mode': 'maxovr',
+                'final_stats': _diamond_best['finals'],
+                'stats90': _diamond_best['stats90'],
+                'stats80': _diamond_best['stats80'],
+                'normal_booster': _diamond_best['booster'],
+                'base_stats': base_stats, 'points': available_points,
+                'fixed_boosts': _diamond_best['boosts'], 'height': height,
+                'weak_foot_acc': weak_foot_acc, 'position': position,
+                'specials': specials, 'max_level': max_level,
+                'craft_slot': craft_slot, 'craft_options': craft_options}
+        if _is_squad_peak:
+            # Peak precise/stats are the same 💎 build at booster +3;
+            # peak/tier ratings remain the Auto Max maximum ratings.
+            _tier_precise = []
+            for _extra in (0, 1, 2):
+                _tier_precise.append(_calc_precise_for_build(
+                    base_stats, position, best['build'],
+                    _boosted(best['fixed_boosts'], _peak_stats, _extra),
+                    height, weak_foot_acc)[0])
+            best['peak_precise'] = _diamond_best.get('peak_precise') or _tier_precise[2]
+            best['peak_auto_max_precise'] = _peak_auto_precise
+            best['peak_rating'] = _peak_target_rating
+            best['peak_final_stats'] = _diamond_best.get('peak_finals')
+            best['peak_stats90'] = _diamond_best.get('peak_stats90')
+            best['peak_stats80'] = _diamond_best.get('peak_stats80')
+            best['tier_precise'] = _tier_precise
+            best['tier_auto_max_precise'] = _tier_auto_precise
+            best['tier_ratings'] = [int(math.floor(t + 1e-9)) for t in _tier_auto_precise]
             best['is_total_package'] = _is_total_package_card
             best['is_squad_link'] = _squad_link_sp is not None
             if _squad_link_sp is not None:
                 best['squad_link_booster'] = _squad_link_sp['name']
-        if best is not None and zero_special_boosters and _squad_link_sp is None and specials:
-            # Normal POTW: base build counts form booster +0; peak
-            # build counts it at +3 for duplicate comparison only.
-            _peak_best = None
-            for booster_name, boosts in candidates:
-                _pb = dict(boosts)
-                for _sp in specials:
-                    for st in _sp['stats']:
-                        _pb[st] = _pb.get(st, 0) + 3
-                _pp, _ = _calc_best_build(base_stats, position, available_points, _pb, height, weak_foot_acc)
-                if _peak_best is None or _pp > _peak_best:
-                    _peak_best = _pp
-            best['potw_peak_precise'] = _peak_best
-            best['potw_peak_rating'] = int(math.floor(_peak_best))
+        if zero_special_boosters and _squad_link_sp is None and specials:
+            # Normal POTW peak is also a 💎 build at form booster +3,
+            # subject to the maximum peak rating.
+            _potw_peak_stats = [stat for sp in specials for stat in sp['stats']]
+            _peak_auto_candidates = []
+            for candidate in _auto_candidates:
+                _pb = _boosted(candidate['boosts'], _potw_peak_stats, 3)
+                _pp, _build = _calc_best_build(
+                    base_stats, position, available_points, _pb, height, weak_foot_acc)
+                _peak_auto_candidates.append({**candidate, 'peak_boosts': _pb,
+                                              'peak_precise': _pp, 'peak_build': _build})
+            _peak_auto_best = max(_peak_auto_candidates, key=lambda c: c['peak_precise'])
+            _potw_peak_rating = int(math.floor(_peak_auto_best['peak_precise'] + 1e-9))
+            _peak_diamond_best = None
+            for candidate in _peak_auto_candidates:
+                diamond = _calc_diamond_build(
+                    base_stats, position, available_points, candidate['peak_boosts'],
+                    height, weak_foot_acc, _potw_peak_rating)
+                if diamond is None:
+                    continue
+                diamond = {**diamond, 'booster': candidate['booster']}
+                if (_peak_diamond_best is None
+                        or diamond['objective'] > _peak_diamond_best['objective'] + 1e-9
+                        or (abs(diamond['objective'] - _peak_diamond_best['objective']) <= 1e-9
+                            and diamond['precise'] > _peak_diamond_best['precise'])):
+                    _peak_diamond_best = diamond
+            if _peak_diamond_best is None:
+                _pp, _finals = _calc_precise_for_build(
+                    base_stats, position, _peak_auto_best['peak_build'],
+                    _peak_auto_best['peak_boosts'], height, weak_foot_acc)
+                _peak_diamond_best = {'build': _peak_auto_best['peak_build'],
+                                      'precise': _pp, 'finals': _finals,
+                                      'booster': _peak_auto_best['booster'],
+                                      'stats90': sum(v >= 90 for v in _finals.values()),
+                                      'stats80': sum(v >= 80 for v in _finals.values())}
+            best['potw_peak_precise'] = _peak_diamond_best['precise']
+            best['potw_peak_auto_max_precise'] = _peak_auto_best['peak_precise']
+            best['potw_peak_rating'] = _potw_peak_rating
+            best['potw_peak_build'] = _peak_diamond_best['build']
+            best['potw_peak_final_stats'] = _peak_diamond_best['finals']
+            best['potw_peak_stats90'] = _peak_diamond_best['stats90']
+            best['potw_peak_stats80'] = _peak_diamond_best['stats80']
+            best['potw_peak_booster'] = _peak_diamond_best['booster']
         return best
     except Exception:
         return None
