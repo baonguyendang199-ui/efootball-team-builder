@@ -2609,27 +2609,22 @@ def render_tab_add(df):
             if 'add_mode' not in st.session_state:
                 st.session_state.add_mode = 'new'
 
-            # Thêm nhanh từ kết quả "Nên lấy thẻ nào": gắn sẵn link vào
-            # Add (thẻ mới) hoặc Upgrade (đã có bản cùng tên+club+nation+league)
-            # rồi mở luôn preview. Xử lý trước khi radio chế độ được tạo.
+            # Thêm nhanh từ kết quả "Nên lấy thẻ nào": Upgrade chỉ khi
+            # mọi pool mục tiêu được điểm đều đã có bản cũ đóng góp;
+            # có pool mục tiêu mới thì Thêm để giữ cả hai bản.
             _pending_quick = st.session_state.pop('compare_quick_add', None)
             if _pending_quick:
                 if fetch_player_preview_from_pesdb(_pending_quick['url'], _pending_quick.get('sheet_name', '')):
                     if _pending_quick.get('build'):
                         st.session_state['calculator_import_build'] = _pending_quick['build']
                     if _pending_quick.get('is_upgrade') is None:
-                        # Từ Calculator: tự nhận diện upgrade khi kho đã có
-                        # bản cùng tên+club+nation+league (khác ID).
+                        # Từ Calculator: verdict quyết định Thêm/Upgrade
+                        # theo pool mục tiêu mới hay pool đã có bản cũ.
                         _pd = st.session_state.get('add_preview_data') or {}
-                        _dup = df[
-                            (df['Player'].astype(str).str.lower() == str(_pd.get('Player','')).strip().lower()) &
-                            (df['Club'].astype(str) == str(_pd.get('Club',''))) &
-                            (df['Nation'].astype(str) == str(_pd.get('Nation',''))) &
-                            (df['League'].astype(str) == str(_pd.get('League',''))) &
-                            (df['Player ID'].astype(str) != str(_pd.get('Player_ID','')))]
-                        _pending_quick['is_upgrade'] = not _dup.empty
-                        if not _dup.empty:
-                            _pending_quick['sheet_name'] = str(_dup.iloc[0]['Player'])
+                        _qv = st.session_state.get('add_pick_verdict') or {}
+                        _pending_quick['is_upgrade'] = bool(_qv.get('IsUpgrade'))
+                        if _pending_quick['is_upgrade']:
+                            _pending_quick['sheet_name'] = _qv.get('OwnedVersionName') or _pending_quick.get('sheet_name', '')
                     if _pending_quick.get('is_upgrade'):
                         st.session_state.add_mode_radio = "🔄 Upgrade existing player"
                         st.session_state.upgrade_selected_player = _pending_quick['sheet_name']
@@ -2654,7 +2649,7 @@ def render_tab_add(df):
             
             # ========== CHẾ ĐỘ UPGRADE ==========
             if st.session_state.add_mode == 'upgrade':
-                st.info("💡 This mode automatically finds and replaces old cards (same name + Club + Nation + League)")
+                st.info("💡 Upgrade replaces the owned version only when this card serves pools already covered by that version; a new target pool means Add and keep both")
                 
                 # Bước 1: Choose cầu thủ
                 existing_players = sorted(df['Player'].astype(str).unique().tolist())
@@ -2862,15 +2857,14 @@ def render_tab_add(df):
                                 f"<div style='min-height:{168 if r.get('DuplicateReason') and _good4 else 136}px;margin:8px 0'>{_front}</div>",
                                 height=184 if r.get('DuplicateReason') and _good4 else 152, scrolling=False)
                         with _add_col:
-                            # Đã có bản cùng tên+club+nation+league -> Upgrade, chưa có -> Add
-                            _exact_rows = df[
-                                (df['Player'].astype(str).str.lower() == str(r['Player']).strip().lower())
-                                & (df['Club'].astype(str) == str(r['Club']))
-                                & (df['Nation'].astype(str) == str(r['Nation']))
-                                & (df['League'].astype(str) == str(r['League']))
-                            ]
-                            _is_upgrade = not _exact_rows.empty
-                            _sheet_name = str(_exact_rows.iloc[0]['Player']) if _is_upgrade else ''
+                            # Verdict quyết định: pool mục tiêu mới -> Thêm
+                            # (giữ bản cũ), mọi pool được điểm đã có bản
+                            # cũ đóng góp -> Upgrade (thay bản cũ). Ronaldo
+                            # khác club/league nhưng Portugal đã có bản cũ
+                            # nên Upgrade; Messi sang club mục tiêu mới
+                            # thì Thêm để giữ cả hai.
+                            _is_upgrade = bool(r.get('IsUpgrade'))
+                            _sheet_name = str(r.get('OwnedVersionName') or '') if _is_upgrade else ''
                             def _queue_quick_add(_url=r.get('URL', ''), _up=_is_upgrade, _name=_sheet_name):
                                 st.session_state.compare_quick_add = {
                                     'url': _url, 'is_upgrade': _up, 'sheet_name': _name,
@@ -3461,12 +3455,15 @@ def render_tab_add(df):
                         player_type_norm = normalize_player_type(player_type)
                         # CHẾ ĐỘ UPGRADE
                         if st.session_state.add_mode == 'upgrade':
+                            _other_ids = {str(x).strip() for x in (data.get('Other Version IDs') or []) if str(x).strip()}
+                            _selected_name = st.session_state.get('upgrade_selected_player', '')
                             matching_cards = df[
-                                (df['Player'] == player_name) &
-                                (df['Club'].astype(str) == club) &
-                                (df['Nation'].astype(str) == nation) &
-                                (df['League'].astype(str) == league)
-                            ]
+                                df['Player ID'].astype(str).str.strip().isin(_other_ids)
+                            ] if _other_ids else df.iloc[0:0]
+                            if matching_cards.empty and _selected_name:
+                                matching_cards = df[df['Player'].astype(str) == str(_selected_name)]
+                            if matching_cards.empty:
+                                matching_cards = df[df['Player'].astype(str).str.lower() == str(player_name).strip().lower()]
                             
                             new_df = df.copy()
                             
@@ -3475,6 +3472,10 @@ def render_tab_add(df):
                                 old_rating = matching_cards.iloc[0]['Rating']
                                 old_type = matching_cards.iloc[0]['Player Type']
                                 
+                                new_df.at[old_idx, 'Player'] = player_name
+                                new_df.at[old_idx, 'Club'] = club
+                                new_df.at[old_idx, 'Nation'] = nation
+                                new_df.at[old_idx, 'League'] = league
                                 new_df.at[old_idx, 'Rating'] = int(rating)
                                 new_df.at[old_idx, 'Position'] = position
                                 new_df.at[old_idx, 'Position Style'] = position_style
@@ -3521,7 +3522,7 @@ def render_tab_add(df):
                                 except Exception as e:
                                     st.error(f"❌ Error: {e}")
                             else:
-                                st.warning(f"⚠️ No existing card found with this Club/Nation/League")
+                                st.warning("⚠️ No owned version found to upgrade")
                                 st.info("💡 Will add a new version instead of upgrading")
                                 
                                 new_player = {
@@ -3703,6 +3704,7 @@ def render_tab_calculator(df):
         _calc_value = efootball_run_component(
             players=_calculator_players,
             owned=_owned_index,
+            targets={'club': list(target_clubs), 'nation': list(target_nations), 'league': list(target_leagues)},
             proxy_result=st.session_state.get('calculator_proxy_result'),
             key="efootball_run",
         )
