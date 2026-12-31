@@ -21,6 +21,7 @@ from ef_data import (
 
 # Marker for Streamlit stale-module guard in app.py.
 ACTUAL_SQUAD_DEPTH_LOGIC = True
+BALANCED_SQUAD_LOGIC = True
 
 # --- CONFIG ---
 MAX_SQUAD_SIZE = 23
@@ -470,6 +471,158 @@ def _formation_preference_weight(positions):
     if counts['LMF'] + counts['RMF'] > 0:
         weight += WIDE_MIDFIELD_WEIGHT
     return weight
+
+
+# Team balance is a lexicographic tie-break AFTER the mode objective
+# (filled XI -> XI objective -> bench count/objective inside a
+# formation; formation preference remains above bench across shapes).  It is never a
+# penalty that can trade away rating/objective.  Coverage counts every
+# selected card that can play a position (primary or secondary), with
+# capped marginal weights: reaching the defensive targets
+# GK2/LB3/CB4/RB3/DMF2 is worth much more than adding yet another
+# AMF/CF, and counts beyond each cap earn nothing.  Primary-position
+# coverage and defensive bench replacements add smaller capped terms,
+# so a versatile bench defender beats a fifth central attacker when
+# the objective totals are exactly equal.
+BALANCE_COVERAGE_WEIGHTS = {
+    'GK': (10.0, 24.0),
+    'LB': (5.0, 10.0, 16.0),
+    'CB': (5.0, 10.0, 18.0, 14.0),
+    'RB': (5.0, 10.0, 16.0),
+    'DMF': (7.0, 20.0),
+    'CMF': (4.0, 8.0, 10.0),
+    'LMF': (4.0, 9.0),
+    'AMF': (4.0, 7.0, 8.0),
+    'RMF': (4.0, 9.0),
+    'LWF': (4.0, 9.0),
+    'SS': (4.0, 7.0, 8.0),
+    'RWF': (4.0, 9.0),
+    'CF': (4.0, 7.0, 10.0, 8.0),
+}
+BALANCE_PRIMARY_FACTOR = 0.35
+BALANCE_BENCH_DEFENSIVE_WEIGHTS = {
+    'GK': (22.0,),
+    'LB': (10.0, 5.0),
+    'CB': (12.0, 9.0, 4.0),
+    'RB': (10.0, 5.0),
+    'DMF': (12.0, 6.0),
+}
+
+
+def _balance_score_from_counts(coverage, primary_counts, bench_defensive):
+    score = 0.0
+    for position, weights in BALANCE_COVERAGE_WEIGHTS.items():
+        count = int(coverage.get(position, 0) or 0)
+        score += sum(weights[:count])
+        primary_count = int(primary_counts.get(position, 0) or 0)
+        score += BALANCE_PRIMARY_FACTOR * sum(weights[:primary_count])
+    for position, weights in BALANCE_BENCH_DEFENSIVE_WEIGHTS.items():
+        count = int(bench_defensive.get(position, 0) or 0)
+        score += sum(weights[:count])
+    return score
+
+
+def _candidate_balance(candidates, starters, bench):
+    """Balance score + coverage for a solver solution."""
+    selected = [idx for idx in starters if idx is not None] + list(bench)
+    coverage = {position: 0 for position in POSITION_ORDER}
+    primary_counts = {position: 0 for position in POSITION_ORDER}
+    bench_defensive = {position: 0 for position in BALANCE_BENCH_DEFENSIVE_WEIGHTS}
+    for cand_idx in selected:
+        cand = candidates[cand_idx]
+        for position in cand.get('eligible', set()):
+            if position in coverage:
+                coverage[position] += 1
+        if cand.get('primary') in primary_counts:
+            primary_counts[cand['primary']] += 1
+    for cand_idx in bench:
+        for position in candidates[cand_idx].get('eligible', set()):
+            if position in bench_defensive:
+                bench_defensive[position] += 1
+    return (
+        _balance_score_from_counts(coverage, primary_counts, bench_defensive),
+        coverage,
+    )
+
+
+def _squad_balance_score(squad):
+    """Balance score of a built squad (starters + bench, primary+secondary)."""
+    coverage = {position: 0 for position in POSITION_ORDER}
+    primary_counts = {position: 0 for position in POSITION_ORDER}
+    bench_defensive = {position: 0 for position in BALANCE_BENCH_DEFENSIVE_WEIGHTS}
+    for player in squad or []:
+        if not player.get('Player') or player.get('Player') == '---':
+            continue
+        data = player.get('Data', {}) or {}
+        primary = str(
+            data.get('Position') or player.get('Real_Position')
+            or player.get('Position', '')
+        ).strip().upper()
+        eligible = {primary, *_parse_secondary_positions(
+            data.get('Secondary Positions', ''))}
+        for position in eligible:
+            if position in coverage:
+                coverage[position] += 1
+            if not player.get('Is_Starter') and position in bench_defensive:
+                bench_defensive[position] += 1
+        if primary in primary_counts:
+            primary_counts[primary] += 1
+    return _balance_score_from_counts(
+        coverage, primary_counts, bench_defensive)
+
+
+def _balance_variable_specs(candidates, variables, selected_var_by_candidate=None):
+    """Auxiliary capped-coverage variables for the exact MILP.
+
+    Each spec is one threshold level (e.g. third CB-capable player).
+    Its binary variable may be 1 only when at least ``level`` selected
+    cards cover the position; maximising the weighted sum therefore
+    maximises exactly the capped balance score above.
+    """
+    selected_vars = {}
+    bench_vars = {}
+    for var_idx, (kind, cand_idx, _slot_idx) in enumerate(variables):
+        if selected_var_by_candidate is None:
+            selected_vars.setdefault(cand_idx, []).append(var_idx)
+        if kind == 'bench':
+            bench_vars.setdefault(cand_idx, []).append(var_idx)
+    if selected_var_by_candidate is not None:
+        selected_vars = {
+            cand_idx: [var_idx]
+            for cand_idx, var_idx in selected_var_by_candidate.items()
+        }
+    specs = []
+    for position, weights in BALANCE_COVERAGE_WEIGHTS.items():
+        eligible_vars = [
+            var_idx
+            for cand_idx, cand in enumerate(candidates)
+            if position in cand.get('eligible', set())
+            for var_idx in selected_vars.get(cand_idx, [])
+        ]
+        primary_vars = [
+            var_idx
+            for cand_idx, cand in enumerate(candidates)
+            if cand.get('primary') == position
+            for var_idx in selected_vars.get(cand_idx, [])
+        ]
+        for level, weight in enumerate(weights, start=1):
+            if eligible_vars:
+                specs.append((eligible_vars, level, weight))
+            if primary_vars:
+                specs.append((
+                    primary_vars, level,
+                    weight * BALANCE_PRIMARY_FACTOR))
+    for position, weights in BALANCE_BENCH_DEFENSIVE_WEIGHTS.items():
+        defensive_bench_vars = [
+            var_idx
+            for cand_idx, cand in enumerate(candidates)
+            if position in cand.get('eligible', set())
+            for var_idx in bench_vars.get(cand_idx, [])
+        ]
+        for level, weight in enumerate(weights, start=1):
+            if defensive_bench_vars:
+                specs.append((defensive_bench_vars, level, weight))
+    return specs
 
 
 def _formation_line_counts(positions):
@@ -1085,7 +1238,30 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
         bench.append(player)
 
     starters = _prefer_higher_rated_strikers_at_cf(starters, required_positions, designations=designations)
-    return starters + bench
+    result_squad = starters + bench
+
+    # Reassignment must not undo the solver's balance tie-break when
+    # it does not improve the XI objective: promoting the only bench
+    # defender into an equal-objective XI would thin bench coverage.
+    def _xi_objective(players):
+        valid = [player for player in players
+                 if player.get('Is_Starter')
+                 and player.get('Player') != '---']
+        if sort_mode == 'random':
+            total = sum(float(player.get('Score', 0) or 0) for player in valid)
+        else:
+            total = sum(
+                _squad_objective_score(
+                    player.get('Data', {}), sort_mode,
+                    float(player.get('Rating', 0) or 0))
+                for player in valid)
+        return (-(len(required_positions) - len(valid)), total)
+
+    if (_xi_objective(result_squad) == _xi_objective(squad)
+            and _squad_balance_score(result_squad)
+            < _squad_balance_score(squad) - 1e-9):
+        return squad
+    return result_squad
 
 
 def _pool_eligible_positions(df, filter_col=None, filter_val=None):
@@ -1572,21 +1748,15 @@ def _united_nations_candidates(pool_df, rating_values=None):
     return candidates
 
 
-def _solve_united_nations_assignment(candidates, required_positions, bench_slots=12, designations=None):
+def _solve_united_nations_assignment(candidates, required_positions, bench_slots=12, designations=None, objective_only=False):
     """Exact United Nations XI + bench for one formation.
 
-    Binary programme (HiGHS via scipy.optimize.milp): one variable per
-    card/starter-slot edge and per card/bench place, constrained by at
-    most one selected card per nation, at most one card per player,
-    one player per starter slot, ``bench_slots`` bench places and at
-    most one primary-GK on the bench (bench cards must fit a formation
-    position, the standing strict-fit rule).
-
-    Objective is lexicographic by coefficient scale: a starter rating
-    point outweighs the whole bench, a bench rating point outweighs
-    every sub-point tie-break (natural position, primary-CF at SS,
-    Epic). So the result maximises the XI total first, then the bench
-    total, with any card of a nation allowed to be the representative.
+    Two lexicographic MILP stages.  Stage 1 maximises filled starters,
+    XI rating, bench count and bench rating.  Stage 2 fixes those four
+    totals exactly and maximises capped team balance, then the old
+    natural-position/Epic tie-breaks.  Balance therefore cannot trade
+    away a rating point.  Constraints include one card per nation and
+    per player, strict-fit bench and at most one bench GK.
     """
     from scipy.optimize import Bounds, LinearConstraint, milp
     from scipy.sparse import coo_matrix
@@ -1595,8 +1765,9 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
     if designation_map is None:
         return None
     formation_positions = set(required_positions)
-    variables = []  # (kind, candidate index, slot index or -1)
-    coefficients = []
+    variables = []
+    stage1_coefficients = []
+    stage2_coefficients = []
     for cand_idx, cand in enumerate(candidates):
         designation = designation_map.get(cand_idx)
         for slot_idx, required in enumerate(required_positions):
@@ -1607,50 +1778,63 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
                     continue
             elif required not in cand['eligible']:
                 continue
-            if True:
-                bonus = _position_assignment_bonus(
-                    cand['primary'], cand['secondary'], required)
-                variables.append(('starter', cand_idx, slot_idx))
-                coefficients.append(
-                    -(cand['rating'] * 1_000_000
-                      + round(bonus * 100_000)
-                      + (1 if cand['epic'] else 0))
-                )
+            bonus = _position_assignment_bonus(
+                cand['primary'], cand['secondary'], required)
+            variables.append(('starter', cand_idx, slot_idx))
+            stage1_coefficients.append(
+                -(10_000_000_000_000 + cand['rating'] * 10_000_000))
+            stage2_coefficients.append(-(
+                bonus * 100 + (1 if cand['epic'] else 0)))
         if designation and designation['role'] == 'starter':
             pass
         elif (designation and designation['role'] == 'bench') or (
                 cand['eligible'] & formation_positions):
             variables.append(('bench', cand_idx, -1))
-            coefficients.append(
-                -(cand['rating'] * 1_000
-                  + (10 if cand['primary'] in formation_positions else 0)
-                  + (1 if cand['epic'] else 0))
-            )
+            stage1_coefficients.append(-(600_000 + cand['rating']))
+            stage2_coefficients.append(-(
+                (10 if cand['primary'] in formation_positions else 0)
+                + (1 if cand['epic'] else 0)))
     if not variables:
         return None
 
-    constraint_rows = []
-    constraint_cols = []
-    lower_bounds = []
-    upper_bounds = []
+    edge_count = len(variables)
+    # One selected-card variable per candidate keeps capped-coverage
+    # constraints sparse (candidate x position) instead of repeating
+    # every starter/bench edge in every threshold constraint.
+    selected_var_by_candidate = {}
+    if not objective_only:
+        for cand_idx in range(len(candidates)):
+            selected_var_by_candidate[cand_idx] = len(variables)
+            variables.append(('selected', cand_idx, -1))
+            stage1_coefficients.append(0.0)
+            stage2_coefficients.append(0.0)
+    balance_specs = (
+        [] if objective_only else _balance_variable_specs(
+            candidates, variables[:edge_count], selected_var_by_candidate))
+    balance_var_start = len(variables)
+    for _var_indices, _level, weight in balance_specs:
+        variables.append(('balance', -1, -1))
+        stage1_coefficients.append(0.0)
+        stage2_coefficients.append(-weight * 10_000)
 
-    def add_constraint(var_indices, upper, lower=-np.inf):
-        if not var_indices:
+    constraint_rows, constraint_cols, constraint_values = [], [], []
+    lower_bounds, upper_bounds = [], []
+
+    def add_constraint(terms, upper, lower=-np.inf):
+        if not terms:
             return False
         row_idx = len(upper_bounds)
-        for var_idx in var_indices:
+        for var_idx, value in terms:
             constraint_rows.append(row_idx)
             constraint_cols.append(var_idx)
+            constraint_values.append(float(value))
         lower_bounds.append(float(lower))
         upper_bounds.append(float(upper))
         return True
 
-    by_nation = {}
-    by_player = {}
-    by_slot = {}
-    bench_vars = []
-    bench_gk_vars = []
-    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+    by_nation, by_player, by_slot = {}, {}, {}
+    bench_vars, bench_gk_vars = [], []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables[:edge_count]):
         cand = candidates[cand_idx]
         by_nation.setdefault(cand['nation'], []).append(var_idx)
         if cand['player']:
@@ -1661,84 +1845,137 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
             bench_vars.append(var_idx)
             if cand['primary'] == 'GK':
                 bench_gk_vars.append(var_idx)
-
     for var_indices in by_nation.values():
-        add_constraint(var_indices, 1)
+        add_constraint([(idx, 1) for idx in var_indices], 1)
     for var_indices in by_player.values():
-        add_constraint(var_indices, 1)
+        add_constraint([(idx, 1) for idx in var_indices], 1)
     for var_indices in by_slot.values():
-        add_constraint(var_indices, 1)
+        add_constraint([(idx, 1) for idx in var_indices], 1)
     designated_bench_count = sum(
         1 for designation in designation_map.values()
         if designation['role'] == 'bench')
     if bench_vars:
         add_constraint(
-            bench_vars,
+            [(idx, 1) for idx in bench_vars],
             bench_slots if bench_slots else designated_bench_count)
     if bench_gk_vars:
-        add_constraint(bench_gk_vars, 1)
+        add_constraint([(idx, 1) for idx in bench_gk_vars], 1)
     for cand_idx, designation in designation_map.items():
         forced = [
-            var_idx for var_idx, (kind, var_cand, slot_idx) in enumerate(variables)
+            var_idx for var_idx, (kind, var_cand, slot_idx)
+            in enumerate(variables[:edge_count])
             if var_cand == cand_idx and (
                 (designation['role'] == 'bench' and kind == 'bench')
                 or (designation['role'] == 'starter' and kind == 'starter'
                     and required_positions[slot_idx] == designation['position']))
         ]
-        if not add_constraint(forced, 1, lower=1):
+        if not add_constraint([(idx, 1) for idx in forced], 1, lower=1):
             return None
+    if selected_var_by_candidate:
+        edges_by_candidate = {}
+        for var_idx, (_kind, cand_idx, _slot_idx) in enumerate(variables[:edge_count]):
+            edges_by_candidate.setdefault(cand_idx, []).append(var_idx)
+        for cand_idx, selected_var in selected_var_by_candidate.items():
+            add_constraint(
+                [(selected_var, 1)]
+                + [(idx, -1) for idx in edges_by_candidate.get(cand_idx, [])],
+                0, lower=0)
+    for spec_idx, (var_indices, level, _weight) in enumerate(balance_specs):
+        add_constraint(
+            [(idx, 1) for idx in var_indices]
+            + [(balance_var_start + spec_idx, -level)],
+            np.inf, lower=0)
 
-    matrix = coo_matrix(
-        ([1.0] * len(constraint_rows), (constraint_rows, constraint_cols)),
-        shape=(len(upper_bounds), len(variables)),
-    )
-    result = milp(
-        c=np.array(coefficients, dtype=float),
-        integrality=np.ones(len(variables)),
-        bounds=Bounds(0, 1),
-        constraints=LinearConstraint(
-            matrix, lb=np.array(lower_bounds, dtype=float),
-            ub=np.array(upper_bounds, dtype=float)),
-    )
+    def run_milp(coefficients, extra_rows=()):
+        rows = list(constraint_rows)
+        cols = list(constraint_cols)
+        values = list(constraint_values)
+        lower = list(lower_bounds)
+        upper = list(upper_bounds)
+        for terms, lo, hi in extra_rows:
+            row_idx = len(upper)
+            for var_idx, value in terms:
+                rows.append(row_idx)
+                cols.append(var_idx)
+                values.append(float(value))
+            lower.append(float(lo))
+            upper.append(float(hi))
+        matrix = coo_matrix(
+            (values, (rows, cols)), shape=(len(upper), len(variables)))
+        return milp(
+            c=np.array(coefficients, dtype=float),
+            integrality=np.ones(len(variables)),
+            bounds=Bounds(0, 1),
+            constraints=LinearConstraint(
+                matrix, lb=np.array(lower, dtype=float),
+                ub=np.array(upper, dtype=float)),
+        )
+
+    def parse_result(result):
+        starters = [None] * len(required_positions)
+        bench = []
+        for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables[:edge_count]):
+            if result.x[var_idx] < 0.5:
+                continue
+            if kind == 'starter':
+                starters[slot_idx] = cand_idx
+            else:
+                bench.append(cand_idx)
+        bench.sort(key=lambda idx: (-candidates[idx]['rating'], candidates[idx]['player']))
+        return starters, bench
+
+    result = run_milp(stage1_coefficients)
     if not result.success or result.x is None:
         return None
+    starters, bench = parse_result(result)
+    if not objective_only:
+        starter_vars = [
+            idx for idx, (kind, _cand, _slot) in enumerate(variables[:edge_count])
+            if kind == 'starter']
+        bench_edge_vars = [
+            idx for idx, (kind, _cand, _slot) in enumerate(variables[:edge_count])
+            if kind == 'bench']
+        xi_total = sum(candidates[i]['rating'] for i in starters if i is not None)
+        bench_total = sum(candidates[i]['rating'] for i in bench)
+        extra_rows = [
+            ([(idx, 1) for idx in starter_vars],
+             sum(i is not None for i in starters),
+             sum(i is not None for i in starters)),
+            ([(idx, candidates[variables[idx][1]]['rating'])
+              for idx in starter_vars], xi_total - 1e-6, xi_total + 1e-6),
+            ([(idx, 1) for idx in bench_edge_vars], len(bench), len(bench)),
+            ([(idx, candidates[variables[idx][1]]['rating'])
+              for idx in bench_edge_vars],
+             bench_total - 1e-6, bench_total + 1e-6),
+        ]
+        balanced_result = run_milp(stage2_coefficients, extra_rows)
+        if balanced_result.success and balanced_result.x is not None:
+            starters, bench = parse_result(balanced_result)
 
-    starters = [None] * len(required_positions)
-    bench = []
-    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
-        if result.x[var_idx] < 0.5:
-            continue
-        if kind == 'starter':
-            starters[slot_idx] = cand_idx
-        else:
-            bench.append(cand_idx)
-    bench.sort(key=lambda idx: (-candidates[idx]['rating'], candidates[idx]['player']))
-
+    balance_score, coverage = _candidate_balance(candidates, starters, bench)
     return {
         'starters': starters,
         'bench': bench,
         'missing': sum(1 for cand_idx in starters if cand_idx is None),
         'xi_total': sum(
             candidates[cand_idx]['rating']
-            for cand_idx in starters if cand_idx is not None
-        ),
+            for cand_idx in starters if cand_idx is not None),
         'bench_total': sum(candidates[cand_idx]['rating'] for cand_idx in bench),
+        'balance_score': balance_score,
+        'coverage': coverage,
         'primary_bonus': sum(
             _position_assignment_bonus(
                 candidates[cand_idx]['primary'],
                 candidates[cand_idx]['secondary'],
-                required_positions[slot_idx],
-            )
+                required_positions[slot_idx])
             for slot_idx, cand_idx in enumerate(starters)
-            if cand_idx is not None
-        ),
+            if cand_idx is not None),
         'cf_primary_at_amf': sum(
             1 for slot_idx, cand_idx in enumerate(starters)
             if cand_idx is not None
             and required_positions[slot_idx] == 'AMF'
             and candidates[cand_idx]['primary'] == 'CF'
-            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']
-        ),
+            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']),
     }
 
 
@@ -1783,16 +2020,17 @@ def _squad_candidates(pool_df, sort_mode, rating_values=None):
 
 
 def _solve_squad_assignment(candidates, required_positions, sort_mode,
-                            bench_slots=12, designations=None):
-    """Exact XI (+ bench) assignment maximising the mode objective.
+                            bench_slots=12, designations=None,
+                            objective_only=False):
+    """Exact XI (+ bench) assignment for one formation.
 
-    Lexicographic by coefficient scale: fill starter slots, then XI
-    primary objective, then bench primary objective, then rating
-    tie-breaks and natural-position bonus. Constraints: one card per
-    player, one player per slot, bench cards must fit a formation
-    position (strict fit), at most one bench GK, and the standing
-    bench-CB cap in Height/Weight modes. No diversity/fit bonuses are
-    added to the objective.
+    Two lexicographic MILP stages: stage 1 maximises filled starters,
+    XI mode objective, bench count and bench mode objective; stage 2
+    fixes those totals exactly and maximises capped team balance,
+    then rating/Barcelona/Epic/natural-position tie-breaks.  Balance
+    can therefore never sacrifice the mode objective.  Random mode
+    keeps its random objective in stage 1 and balance only breaks
+    exact random-score ties in stage 2.
     """
     from scipy.optimize import Bounds, LinearConstraint, milp
     from scipy.sparse import coo_matrix
@@ -1802,7 +2040,8 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
         return None
     formation_positions = set(required_positions)
     variables = []
-    coefficients = []
+    stage1_coefficients = []
+    stage2_coefficients = []
     for cand_idx, cand in enumerate(candidates):
         designation = designation_map.get(cand_idx)
         for slot_idx, required in enumerate(required_positions):
@@ -1813,44 +2052,74 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
                     continue
             elif required not in cand['eligible']:
                 continue
-            if True:
-                variables.append(('starter', cand_idx, slot_idx))
-                coefficients.append(-(
-                    100_000_000_000
-                    + cand['score'] * 100_000_000
-                    + cand['secondary_score'] * 10
-                    + _position_assignment_bonus(
-                        cand['primary'], cand['secondary'], required)
-                ))
+            bonus = _position_assignment_bonus(
+                cand['primary'], cand['secondary'], required)
+            variables.append(('starter', cand_idx, slot_idx))
+            if sort_mode == 'random':
+                stage1_coefficients.append(-(
+                    100_000_000_000 + cand['score'] * 100_000_000
+                    + cand['secondary_score'] * 10 + bonus))
+            else:
+                stage1_coefficients.append(-(
+                    10_000_000_000_000 + cand['score'] * 10_000_000))
+            stage2_coefficients.append(-(
+                cand['secondary_score'] + bonus * 100))
         if designation and designation['role'] == 'starter':
             pass
         elif (designation and designation['role'] == 'bench') or (
                 bench_slots and cand['eligible'] & formation_positions):
             variables.append(('bench', cand_idx, -1))
-            coefficients.append(-(
-                2_000_000
-                + cand['score'] * 100
-                + cand['secondary_score'] * 0.01
-                + (0.001 if cand['primary'] in formation_positions else 0.0)
-            ))
+            if sort_mode == 'random':
+                stage1_coefficients.append(-(
+                    2_000_000 + cand['score'] * 100
+                    + cand['secondary_score'] * 0.01
+                    + (0.001 if cand['primary'] in formation_positions else 0.0)))
+            else:
+                stage1_coefficients.append(-(600_000 + cand['score']))
+            stage2_coefficients.append(-(
+                cand['secondary_score'] * 0.01
+                + (0.001 if cand['primary'] in formation_positions else 0.0)))
     if not variables:
         return None
 
-    constraint_rows, constraint_cols = [], []
+    edge_count = len(variables)
+    # One selected-card variable per candidate keeps capped-coverage
+    # constraints sparse (candidate x position) instead of repeating
+    # every starter/bench edge in every threshold constraint.
+    selected_var_by_candidate = {}
+    if not objective_only:
+        for cand_idx in range(len(candidates)):
+            selected_var_by_candidate[cand_idx] = len(variables)
+            variables.append(('selected', cand_idx, -1))
+            stage1_coefficients.append(0.0)
+            stage2_coefficients.append(0.0)
+    balance_specs = (
+        [] if objective_only else _balance_variable_specs(
+            candidates, variables[:edge_count], selected_var_by_candidate))
+    balance_var_start = len(variables)
+    for _var_indices, _level, weight in balance_specs:
+        variables.append(('balance', -1, -1))
+        stage1_coefficients.append(0.0)
+        stage2_coefficients.append(-weight * 10_000)
+
+    constraint_rows, constraint_cols, constraint_values = [], [], []
     lower_bounds, upper_bounds = [], []
 
-    def add_constraint(var_indices, upper, lower=-np.inf):
-        if not var_indices:
+    def add_constraint(terms, upper, lower=-np.inf):
+        if not terms:
             return False
         row_idx = len(upper_bounds)
-        constraint_rows.extend([row_idx] * len(var_indices))
-        constraint_cols.extend(var_indices)
+        for var_idx, value in terms:
+            constraint_rows.append(row_idx)
+            constraint_cols.append(var_idx)
+            constraint_values.append(float(value))
         lower_bounds.append(float(lower))
         upper_bounds.append(float(upper))
         return True
 
-    by_player, by_slot, bench_vars, bench_gk_vars, bench_cb_vars = {}, {}, [], [], []
-    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
+    by_player, by_slot = {}, {}
+    bench_vars, bench_gk_vars, bench_cb_vars = [], [], []
+    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables[:edge_count]):
         cand = candidates[cand_idx]
         if cand['player']:
             by_player.setdefault(cand['player'], []).append(var_idx)
@@ -1863,86 +2132,141 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
             if cand['primary'] == 'CB':
                 bench_cb_vars.append(var_idx)
     for var_indices in by_player.values():
-        add_constraint(var_indices, 1)
+        add_constraint([(idx, 1) for idx in var_indices], 1)
     for var_indices in by_slot.values():
-        add_constraint(var_indices, 1)
+        add_constraint([(idx, 1) for idx in var_indices], 1)
     designated_bench_count = sum(
         1 for designation in designation_map.values()
         if designation['role'] == 'bench')
     if bench_vars:
-        # bench_slots=0 is XI-only preselection: only forced designated
-        # bench cards may occupy a bench variable there.
         add_constraint(
-            bench_vars,
+            [(idx, 1) for idx in bench_vars],
             bench_slots if bench_slots else designated_bench_count)
-        add_constraint(bench_gk_vars, 1)
+        add_constraint([(idx, 1) for idx in bench_gk_vars], 1)
         if any(key in sort_mode for key in ('height', 'weight')):
             add_constraint(
-                bench_cb_vars,
-                3 if required_positions.count('CB') >= 3 else 2,
-            )
+                [(idx, 1) for idx in bench_cb_vars],
+                3 if required_positions.count('CB') >= 3 else 2)
     for cand_idx, designation in designation_map.items():
         forced = [
-            var_idx for var_idx, (kind, var_cand, slot_idx) in enumerate(variables)
+            var_idx for var_idx, (kind, var_cand, slot_idx)
+            in enumerate(variables[:edge_count])
             if var_cand == cand_idx and (
                 (designation['role'] == 'bench' and kind == 'bench')
                 or (designation['role'] == 'starter' and kind == 'starter'
                     and required_positions[slot_idx] == designation['position']))
         ]
-        if not add_constraint(forced, 1, lower=1):
+        if not add_constraint([(idx, 1) for idx in forced], 1, lower=1):
             return None
+    if selected_var_by_candidate:
+        edges_by_candidate = {}
+        for var_idx, (_kind, cand_idx, _slot_idx) in enumerate(variables[:edge_count]):
+            edges_by_candidate.setdefault(cand_idx, []).append(var_idx)
+        for cand_idx, selected_var in selected_var_by_candidate.items():
+            add_constraint(
+                [(selected_var, 1)]
+                + [(idx, -1) for idx in edges_by_candidate.get(cand_idx, [])],
+                0, lower=0)
+    for spec_idx, (var_indices, level, _weight) in enumerate(balance_specs):
+        add_constraint(
+            [(idx, 1) for idx in var_indices]
+            + [(balance_var_start + spec_idx, -level)],
+            np.inf, lower=0)
 
-    matrix = coo_matrix(
-        ([1.0] * len(constraint_rows), (constraint_rows, constraint_cols)),
-        shape=(len(upper_bounds), len(variables)),
-    )
-    result = milp(
-        c=np.array(coefficients, dtype=float),
-        integrality=np.ones(len(variables)),
-        bounds=Bounds(0, 1),
-        constraints=LinearConstraint(
-            matrix, lb=np.array(lower_bounds, dtype=float),
-            ub=np.array(upper_bounds, dtype=float)),
-    )
+    def run_milp(coefficients, extra_rows=()):
+        rows = list(constraint_rows)
+        cols = list(constraint_cols)
+        values = list(constraint_values)
+        lower = list(lower_bounds)
+        upper = list(upper_bounds)
+        for terms, lo, hi in extra_rows:
+            row_idx = len(upper)
+            for var_idx, value in terms:
+                rows.append(row_idx)
+                cols.append(var_idx)
+                values.append(float(value))
+            lower.append(float(lo))
+            upper.append(float(hi))
+        matrix = coo_matrix(
+            (values, (rows, cols)), shape=(len(upper), len(variables)))
+        return milp(
+            c=np.array(coefficients, dtype=float),
+            integrality=np.ones(len(variables)),
+            bounds=Bounds(0, 1),
+            constraints=LinearConstraint(
+                matrix, lb=np.array(lower, dtype=float),
+                ub=np.array(upper, dtype=float)),
+        )
+
+    def parse_result(result):
+        starters = [None] * len(required_positions)
+        bench = []
+        for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables[:edge_count]):
+            if result.x[var_idx] < 0.5:
+                continue
+            if kind == 'starter':
+                starters[slot_idx] = cand_idx
+            else:
+                bench.append(cand_idx)
+        bench.sort(key=lambda idx: (-candidates[idx]['score'],
+                                    -candidates[idx]['rating'],
+                                    candidates[idx]['player']))
+        return starters, bench
+
+    result = run_milp(stage1_coefficients)
     if not result.success or result.x is None:
         return None
+    starters, bench = parse_result(result)
+    if not objective_only:
+        starter_vars = [
+            idx for idx, (kind, _cand, _slot) in enumerate(variables[:edge_count])
+            if kind == 'starter']
+        bench_edge_vars = [
+            idx for idx, (kind, _cand, _slot) in enumerate(variables[:edge_count])
+            if kind == 'bench']
+        xi_score = sum(candidates[i]['score'] for i in starters if i is not None)
+        bench_score = sum(candidates[i]['score'] for i in bench)
+        tolerance = 1e-7 if sort_mode == 'random' else 1e-6
+        extra_rows = [
+            ([(idx, 1) for idx in starter_vars],
+             sum(i is not None for i in starters),
+             sum(i is not None for i in starters)),
+            ([(idx, candidates[variables[idx][1]]['score'])
+              for idx in starter_vars],
+             xi_score - tolerance, xi_score + tolerance),
+            ([(idx, 1) for idx in bench_edge_vars], len(bench), len(bench)),
+            ([(idx, candidates[variables[idx][1]]['score'])
+              for idx in bench_edge_vars],
+             bench_score - tolerance, bench_score + tolerance),
+        ]
+        balanced_result = run_milp(stage2_coefficients, extra_rows)
+        if balanced_result.success and balanced_result.x is not None:
+            starters, bench = parse_result(balanced_result)
 
-    starters = [None] * len(required_positions)
-    bench = []
-    for var_idx, (kind, cand_idx, slot_idx) in enumerate(variables):
-        if result.x[var_idx] < 0.5:
-            continue
-        if kind == 'starter':
-            starters[slot_idx] = cand_idx
-        else:
-            bench.append(cand_idx)
-    bench.sort(key=lambda idx: (-candidates[idx]['score'],
-                                -candidates[idx]['rating'],
-                                candidates[idx]['player']))
+    balance_score, coverage = _candidate_balance(candidates, starters, bench)
     return {
         'starters': starters,
         'bench': bench,
         'missing': sum(1 for cand_idx in starters if cand_idx is None),
         'xi_score': sum(candidates[i]['score'] for i in starters if i is not None),
         'bench_score': sum(candidates[i]['score'] for i in bench),
+        'balance_score': balance_score,
+        'coverage': coverage,
         'secondary_score': sum(
             candidates[i]['secondary_score'] for i in starters if i is not None),
         'primary_bonus': sum(
             _position_assignment_bonus(
                 candidates[cand_idx]['primary'],
                 candidates[cand_idx]['secondary'],
-                required_positions[slot_idx],
-            )
+                required_positions[slot_idx])
             for slot_idx, cand_idx in enumerate(starters)
-            if cand_idx is not None
-        ),
+            if cand_idx is not None),
         'cf_primary_at_amf': sum(
             1 for slot_idx, cand_idx in enumerate(starters)
             if cand_idx is not None
             and required_positions[slot_idx] == 'AMF'
             and candidates[cand_idx]['primary'] == 'CF'
-            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']
-        ),
+            and {'SS', 'AMF'} <= candidates[cand_idx]['secondary']),
     }
 
 
@@ -2106,6 +2430,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
                  and p.get('Player') == '---'),
             primary_total(starters),
             primary_total(bench),
+            _squad_balance_score(squad),
             sum(float(p.get('Rating', 0) or 0) for p in starters),
             sum(float(p.get('Rating', 0) or 0) for p in bench),
         )
@@ -2126,14 +2451,15 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             candidates = _united_nations_candidates(
                 pool_df, rating_values=pool_df['_build_rating'].to_numpy())
             solution = _solve_united_nations_assignment(
-                candidates, required_positions, designations=designations)
+                candidates, required_positions, designations=designations,
+                objective_only=True)
             for cand in candidates:
                 cand['score'] = cand['rating']
         else:
             candidates = _squad_candidates(pool_df, sort_mode)
             solution = _solve_squad_assignment(
                 candidates, required_positions, sort_mode,
-                designations=designations)
+                designations=designations, objective_only=True)
         if solution is None:
             break
         squad = squad_from_solution(candidates, solution)
@@ -2161,20 +2487,52 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
 
     if not best_squad:
         return []
+
+    # One balance-stage solve at the best squad's actual booster
+    # depths.  Stage 2 fixes XI + bench objective exactly under those
+    # ratings; the result is then re-rated at its own depths and kept
+    # only if its exact quality (objective first, balance next) beats
+    # the objective-only squad, so balance can never sacrifice rating.
+    pool_df['_build_rating'] = pd.Series(
+        _ratings_at_squad_depths(pool_df, best_squad),
+        index=pool_df.index, dtype=float)
+    if sort_mode == 'united_nations':
+        balanced_candidates = _united_nations_candidates(
+            pool_df, rating_values=pool_df['_build_rating'].to_numpy())
+        balanced_solution = _solve_united_nations_assignment(
+            balanced_candidates, required_positions,
+            designations=designations)
+        for cand in balanced_candidates:
+            cand['score'] = cand['rating']
+    else:
+        balanced_candidates = _squad_candidates(pool_df, sort_mode)
+        balanced_solution = _solve_squad_assignment(
+            balanced_candidates, required_positions, sort_mode,
+            designations=designations)
+    if balanced_solution is not None:
+        balanced_squad = apply_squad_national_boosters(
+            squad_from_solution(balanced_candidates, balanced_solution))
+        balanced_quality = squad_quality(balanced_squad)
+        if balanced_quality > best_quality:
+            best_squad = [dict(player) for player in balanced_squad]
+
     return prioritize_strongest_starting_xi(
         best_squad, required_positions, sort_mode=sort_mode,
         designations=designations)
 
 
 def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16, designations=None):
-    """Rank every generated formation by exact XI objective.
+    """Rank generated formations by objective, then balance.
 
-    The objective uses each card's maximum reachable booster rating, so
-    a shape that only becomes optimal after booster tiers apply is not
-    preselected away by base ratings. Duplicate-name cards are kept and
-    constrained to one card per player by the solver. Ranking is
-    completeness -> primary objective -> formation preference ->
-    rating/natural-position tie-breaks, in every mode.
+    Stage 1 exact-solves the XI for every formation at maximum
+    reachable booster ratings (a search bound; final squads are
+    re-rated at actual depth).  The best 32 by completeness -> XI
+    objective -> formation preference are then re-solved XI + bench
+    with the balance stage and re-ranked completeness -> XI
+    objective -> formation preference -> balance -> bench objective.
+    This preserves the app's standing formation-preference tier
+    above bench total, while balance decides between equal-XI,
+    equal-preference shapes before bench total.
     """
     pool_df = df.copy()
     if filter_col and filter_val and filter_val != "(All)":
@@ -2188,62 +2546,89 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             pd.to_numeric(pool_df[column], errors='coerce').fillna(0)
             if column in pool_df.columns else 0.0
         )
+    max_ratings = pool_df.apply(
+        _max_possible_booster_rating, axis=1).to_numpy(dtype=float)
 
     if sort_mode == 'united_nations':
-        # Preselection bound only; find_best_formation_for_team then
-        # compares the shortlisted formations by exact actual depth.
-        max_ratings = pool_df.apply(
-            _max_possible_booster_rating, axis=1).to_numpy(dtype=float)
         candidates = _united_nations_candidates(
             pool_df, rating_values=max_ratings)
-        ranked = []
-        for formation_name in GENERATED_FORMATION_NAMES:
-            required_positions = ALL_FORMATIONS[formation_name]
-            solution = _solve_united_nations_assignment(
-                candidates, required_positions, designations=designations)
-            if solution is None:
-                continue
-            preference_weight = (
-                _formation_preference_weight(required_positions)
-                + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
-            )
-            ranked.append((
-                -solution['missing'], solution['xi_total'],
-                -preference_weight, solution['bench_total'],
-                solution['primary_bonus'], formation_name,
-            ))
-        ranked.sort(reverse=True)
-        return [name for *_, name in ranked[:limit]]
 
-    max_ratings = pool_df.apply(_max_possible_booster_rating, axis=1).to_numpy(dtype=float)
-    candidates = _squad_candidates(pool_df, sort_mode, rating_values=max_ratings)
+        def solve(formation_name, objective_only):
+            return _solve_united_nations_assignment(
+                candidates, ALL_FORMATIONS[formation_name],
+                bench_slots=0 if objective_only else 12,
+                designations=designations, objective_only=objective_only)
+
+        def rank_key(item, include_balance):
+            formation_name, solution = item
+            preference_weight = (
+                _formation_preference_weight(ALL_FORMATIONS[formation_name])
+                + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf'])
+            return (
+                -solution['missing'], solution['xi_total'],
+                -preference_weight,
+                solution.get('balance_score', 0.0) if include_balance else 0.0,
+                solution['bench_total'], solution['primary_bonus'],
+                formation_name)
+    else:
+        candidates = _squad_candidates(
+            pool_df, sort_mode, rating_values=max_ratings)
+
+        def solve(formation_name, objective_only):
+            return _solve_squad_assignment(
+                candidates, ALL_FORMATIONS[formation_name], sort_mode,
+                bench_slots=0 if objective_only else 12,
+                designations=designations,
+                objective_only=objective_only)
+
+        def rank_key(item, include_balance):
+            formation_name, solution = item
+            preference_weight = (
+                _formation_preference_weight(ALL_FORMATIONS[formation_name])
+                + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf'])
+            return (
+                -solution['missing'], solution['xi_score'],
+                -preference_weight,
+                solution.get('balance_score', 0.0) if include_balance else 0.0,
+                solution['bench_score'], solution['secondary_score'],
+                solution['primary_bonus'], formation_name)
+
     ranked = []
     for formation_name in GENERATED_FORMATION_NAMES:
-        required_positions = ALL_FORMATIONS[formation_name]
-        solution = _solve_squad_assignment(
-            candidates, required_positions, sort_mode, bench_slots=0,
-            designations=designations)
-        if solution is None:
-            continue
-        preference_weight = (
-            _formation_preference_weight(required_positions)
-            + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf']
-        )
-        ranked.append((
-            -solution['missing'], solution['xi_score'],
-            -preference_weight, solution['secondary_score'],
-            solution['primary_bonus'], formation_name,
-        ))
-    ranked.sort(reverse=True)
-    return [name for *_, name in ranked[:limit]]
+        solution = solve(formation_name, objective_only=True)
+        if solution is not None:
+            ranked.append((formation_name, solution))
+    ranked.sort(key=lambda item: rank_key(item, include_balance=False),
+                reverse=True)
+    if not ranked:
+        return []
+    best_tier = rank_key(ranked[0], include_balance=False)[:3]
+    tied = [
+        item for item in ranked
+        if rank_key(item, include_balance=False)[:3] == best_tier
+    ][:32]
+    shortlisted = []
+    for formation_name, _solution in tied:
+        solution = solve(formation_name, objective_only=False)
+        if solution is not None:
+            shortlisted.append((formation_name, solution))
+    shortlisted.sort(key=lambda item: rank_key(item, include_balance=True),
+                     reverse=True)
+    ordered_names = [name for name, _solution in shortlisted]
+    ordered_names.extend(
+        name for name, _solution in ranked if name not in ordered_names)
+    return ordered_names[:limit]
 
 
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val, designations=None):
-    """Choose a formation: completeness, XI objective, preference, bench.
+    """Choose a formation by objective, balance, then preference.
 
-    Formation preference is compared only between exactly equal XI
-    primary objectives; bench is then compared by the same mode
-    objective (not by boosted rating in non-rating modes).
+    Order: completeness -> XI objective -> formation preference ->
+    capped team balance -> bench objective -> rating/Barcelona/
+    natural-position tie-breaks.  This preserves the standing
+    preference tier above bench total; balance decides between
+    equal-XI, equal-preference formations and, inside each formation,
+    between equal XI + bench objective squads.
     """
     best_key = None
     best_squad = []
@@ -2294,6 +2679,7 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val, designat
             -missing_count,
             objective_total(valid_starters),
             -preference_weight,
+            _squad_balance_score(squad),
             objective_total(bench),
             sum(float(final_ratings.get(id(p), 0) or 0) for p in valid_starters),
             barca_starters * 100 + barca_total

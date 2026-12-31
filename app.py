@@ -123,6 +123,7 @@ import ef_data as _ef_data_module
 import ef_verdict as _ef_verdict_module
 if (not hasattr(_ef_squad_module, "choose_random_category")
         or not hasattr(_ef_squad_module, "ACTUAL_SQUAD_DEPTH_LOGIC")
+        or not hasattr(_ef_squad_module, "BALANCED_SQUAD_LOGIC")
         or not hasattr(_ef_data_module, "_extract_other_version_ids")
         or not hasattr(_ef_data_module, "EXACT_PEAK_LOGIC")
         or not hasattr(_ef_data_module, "ACTUAL_SQUAD_DEPTH_LOGIC")
