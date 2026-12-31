@@ -2,6 +2,7 @@
 """ef_verdict — split verbatim from app.py (2026-12-26 refactor).
 Code moved without behavior/UI/rules changes; see app.py for entry point.
 """
+import json
 import math
 import re
 import unicodedata
@@ -22,12 +23,14 @@ from ef_data import (
     target_leagues,
     target_nations,
 )
+from ef_calculator import _CALC_POS_INDEX, _CALC_STAT_COEF
 from ef_skills import (
     normalize_player_type,
 )
 
 # Marker for Streamlit stale-module guard in app.py.
 OTHER_VERSION_DUPLICATE_LOGIC = True
+EXACT_ID_DUPLICATE_LOGIC = True
 
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
@@ -91,17 +94,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     else:
         _dup_peak = _rating
     def _owned_peak(_row):
-        _base = int(float(_row.get('Rating', 0) or 0))
-        _bt = _normalize_booster_type(_row.get('Booster Type', 'None'))
-        if _bt == 'National' or _is_total_package(_row):
-            try:
-                _tier = int(float(_row.get('Booster Rating 11-23', 0) or 0))
-            except (TypeError, ValueError):
-                _tier = 0
-            return _tier if _tier > 0 else _base
-        if normalize_player_type(_row.get('Player Type', '')) == 'POTW':
-            return _base + 1  # +3 form-booster peak estimate (not stored)
-        return _base
+        return _owned_dup_peak(_row)
     def _exact_best(_exact):
         # Best owned exact version by (base, peak) lexicographic.
         _best = None
@@ -123,12 +116,14 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     if isinstance(_other_ids, str):
         _other_ids = re.findall(r'\d+', _other_ids)
     _candidate_ids = {str(_x).strip() for _x in _other_ids if str(_x).strip()}
+    _own_ids = set()
     for _own_id in (_info.get('Player_ID'), _info.get('Player ID')):
         if _own_id:
-            _candidate_ids.add(str(_own_id).strip())
+            _own_ids.add(str(_own_id).strip())
     _url_id = re.search(r'-(\d+)(?:[?#].*)?$', str(_url or ''))
     if _url_id:
-        _candidate_ids.add(_url_id.group(1))
+        _own_ids.add(_url_id.group(1))
+    _candidate_ids |= _own_ids
     if 'Player ID' in df.columns:
         _id_match = df['Player ID'].astype(str).str.strip().isin(_candidate_ids)
     else:
@@ -139,6 +134,39 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _owned_version_ids = sorted(
         set(_same_person['Player ID'].astype(str).str.strip()) & _candidate_ids
     ) if 'Player ID' in _same_person.columns else []
+    _exact_owned = df[df['Player ID'].astype(str).str.strip().isin(_own_ids)] \
+        if ('Player ID' in df.columns and _own_ids) else df.iloc[0:0]
+    if not _exact_owned.empty:
+        # Exact Player ID already owned: always skip, regardless of
+        # rating/peak arithmetic.  This is the Bruno case: candidate
+        # and owned card were the same POTW, but candidate peak was
+        # computed exactly (103) while owned peak was estimated
+        # base+1 (102), so the pair comparison looked like an upgrade.
+        _exact_row = _exact_owned.iloc[0]
+        _exact_id = str(_exact_row.get('Player ID', '')).strip()
+        _exact_rating = int(float(_exact_row.get('Rating', 0) or 0))
+        _exact_peak = _owned_dup_peak(_exact_row)
+        _exact_reason = (
+            f"⛔ Đã có đúng thẻ này trong kho (cùng Player ID {_exact_id}): "
+            f"{_exact_row.get('Player', _info.get('Player', ''))} {_exact_rating} "
+            f"(peak {_exact_peak}, {_exact_row.get('Club', '')}) — bỏ qua, không lấy trùng")
+        return {
+            'Player': _info['Player'], 'URL': _url, 'Rating': _rating,
+            'Precise': _info.get('Auto Max Precise'),
+            'DefaultPlus': _default_plus, 'Position': _pos,
+            'Club': _club, 'Nation': _nation, 'League': _league,
+            'Type': _type, 'Form': str(_info.get('Form', '')),
+            'Score': 0, 'Verdict': '⏭️ Bỏ qua',
+            'Reasons': [_exact_reason], 'Enters': [], 'Completes': [],
+            'Enters3': [], 'Dup3': True, 'BestSame': _exact_rating,
+            'BestSamePeak': _exact_peak, 'DupPeak': _dup_peak,
+            'Reasons3': [_exact_reason], 'Why4': _exact_reason,
+            'Why3': _exact_reason, 'Enters5': [], 'Dup5': True,
+            'Why5': _exact_reason,
+            'OtherVersionIDs': sorted(_candidate_ids),
+            'OwnedVersionIDs': _owned_version_ids,
+            'SuppressedPools': [], 'ExactOwnedID': _exact_id,
+        }
     def _pool_blocker(_col, _val, _pair):
         """Best owned same-person card already contributing to this pool
         at (base, peak) >= candidate; such a pool earns no credit."""
@@ -529,10 +557,97 @@ def derive_club_league_map(df, learned=None):
     return _map, _conflicts
 
 
+def _owned_potw_exact_peak(row):
+    """Exact normal-POTW peak rating from the saved Build cache.
+
+    Saved precise is at the form-booster grade stored in the build
+    (normally +0).  Fixed boosts enter precise linearly after the
+    manager cap, so raising every special booster to
+    +3 adds sum((3-grade) * stat coefficients)/1000 at the saved
+    position.  Bruno Fernandes: 101.816 + 3*(171+159+159+98)/1000
+    = 103.577 -> peak 103, not the old base+1 estimate of 102.
+    Returns None when the cache lacks precise/booster stats.
+    """
+    try:
+        _build = json.loads(str(row.get('Build', '') or ''))
+    except Exception:
+        _build = {}
+    if not isinstance(_build, dict):
+        _build = {}
+    for _key in ('potwPeakRating', 'potw_peak_rating', 'peakRating'):
+        try:
+            _stored = int(float(_build.get(_key) or 0))
+        except (TypeError, ValueError):
+            _stored = 0
+        if _stored:
+            return _stored
+    try:
+        _precise = float(_build.get('precise') or row.get('F Precise') or 0)
+    except (TypeError, ValueError):
+        _precise = 0
+    _meta = _build.get('cardMeta') if isinstance(_build.get('cardMeta'), dict) else {}
+    _pos = str(_build.get('position') or _meta.get('position')
+               or row.get('Position', '')).strip().upper()
+    if not _precise or _pos not in _CALC_POS_INDEX:
+        return None
+    _pos_idx = _CALC_POS_INDEX[_pos]
+    _delta = 0.0
+    _found = False
+    _specials = _meta.get('specials') if isinstance(_meta.get('specials'), list) else []
+    for _sp in _specials:
+        if not isinstance(_sp, dict):
+            continue
+        _stats = _sp.get('stats') or []
+        if not _stats:
+            continue
+        try:
+            _grade = float(_sp.get('grade') or 0)
+        except (TypeError, ValueError):
+            _grade = 0
+        _coef = sum(_CALC_STAT_COEF.get(str(_st), [0] * 13)[_pos_idx]
+                    for _st in _stats)
+        _delta += max(0.0, 3.0 - _grade) * _coef / 1000.0
+        _found = True
+    if not _found and isinstance(_meta.get('specials'), list) and not _specials \
+            and not str(_build.get('specialBooster') or '').strip() \
+            and not str(_build.get('specialBooster2') or '').strip() \
+            and not str(_build.get('specialBooster3Stat') or '').strip():
+        # POTW with no form booster: peak is exactly base precise.
+        return int(math.floor(_precise))
+    if not _found:
+        # Older build payloads: explicit stat lists beside each slot.
+        for _stats_key, _grade_key in (
+                ('specialBoosterStats', 'specialBoosterGrade'),
+                ('specialBooster2Stats', 'specialBoosterGrade2')):
+            _stats = _build.get(_stats_key) or []
+            if not _stats:
+                continue
+            try:
+                _grade = float(_build.get(_grade_key) or 0)
+            except (TypeError, ValueError):
+                _grade = 0
+            _coef = sum(_CALC_STAT_COEF.get(str(_st), [0] * 13)[_pos_idx]
+                        for _st in _stats)
+            if _coef:
+                _delta += max(0.0, 3.0 - _grade) * _coef / 1000.0
+                _found = True
+        _single = str(_build.get('specialBooster3Stat') or '').strip()
+        if _single in _CALC_STAT_COEF:
+            try:
+                _grade = float(_build.get('specialBoosterGrade3') or 0)
+            except (TypeError, ValueError):
+                _grade = 0
+            _delta += max(0.0, 3.0 - _grade) * _CALC_STAT_COEF[_single][_pos_idx] / 1000.0
+            _found = True
+    if not _found:
+        return None
+    return int(math.floor(_precise + _delta))
+
+
 def _owned_dup_peak(row):
     """Owned card peak for duplicate comparison: POTD/Total Package
-    tier +3, normal POTW +3 form booster (estimate base+1, not
-    stored), otherwise base rating."""
+    tier +3, normal POTW exact +3 form-booster peak from the saved
+    Build cache (base+1 only as fallback), otherwise base rating."""
     try:
         _base = int(float(row.get('Rating', 0) or 0))
     except (TypeError, ValueError):
@@ -544,7 +659,8 @@ def _owned_dup_peak(row):
             _tier = 0
         return _tier if _tier > 0 else _base
     if normalize_player_type(row.get('Player Type', '')) == 'POTW':
-        return _base + 1
+        _exact = _owned_potw_exact_peak(row)
+        return max(_base, _exact) if _exact else _base + 1
     return _base
 
 

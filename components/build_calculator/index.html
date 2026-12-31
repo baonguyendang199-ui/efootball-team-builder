@@ -347,6 +347,17 @@ function computeVerdict(cand,vd){
  const samePerson=rows.filter(r=>candIds.has(String(r[13]??"").trim())
   ||normNameJS(r[0])===normNameJS(cand.name||""));
  const samePersonSet=new Set(samePerson);
+ // Exact Player ID already owned: always skip (Bruno case — same
+ // POTW card, exact candidate peak 103 vs estimated owned peak 102
+ // previously looked like an upgrade). Mirrors Python guard.
+ const exactOwned=cand.playerId?rows.find(r=>String(r[13]??"").trim()===String(cand.playerId).trim()):null;
+ if(exactOwned){
+  const er=Math.trunc(+exactOwned[1]||0),ep=ownedPeak(exactOwned);
+  const reason=`⛔ Đã có đúng thẻ này trong kho (cùng Player ID ${String(cand.playerId).trim()}): ${exactOwned[0]} ${er} (peak ${ep}, ${exactOwned[3]}) — bỏ qua, không lấy trùng`;
+  return{verdict:"⏭️ Bỏ qua",score:0,enters:[],completes:[],bestSame:er,
+   bestSamePeak:ep,dupPeak,reasons:[reason],why:reason,suppressedPools:[],
+   exactDupRatings:[er],otherVersions:[],sameCount:samePerson.length,rating,
+   exactOwnedId:String(cand.playerId).trim()};}
  const poolBlocker=(ci,val)=>{const contrib=samePerson.filter(r=>String(r[ci])===String(val));
   if(!contrib.length)return null;const best=exactBest(contrib);
   return(Math.trunc(+best[1]||0)>rating
