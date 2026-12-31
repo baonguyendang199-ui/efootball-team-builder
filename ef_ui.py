@@ -2529,6 +2529,36 @@ def render_tab_squad(df):
         # Manual squad tab removed.
 
 
+
+# ===== Continuous pack session =====
+_PACK_INFO_KEYS = (
+    'Player', 'Rating', 'Auto Max Rating', 'Auto Max Precise',
+    'Auto Max Peak Rating', 'POTW Peak Rating', 'Position', 'Club',
+    'Nation', 'League', 'Player_Type', 'Form', 'Secondary Positions',
+    'Squad Link', 'Total Package', 'Booster Type', 'Player_ID',
+    'Player ID', 'Other Version IDs', 'otherVersionIds',
+)
+
+def _pack_candidate_key(info=None, url='', result=None):
+    info = info or {}
+    result = result or {}
+    pid = str(info.get('Player_ID') or info.get('Player ID') or '').strip()
+    if pid:
+        return f'id:{pid}'
+    u = str(url or result.get('URL') or '').strip()
+    return f'url:{u}' if u else ''
+
+def _pack_min_info(info):
+    return {k: info.get(k) for k in _PACK_INFO_KEYS if k in info}
+
+def _pack_df_fingerprint(df):
+    cols = [c for c in ('Player ID', 'Player', 'Rating', 'Club', 'Nation', 'League') if c in df.columns]
+    if not cols:
+        return str(len(df))
+    return '|'.join(
+        ','.join(str(v) for v in row)
+        for row in df[cols].astype(str).itertuples(index=False, name=None))
+
 def render_tab_add(df):
             st.header("➕ Add player")
 
@@ -2611,6 +2641,32 @@ def render_tab_add(df):
                 st.session_state.add_show_form = False
             if 'add_mode' not in st.session_state:
                 st.session_state.add_mode = 'new'
+            if st.session_state.pop('pack_return_pending', False):
+                st.session_state.add_mode_radio = "🎯 Nên lấy thẻ nào"
+            def _pack_finish(saved=False, player_id=''):
+                _sess = st.session_state.get('pack_session')
+                if not isinstance(_sess, dict):
+                    return False
+                _active = str(_sess.get('active_key') or '')
+                if saved and _active:
+                    _taken = list(_sess.get('taken_keys') or [])
+                    if _active not in _taken:
+                        _taken.append(_active)
+                    _sess['taken_keys'] = _taken
+                    _snap = next((r for r in (st.session_state.get('compare_results') or [])
+                                  if _pack_candidate_key(url=r.get('URL', ''), result=r) == _active
+                                  or str(r.get('URL', '')) == str(_sess.get('active_url', ''))), None)
+                    if _snap:
+                        _taken_results = list(_sess.get('taken_results') or [])
+                        if not any(_pack_candidate_key(url=r.get('URL', ''), result=r) == _active for r in _taken_results):
+                            _taken_results.append(dict(_snap))
+                        _sess['taken_results'] = _taken_results
+                    _sess['needs_reeval'] = True
+                _sess['active_key'] = ''
+                _sess['active_url'] = ''
+                st.session_state.pack_session = _sess
+                st.session_state.pack_return_pending = True
+                return True
 
             # Thêm nhanh từ kết quả "Nên lấy thẻ nào": Upgrade chỉ khi
             # mọi pool mục tiêu được điểm đều đã có bản cũ đóng góp;
@@ -2734,18 +2790,33 @@ def render_tab_add(df):
             elif st.session_state.add_mode == 'compare':
                 st.header("🎯 Nên lấy thẻ nào?")
                 st.caption("Dán link PESDB (mỗi link một dòng), link pack/featured=, hoặc chỉ dán 1 cầu thủ rồi bấm 📦 để app truy ngược pack của thẻ đó và so sánh tất cả.")
+                _pack_sess = st.session_state.get('pack_session')
+                if isinstance(_pack_sess, dict) and _pack_sess.get('links_text') and not st.session_state.get('compare_links'):
+                    st.session_state.compare_links = _pack_sess['links_text']
                 _links_text = st.text_area(
                     "Link PESDB (mỗi dòng một thẻ)",
                     height=140,
                     placeholder="Link cầu thủ hoặc link pack, ví dụ:\nhttps://pesdb.net/efootball/packs/european-club-championship-2026-12-17",
                     key="compare_links",
                 )
-                def _reset_compare():
+                def _end_pack():
+                    st.session_state.pop('pack_session', None)
                     st.session_state.compare_results = None
                     st.session_state.compare_links = ""
-                _cmp_col1, _cmp_col2, _cmp_col3 = st.columns([3, 3, 1])
+                def _recompare_pack():
+                    _sess = st.session_state.get('pack_session')
+                    if isinstance(_sess, dict) and _sess.get('candidates'):
+                        _sess['needs_reeval'] = True
+                        st.session_state.pack_session = _sess
+                    else:
+                        st.session_state.compare_results = None
+                _cmp_col1, _cmp_col2, _cmp_col3, _cmp_col4 = st.columns([3, 3, 2, 2])
                 with _cmp_col3:
-                    st.button("🔄", use_container_width=True, key="compare_reset", on_click=_reset_compare, help="Reset")
+                    st.button("🔄 Chấm lại", use_container_width=True, key="compare_reset", on_click=_recompare_pack,
+                              help="Chấm lại pack đang mở theo kho hiện tại, không cần paste lại")
+                with _cmp_col4:
+                    st.button("🏁 Kết thúc pack", use_container_width=True, key="compare_end_pack", on_click=_end_pack,
+                              help="Đóng phiên pack và xoá link/kết quả đang giữ")
                 with _cmp_col1:
                     _compare_clicked = st.button("🔍 So sánh", type="primary", use_container_width=True)
                 with _cmp_col2:
@@ -2790,8 +2861,8 @@ def render_tab_add(df):
                     if not _links:
                         st.warning("Hãy dán ít nhất 1 link PESDB.")
                     else:
-                        _df_eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
                         _results = []
+                        _candidates = []
                         for _ln in _links:
                             _url = _build_pesdb_player_url(_ln)
                             if not _url:
@@ -2802,11 +2873,45 @@ def render_tab_add(df):
                             if not _info or not _info.get('Player'):
                                 _results.append({'Player': _ln, 'error': 'Không cào được dữ liệu từ link này'})
                                 continue
+                            _min_info = _pack_min_info(_info)
+                            _min_info.setdefault('Player_ID', extract_pesdb_player_id(_url))
+                            _candidates.append({'key': _pack_candidate_key(_min_info, _url),
+                                                'url': _url, 'info': _min_info})
                             _results.append(evaluate_candidate_pick(_info, _url, df))
                         st.session_state.compare_results = _results
+                        st.session_state.pack_session = {
+                            'links_text': _links_text,
+                            'candidate_urls': [c['url'] for c in _candidates],
+                            'candidates': _candidates,
+                            'taken_keys': [], 'taken_results': [],
+                            'active_key': '', 'active_url': '',
+                            'df_fingerprint': _pack_df_fingerprint(df),
+                            'needs_reeval': False,
+                        }
 
+                _pack_sess = st.session_state.get('pack_session')
+                if isinstance(_pack_sess, dict) and _pack_sess.get('candidates'):
+                    _fp = _pack_df_fingerprint(df)
+                    if _pack_sess.get('needs_reeval') or _pack_sess.get('df_fingerprint') != _fp:
+                        _taken_keys = set(_pack_sess.get('taken_keys') or [])
+                        _remaining = [c for c in _pack_sess['candidates'] if c.get('key') not in _taken_keys]
+                        st.session_state.compare_results = [
+                            evaluate_candidate_pick(c['info'], c['url'], df) for c in _remaining]
+                        _pack_sess['df_fingerprint'] = _fp
+                        _pack_sess['needs_reeval'] = False
+                        st.session_state.pack_session = _pack_sess
                 _results = st.session_state.get('compare_results') or []
                 _ok = [r for r in _results if not r.get('error')]
+                if isinstance(_pack_sess, dict) and _pack_sess.get('candidates'):
+                    _taken_results = list(_pack_sess.get('taken_results') or [])
+                    _next_take = next((r for r in sorted(_ok, key=lambda x: x['Score'], reverse=True)
+                                       if r['Verdict'] in ("🔥 Nên lấy mạnh", "✅ Nên lấy")), None)
+                    st.info(
+                        f"📦 Pack đang mở: đã lấy {len(_taken_results)}/{len(_pack_sess['candidates'])} thẻ · "
+                        f"còn {len(_ok)} thẻ chưa lấy"
+                        + (f" · tiếp theo: **{_next_take['Player']}**" if _next_take else " · không còn thẻ nên lấy"))
+                    for _tr in _taken_results:
+                        st.success(f"✅ Đã lấy: {_tr.get('Player', '')}")
                 _err = [r for r in _results if r.get('error')]
                 for _r in _err:
                     st.error(f"❌ {_r['Player']}: {_r['error']}")
@@ -2869,6 +2974,12 @@ def render_tab_add(df):
                             _is_upgrade = bool(r.get('IsUpgrade'))
                             _sheet_name = str(r.get('OwnedVersionName') or '') if _is_upgrade else ''
                             def _queue_quick_add(_url=r.get('URL', ''), _up=_is_upgrade, _name=_sheet_name):
+                                _sess = st.session_state.get('pack_session')
+                                if isinstance(_sess, dict):
+                                    _cand = next((c for c in _sess.get('candidates', []) if c.get('url') == _url), None)
+                                    _sess['active_key'] = (_cand or {}).get('key') or _pack_candidate_key(url=_url)
+                                    _sess['active_url'] = _url
+                                    st.session_state.pack_session = _sess
                                 st.session_state.compare_quick_add = {
                                     'url': _url, 'is_upgrade': _up, 'sheet_name': _name,
                                 }
@@ -3445,6 +3556,7 @@ def render_tab_add(df):
 
                 # Xử lý buttons
                 if cancel_btn:
+                    _pack_finish(saved=False)
                     st.session_state.add_preview_data = None
                     st.session_state.add_show_form = False
                     st.rerun()
@@ -3513,6 +3625,7 @@ def render_tab_add(df):
                                         st.success(f"✅ Upgraded **{player_name}**: {old_rating} ({old_type}) → {rating} ({player_type}) ({rating_diff:+d})")
                                         st.info(f"📍 {club} | {nation} | {league}")
                                         
+                                        _pack_finish(saved=True, player_id=str(data.get('Player_ID', '')))
                                         st.session_state.add_preview_data = None
                                         st.session_state.add_show_form = False
                                         st.cache_data.clear()
@@ -3567,6 +3680,7 @@ def render_tab_add(df):
                                     if save_data_to_gsheet(new_df):
                                         st.success(f"✅ Successfully added player **{player_name}**!")
 
+                                        _pack_finish(saved=True, player_id=str(data.get('Player_ID', '')))
                                         st.session_state.add_preview_data = None
                                         st.session_state.add_show_form = False
                                         st.cache_data.clear()
@@ -3618,6 +3732,7 @@ def render_tab_add(df):
                                 if save_data_to_gsheet(new_df):
                                     st.success(f"✅ Successfully added player **{player_name}**!")
 
+                                    _pack_finish(saved=True, player_id=str(data.get('Player_ID', '')))
                                     st.session_state.add_preview_data = None
                                     st.session_state.add_show_form = False
                                     st.cache_data.clear()
