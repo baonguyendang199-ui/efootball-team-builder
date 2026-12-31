@@ -30,6 +30,8 @@ from ef_data import (
     _enrich_build_peak,
     _extract_featured_pack_from_player_html,
     _extract_pack_player_links,
+    _is_peak_booster_card,
+    _is_total_package,
     _normalize_booster_type,
     _write_build_fields,
     apply_base_cache,
@@ -87,6 +89,7 @@ from ef_squad import (
 )
 from ef_verdict import (
     _norm_club_key,
+    _owned_dup_peak,
     build_squad_based_effective_ratings,
     build_verdict_payload,
     derive_club_league_map,
@@ -3695,12 +3698,20 @@ def render_tab_calculator(df):
             # level-1 cards rated 96+ are included like every other card.
             if str(row.get('Player ID', '')).strip()
         ]
+        _owned_eff = apply_club_league_booster(apply_national_booster(df.copy()))
         _owned_index = [
             {"id": str(r.get('Player ID','')).strip(), "name": str(r.get('Player','')).strip(),
              "club": str(r.get('Club','')).strip(), "nation": str(r.get('Nation','')).strip(),
              "league": str(r.get('League','')).strip(),
-             "rating": int(pd.to_numeric(pd.Series([r.get('Rating')]), errors='coerce').fillna(0).iloc[0])}
-            for _, r in df.iterrows() if str(r.get('Player ID','')).strip()]
+             "rating": int(pd.to_numeric(pd.Series([r.get('Rating')]), errors='coerce').fillna(0).iloc[0]),
+             "peak": _owned_dup_peak(r), "type": str(r.get('Player Type','')).strip(),
+             "boosterType": ('League' if _is_total_package(r) else
+                             _normalize_booster_type(r.get('Booster Type', 'None'))),
+             "squadLink": bool(_is_peak_booster_card(r)),
+             "effClub": int(pd.to_numeric(pd.Series([r.get('Effective_Club_Rating', r.get('Rating'))]), errors='coerce').fillna(0).iloc[0]),
+             "effNation": int(pd.to_numeric(pd.Series([r.get('Effective_Nation_Rating', r.get('Rating'))]), errors='coerce').fillna(0).iloc[0]),
+             "effLeague": int(pd.to_numeric(pd.Series([r.get('Effective_League_Rating', r.get('Rating'))]), errors='coerce').fillna(0).iloc[0])}
+            for _, r in _owned_eff.iterrows() if str(r.get('Player ID','')).strip()]
         _calc_value = efootball_run_component(
             players=_calculator_players,
             owned=_owned_index,

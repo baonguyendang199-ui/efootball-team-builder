@@ -318,19 +318,29 @@ function updateHeroTeam(){const hc=document.getElementById("heroClub");
 function computeVerdict(cand,vd){
  const rows=vd.rows||[],T=vd.targets||{club:[],nation:[],league:[]};
  const rating=Math.floor(+cand.rating||0),pos=String(cand.position||"").toUpperCase();
- // Total Package: pool comparison at +3 peak, duplicate gate at +1 rating.
- const poolRating=Math.max(rating,Math.floor(+cand.peakRating||0));
- // Duplicate comparison is base-first, peak only on equal base:
- // Ronaldo 101/peak101 upgrades owned 100/peak102.
+ // Target-effective comparison per pool: POTW peak; squad-link peak
+ // only where its booster activates; otherwise base.  Tuple is
+ // (target, base), so Ronaldo 101/peak101 does not replace owned
+ // 100/peak102 in Portugal; Odegaard peak103 replaces peak102.
+ const peakRating=Math.max(rating,Math.floor(+cand.peakRating||0));
  const dupPeak=Math.max(rating,cand.dupPeakRating?Math.floor(+cand.dupPeakRating)
-  :(type0Potw(cand)?rating+1:poolRating));
+  :(type0Potw(cand)?rating+1:peakRating));
  function type0Potw(c){return String(c.cardType||"").toUpperCase()==="POTW"&&!c.squadLink}
+ let candBooster=String(cand.boosterType||"None");
+ if(cand.squadLink&&candBooster==="None")candBooster="National";
+ if(candBooster==="National")candBooster="Nation";
+ const candidateTarget=label=>(type0Potw(cand)||(cand.peakRating&&candBooster===label))?dupPeak:rating;
  const ownedPeak=r=>Math.max(Math.trunc(+r[1]||0),
   Math.trunc(+r[12]||0)||(String(r[6]||"").toUpperCase()==="POTW"?Math.trunc(+r[1]||0)+1:Math.trunc(+r[1]||0)));
+ const ownedBooster=r=>{let b=String(r[14]||"None");if(b==="None"&&+r[15])b="National";return b==="National"?"Nation":b};
+ const ownedTarget=(r,label)=>{const base=Math.trunc(+r[1]||0),peak=ownedPeak(r);
+  if(String(r[6]||"").toUpperCase()==="POTW"&&!+r[15])return peak;
+  if(+r[15])return ownedBooster(r)===label?peak:base;
+  if(ownedBooster(r)===label){const ei={Club:7,Nation:8,League:9}[label];return Math.max(base,Math.trunc(+r[ei]||base))}
+  return base};
  const exactBest=exact=>exact.slice().sort((a,b)=>
-  (Math.trunc(+b[1]||0)-Math.trunc(+a[1]||0))||(ownedPeak(b)-ownedPeak(a)))[0];
- const tupleGain=(cb,cp,ob,op)=>cb!==ob?cb-ob:cp-op;
- const tupleGte=(ob,op,cb,cp)=>ob>cb||(ob===cb&&op>=cp);
+  (ownedPeak(b)-ownedPeak(a))||(Math.trunc(+b[1]||0)-Math.trunc(+a[1]||0)))[0];
+ const tupleGte=(ot,ob,ct,cb)=>ot>ct||(ot===ct&&ob>=cb);
  const club=cand.club||"",nation=cand.nation||"";
  let league=cand.league||"";
  // PESDB trả league chung chung "Other (Europe)" cho một số POTW
@@ -341,6 +351,8 @@ function computeVerdict(cand,vd){
   const sm=vd.sheetClubLeague||(typeof S!=="undefined"&&S?S.sheetClubLeague:null)||{};
   for(const[c,l]of Object.entries(sm))if(normClubKey(c)===normClubKey(club)){league=l;break}}
  const type=String(cand.cardType||"NON-EPIC").toUpperCase();
+ const poolRating=Math.max(rating,...[["Club",club,T.club],["Nation",nation,T.nation],["League",league,T.league]]
+  .filter(([,val,targets])=>val&&targets.includes(val)).map(([label])=>candidateTarget(label)));
  const nameLow=String(cand.name||"").trim().toLowerCase();
  // Same person by PESDB Other-version IDs intersected with owned IDs;
  // exact-name fallback for eFHUB/manual candidates (mirrors Python).
@@ -359,11 +371,12 @@ function computeVerdict(cand,vd){
   return{verdict:"⏭️ Bỏ qua",score:0,enters:[],completes:[],bestSame:er,
    bestSamePeak:ep,dupPeak,reasons:[reason],why:reason,suppressedPools:[],
    exactDupRatings:[er],otherVersions:[],sameCount:samePerson.length,rating,
-   duplicateReason:reason,exactOwnedId:String(cand.playerId).trim(),isUpgrade:true,ownedVersionName:exactOwned[0],creditedPools:[]};}
- const poolContrib=(ci,val)=>{const contrib=samePerson.filter(r=>String(r[ci])===String(val));
-  return contrib.length?exactBest(contrib):null};
- const poolBlocker=(ci,val)=>{const best=poolContrib(ci,val);
-  return(best&&tupleGte(Math.trunc(+best[1]||0),ownedPeak(best),rating,dupPeak))?best:null};
+   duplicateReason:reason,exactOwnedId:String(cand.playerId).trim(),isUpgrade:true,ownedVersionName:exactOwned[0],creditedPools:[],retainedPools:[],servedPools:[]};}
+ const poolContrib=(label,ci,val)=>{const contrib=samePerson.filter(r=>String(r[ci])===String(val));
+  return contrib.length?contrib.slice().sort((a,b)=>
+   (ownedTarget(b,label)-ownedTarget(a,label))||(Math.trunc(+b[1]||0)-Math.trunc(+a[1]||0)))[0]:null};
+ const poolBlocker=(label,ci,val)=>{const best=poolContrib(label,ci,val);
+  return(best&&tupleGte(ownedTarget(best,label),Math.trunc(+best[1]||0),candidateTarget(label),rating))?best:null};
  let score=rating;const reasons=[];
  const posRows=rows.filter(r=>String(r[2]).toUpperCase()===pos);
  const depth=posRows.length;
@@ -401,12 +414,13 @@ function computeVerdict(cand,vd){
    &&String(r[4])===String(nation)&&String(r[5])===String(league));
   if(exact.length){
    const oldRow=exactBest(exact),oldBest=Math.trunc(+oldRow[1]||0),oldPeak=ownedPeak(oldRow);
-   if(!tupleGte(oldBest,oldPeak,rating,dupPeak)){
-    const gain=tupleGain(rating,dupPeak,oldBest,oldPeak);
-    score+=Math.min(Math.max(gain,1),5);
-    reasons.push(`Đã có bản ${oldBest} (peak ${oldPeak}) cùng Club/Nation/League, thẻ này ${rating} peak ${dupPeak} — nâng cấp +${gain}, vẫn nên lấy`)}
-   else{score-=15;
-    reasons.push(`Đã có bản ${oldBest} (peak ${oldPeak}) cùng Club/Nation/League bằng/tốt hơn thẻ này ${rating} (peak ${dupPeak}) — lấy thêm là trùng (−15)`)}
+   const gains=[["Club",3,club,T.club],["Nation",4,nation,T.nation],["League",5,league,T.league]]
+    .filter(([, ,val,targets])=>val&&targets.includes(val))
+    .map(([label,ci,val])=>{const c=poolContrib(label,ci,val);return c?candidateTarget(label)-ownedTarget(c,label):0});
+   const gain=Math.max(0,...gains);
+   if(gain>0){score+=Math.min(gain,5);
+    reasons.push(`Đã có bản ${oldBest} (peak ${oldPeak}) cùng Club/Nation/League, thẻ này ${rating} peak ${dupPeak} — target cao hơn +${gain}, vẫn nên lấy`)}
+   // No global exact-triple block; per-pool target suppression below.
   }else{score-=3;reasons.push("Đã có phiên bản khác của cùng cầu thủ trong kho (−3)")}}
  const candEpic=type==="EPIC"?0:1;
  const tcOf=r=>(T.club.includes(r[3])?1:0)+(T.nation.includes(r[4])?1:0)
@@ -419,17 +433,16 @@ function computeVerdict(cand,vd){
   ["League",5,9,league,T.league,20]].forEach(([label,ci,ei,val,targets,base])=>{
   if(!val||!targets.includes(val)){
    if(val)reasons.push(`${label} ${val} không thuộc squad mục tiêu`);return}
-  const blocker=poolBlocker(ci,val);const contrib=poolContrib(ci,val);
+  const candTarget=candidateTarget(label);const blocker=poolBlocker(label,ci,val);const contrib=poolContrib(label,ci,val);
   if(blocker){suppressedPools.push(`${label} ${val}`);
-   reasons.push(`⛔ ${label} ${val}: kho đã có bản cùng cầu thủ ${blocker[0]} ${Math.trunc(+blocker[1]||0)} (peak ${ownedPeak(blocker)}, ${blocker[3]}) đóng góp cho pool này, bằng/tốt hơn thẻ này ${rating} (peak ${dupPeak}) — pool này không được điểm`);return}
+   reasons.push(`⛔ ${label} ${val}: kho đã có bản cùng cầu thủ ${blocker[0]} ${Math.trunc(+blocker[1]||0)} (peak ${ownedPeak(blocker)}, target ${ownedTarget(blocker,label)}, ${blocker[3]}) đóng góp cho pool này, bằng/tốt hơn thẻ này ${rating} (peak ${dupPeak}, target ${candTarget}) — pool này không được điểm`);return}
   let pool=rows.filter(r=>String(r[ci])===String(val))
-   .map(r=>({r,eff:+r[ei]}));
-  if(label==="Nation"||label==="League"){
-   pool=pool.slice().sort((a,b)=>b.eff-a.eff);
-   const seen=new Set();pool=pool.filter(x=>!seen.has(x.r[0])&&seen.add(x.r[0]))}
+   .map(r=>({r,eff:ownedTarget(r,label)}));
+  pool=pool.slice().sort((a,b)=>b.eff-a.eff);
+  {const seen=new Set();pool=pool.filter(x=>!seen.has(x.r[0])&&seen.add(x.r[0]))}
   const others=pool.filter(x=>!samePersonSet.has(x.r));
   const ratings=others.map(x=>Math.trunc(x.eff)).sort((a,b)=>b-a);
-  const rank=others.filter(x=>x.eff>poolRating||(x.eff===poolRating&&
+  const rank=others.filter(x=>x.eff>candTarget||(x.eff===candTarget&&
    (x.r[10]<candEpic||(x.r[10]===candEpic&&x.r[11]>candTc)
     ||(x.r[10]===candEpic&&x.r[11]===candTc&&tcOf(x.r)>candTc)))).length+1;
   const threshold=ratings.length>=23?ratings[22]
@@ -439,13 +452,12 @@ function computeVerdict(cand,vd){
    let gain,compPts=0;
    if(contrib){
     // Same person already in pool: replacement, not a new distinct
-    // player — no completion/progress points; gain is base gain, or
-    // peak gain only when base ratings are equal.
-    const ownedEff=(pool.find(x=>x.r===contrib)||{}).eff??ownedPeak(contrib);
+    // player — no completion/progress points; gain is target gain.
+    const ownedEff=ownedTarget(contrib,label);
     const ownedRank=others.filter(x=>x.eff>ownedEff).length+1;
-    gain=ownedRank<=23?tupleGain(rating,dupPeak,Math.trunc(+contrib[1]||0),ownedPeak(contrib)):Math.max(0,poolRating-threshold);
+    gain=ownedRank<=23?candTarget-ownedEff:Math.max(0,candTarget-threshold);
    }else{
-    gain=ratings.length>=23?Math.max(0,poolRating-threshold):poolRating-threshold;
+    gain=ratings.length>=23?Math.max(0,candTarget-threshold):candTarget-threshold;
     compPts={22:30,21:12,20:9,19:6,18:3}[poolCount]||0;
    }
    let pts=base+Math.min(Math.max(gain,0),10)*2+(rank<=11?10:0);
@@ -454,12 +466,12 @@ function computeVerdict(cand,vd){
    if(!contrib&&poolCount===22){txt+=" · 🏁 đủ 23/23";completes.push(`${label} ${val}`)}
    else if(!contrib&&poolCount<22)txt+=` · squad ${poolCount+1}/23`;
    enters.push(txt);creditedPools.push([label,val,!!contrib]);bestRank=Math.min(bestRank,rank);maxGain=Math.max(maxGain,gain);
-   if(contrib)reasons.push(`🎯 Top 23 ${label} ${val}: hạng ${rank}, thay bản cùng cầu thủ ${Math.trunc(+contrib[1]||0)} peak ${ownedPeak(contrib)} bằng bản này ${rating} peak ${dupPeak}, nâng squad +${gain} (+${pts} điểm)`);
+   if(contrib)reasons.push(`🎯 Top 23 ${label} ${val}: hạng ${rank}, target bản cũ ${ownedTarget(contrib,label)} (${Math.trunc(+contrib[1]||0)} peak ${ownedPeak(contrib)}) → bản này target ${candTarget} (${rating} peak ${dupPeak}), nâng squad +${gain} (+${pts} điểm)`);
    else reasons.push(`🎯 Chen được vào Top 23 ${label} ${val}: hạng ${rank}, ngưỡng người thứ 23 hiện tại là ${threshold}, nâng squad +${gain} (+${pts} điểm)`);
    if(!contrib&&poolCount===22)reasons.push(`🏁 Lấy thẻ này là đủ build squad 23/23 ${label} ${val} (hiện có 22 cầu thủ) (+30 điểm hoàn thiện)`);
    else if(compPts)reasons.push(`Squad ${label} ${val} hiện có ${poolCount} cầu thủ, lấy thẻ này lên ${poolCount+1}/23 (+${compPts} điểm tiến độ)`);
   }else{
-   const tie=others.filter(x=>x.eff===poolRating&&
+   const tie=others.filter(x=>x.eff===candTarget&&
     (x.r[10]<candEpic||x.r[11]>candTc||tcOf(x.r)>candTc)).length;
    fails.push([rank,label,val,threshold,tie]);
    reasons.push(`Không chen được vào Top 23 ${label} ${val}: sẽ đứng hạng ${rank}, ngưỡng Top 23 hiện tại là ${threshold}`)}});
@@ -471,25 +483,16 @@ function computeVerdict(cand,vd){
  const bestSame=bestRow0?Math.trunc(+bestRow0[1]||0):null;
  const bestSamePeak=bestRow0?ownedPeak(bestRow0):null;
  const bestAny=sameNorm.length?Math.max(...sameNorm.map(r=>Math.trunc(+r[1]||0))):null;
- let dupBetter=reasons.some(r=>r.includes("trùng (−15)"));
- if(bestSame!==null&&tupleGte(bestSame,bestSamePeak,rating,dupPeak)){
-  reasons.push(`⛔ Đã có phiên bản tốt hơn trong kho: ${bestRow0[0]} ${bestSame} (peak ${bestSamePeak}, ${bestRow0[3]}) ≥ thẻ này ${rating} (peak ${dupPeak}) — không lấy`);
-  dupBetter=true;enters=[];score=Math.min(score,0);
- }else if(bestSame!==null){
-  reasons.push(`Đã có bản ${bestSame} (peak ${bestSamePeak}) trong kho, thẻ này ${rating} peak ${dupPeak} — nâng cấp +${tupleGain(rating,dupPeak,bestSame,bestSamePeak)}, vẫn nên lấy`)}
+ let dupBetter=false;
+ if(bestSame!==null&&enters.length){
+  reasons.push(`Đã có bản ${bestSame} (peak ${bestSamePeak}) cùng Club/Nation/League, thẻ này ${rating} peak ${dupPeak} — xét theo target từng pool ở trên`)}
  else if(bestAny!==null){
-  reasons.push(`Kho đã có phiên bản khác của cùng cầu thủ (tốt nhất ${bestAny}) — chỉ xét điểm ở pool mục tiêu mà bản cũ chưa đóng góp bằng/tốt hơn`)}
+  reasons.push(`Kho đã có phiên bản khác của cùng cầu thủ (tốt nhất ${bestAny}) — chỉ xét điểm ở pool mục tiêu mà target bản này cao hơn bản cũ, hoặc pool bản cũ chưa phục vụ`)}
  if(suppressedPools.length&&!enters.length){dupBetter=true;score=Math.min(score,0)}
  let verdict;
  if(dupBetter||!enters.length)verdict="⏭️ Bỏ qua";
  else if(completes.length||bestRank<=11||maxGain>=3||enters.length>=2)verdict="🔥 Nên lấy mạnh";
  else verdict="✅ Nên lấy";
- let duplicateReason="";
- const dupRefRow=bestRow0||(sameNorm.length?exactBest(sameNorm):null);
- if(dupRefRow){const db=Math.trunc(+dupRefRow[1]||0),dp=ownedPeak(dupRefRow);
-  if(!tupleGte(db,dp,rating,dupPeak)){
-   duplicateReason=`🔄 Đã có ${dupRefRow[0]} ${db} peak ${dp} → bản này ${rating} peak ${dupPeak}`;
-   if(!reasons.includes(duplicateReason))reasons.push(duplicateReason)}}
  let why;
  if(suppressedPools.length&&!enters.length)
   why=`Không lấy — bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn cho ${suppressedPools.join(", ")}`;
@@ -498,11 +501,29 @@ function computeVerdict(cand,vd){
    ||String(a[2]).localeCompare(b[2]))[0];
   why=f[4]?`Không lấy — ${f[1]} ${f[2]} hạng ${f[0]}/23: có ${f[4]} thẻ cùng ${rating} thuộc nhiều target club/nation/league hơn xếp trên (thẻ này ${candTc} target)`
    :`Không lấy — ${f[1]} ${f[2]} hạng ${f[0]}/23, ngưỡng Top 23 là ${f[3]}`}
- const candidateTargetPools=[["Club",3,club,T.club],["Nation",4,nation,T.nation],
-  ["League",5,league,T.league]].filter(([, ,val,targets])=>val&&targets.includes(val))
-  .map(([label,ci,val])=>[label,val,!!poolContrib(ci,val)]);
- const actionPools=creditedPools.length?creditedPools:candidateTargetPools;
- const isUpgrade=!!(samePerson.length&&actionPools.length&&actionPools.every(x=>x[2]));
+ const servedPools=[];{const seen=new Set();
+  samePerson.forEach(owned=>{[["Club",3,T.club],["Nation",4,T.nation],["League",5,T.league]].forEach(([label,ci,targets])=>{
+   const val=String(owned[ci]||"");if(!val||!targets.includes(val)||seen.has(label+"|"+val))return;seen.add(label+"|"+val);
+   const contrib=poolContrib(label,ci,val);if(!contrib)return;
+   let pool=rows.filter(r=>String(r[ci])===val).map(r=>({r,eff:ownedTarget(r,label)}))
+    .sort((a,b)=>b.eff-a.eff);const names=new Set();
+   pool=pool.filter(x=>!names.has(x.r[0])&&names.add(x.r[0]));
+   const rank=pool.filter(x=>!samePersonSet.has(x.r)&&x.eff>ownedTarget(contrib,label)).length+1;
+   if(rank<=23)servedPools.push([label,val])})})}
+ const creditedKeys=new Set(creditedPools.map(x=>x[0]+"|"+x[1]));
+ const retainedPools=servedPools.filter(x=>!creditedKeys.has(x[0]+"|"+x[1]))
+  .map(x=>`${x[0]} ${x[1]}`);
+ const isUpgrade=!!(samePerson.length&&creditedPools.length&&!retainedPools.length
+  &&(servedPools.length||creditedPools.every(x=>x[2])));
+ let duplicateReason="";
+ const dupRefRow=bestRow0||(sameNorm.length?exactBest(sameNorm):null);
+ if(dupRefRow&&creditedPools.length){const db=Math.trunc(+dupRefRow[1]||0),dp=ownedPeak(dupRefRow);
+  const creditedText=creditedPools.map(x=>`${x[0]} ${x[1]}`).join(", ");
+  duplicateReason=retainedPools.length
+   ?`➕ Đã có ${dupRefRow[0]} ${db} peak ${dp} giữ ${retainedPools.join(", ")}; bản này ${rating} peak ${dupPeak} phục vụ ${creditedText} → Thêm, giữ cả hai`
+   :isUpgrade?`🔄 Đã có ${dupRefRow[0]} ${db} peak ${dp} → bản này ${rating} peak ${dupPeak} (target cao hơn ở ${creditedText})`
+   :`➕ Đã có ${dupRefRow[0]} ${db} peak ${dp}; bản này ${rating} peak ${dupPeak} phục vụ ${creditedText} → Thêm phiên bản mới`;
+  if(!reasons.includes(duplicateReason))reasons.push(duplicateReason)}
  const ownedVersionName=samePerson.length?exactBest(samePerson)[0]:"";
  const exactDup=vd.mode==="new"?same.filter(r=>String(r[3])===String(club)
   &&String(r[4])===String(nation)&&String(r[5])===String(league)):[];
@@ -511,7 +532,7 @@ function computeVerdict(cand,vd){
    .map(r=>`${Math.trunc(+r[1]||0)} ${r[6]} (${r[3]})`):[];
  return{verdict,score:Math.round(score*10)/10,enters,completes,bestSame,bestSamePeak,dupPeak,
   reasons,why,suppressedPools,exactDupRatings:exactDup.map(r=>Math.trunc(+r[1]||0)),
-  otherVersions,sameCount:same.length,rating,duplicateReason,isUpgrade,ownedVersionName,creditedPools};
+  otherVersions,sameCount:same.length,rating,duplicateReason,isUpgrade,ownedVersionName,creditedPools,retainedPools,servedPools:servedPools.map(x=>`${x[0]} ${x[1]}`)};
 }
 //__VERDICT_END__
 function verdictInner(precise){
@@ -519,7 +540,7 @@ function verdictInner(precise){
  const e=S.edit;
  const cand={name:e.name,rating:e.rating,position:S.pos,club:e.club,
   nation:e.nation,league:e.league,cardType:e.cardType,form:e.form,
-  secondary:e.secondary,playerId:(vd.orig||{}).playerId||"",
+  secondary:e.secondary,boosterType:e.boosterType,playerId:(vd.orig||{}).playerId||"",
   otherVersionIds:(vd.orig||{}).otherVersionIds||[]};
  const _tp=(S.spec||[]).find(x=>x.name==="Total Package"||x.squad_link);
  // Exact Auto Max peak (+3) from the Python payload when position and
