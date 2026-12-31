@@ -357,7 +357,7 @@ function computeVerdict(cand,vd){
   return{verdict:"⏭️ Bỏ qua",score:0,enters:[],completes:[],bestSame:er,
    bestSamePeak:ep,dupPeak,reasons:[reason],why:reason,suppressedPools:[],
    exactDupRatings:[er],otherVersions:[],sameCount:samePerson.length,rating,
-   exactOwnedId:String(cand.playerId).trim()};}
+   duplicateReason:reason,exactOwnedId:String(cand.playerId).trim()};}
  const poolBlocker=(ci,val)=>{const contrib=samePerson.filter(r=>String(r[ci])===String(val));
   if(!contrib.length)return null;const best=exactBest(contrib);
   return(Math.trunc(+best[1]||0)>rating
@@ -474,6 +474,12 @@ function computeVerdict(cand,vd){
  if(dupBetter||!enters.length)verdict="⏭️ Bỏ qua";
  else if(completes.length||bestRank<=11||maxGain>=3||enters.length>=2)verdict="🔥 Nên lấy mạnh";
  else verdict="✅ Nên lấy";
+ let duplicateReason="";
+ const dupRefRow=bestRow0||(sameNorm.length?exactBest(sameNorm):null);
+ if(dupRefRow){const db=Math.trunc(+dupRefRow[1]||0),dp=ownedPeak(dupRefRow);
+  if(rating>db||(rating===db&&dupPeak>dp)){
+   duplicateReason=`🔄 Đã có ${dupRefRow[0]} ${db} peak ${dp} → bản này ${rating} peak ${dupPeak}`;
+   if(!reasons.includes(duplicateReason))reasons.push(duplicateReason)}}
  let why;
  if(suppressedPools.length&&!enters.length)
   why=`Không lấy — bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn cho ${suppressedPools.join(", ")}`;
@@ -489,7 +495,7 @@ function computeVerdict(cand,vd){
    .map(r=>`${Math.trunc(+r[1]||0)} ${r[6]} (${r[3]})`):[];
  return{verdict,score:Math.round(score*10)/10,enters,completes,bestSame,bestSamePeak,dupPeak,
   reasons,why,suppressedPools,exactDupRatings:exactDup.map(r=>Math.trunc(+r[1]||0)),
-  otherVersions,sameCount:same.length,rating};
+  otherVersions,sameCount:same.length,rating,duplicateReason};
 }
 //__VERDICT_END__
 function verdictInner(precise){
@@ -534,8 +540,9 @@ function verdictInner(precise){
  const frame=edited
   ?`Xét theo thông tin đang chỉnh (rating ${v.rating} · ${esc(cand.club)} · ${esc(cand.nation)} · ${esc(cand.league)})`
   :`Rating Auto Max chính xác: ${(precise??S._precise??v.rating).toFixed(2)}`;
- const detail=good?v.enters.map(x=>"🎯 "+esc(x)).join(" · ")
+ let detail=good?v.enters.map(x=>"🎯 "+esc(x)).join(" · ")
   :esc(v.reasons.find(r=>r.startsWith("⛔"))||v.why);
+ if(good&&v.duplicateReason)detail+=(detail?" · ":"")+esc(v.duplicateReason);
  let dup="";
  if(v.exactDupRatings.length)
   dup=`<div class="vdup">⚠️ Đã có bản trùng trong kho: <b>${esc(cand.name)}</b> rating ${v.exactDupRatings.join(", ")} cùng Club/Nation/League — lưu tiếp sẽ thành bản trùng; muốn thay thẻ cũ hãy Cancel và dùng <b>🔄 Upgrade existing player</b>.</div>`;

@@ -2835,6 +2835,10 @@ def render_tab_add(df):
                                 for _e in (_enters or []))
                             if not _chips:
                                 _chips = f"<span style='background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.5);border-radius:999px;padding:2px 9px;font-size:.72rem;display:inline-block'>{_why}</span>"
+                            _dup_reason = r.get('DuplicateReason') or ''
+                            if _dup_reason and _good:
+                                _chips += (f"<span style='background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.65);border-radius:999px;padding:2px 9px;font-size:.72rem;margin:2px 3px 0 0;display:inline-block'>"
+                                           f"{_dup_reason}</span>")
                             return (
                                 f"<div style='display:flex;gap:12px;align-items:center;height:100%;box-sizing:border-box;"
                                 f"border:1px solid {_color}66;border-left:5px solid {_color};border-radius:14px;padding:12px 14px;background:linear-gradient(135deg,#1b2739,#101722);color:#f2f5f9;box-shadow:0 4px 14px rgba(0,0,0,.35)'>"
@@ -2855,8 +2859,8 @@ def render_tab_add(df):
                         with _card_col:
                             _components.html(
                                 f"<style>body{{margin:0;font-family:sans-serif;color:{_txt}}}</style>"
-                                f"<div style='min-height:136px;margin:8px 0'>{_front}</div>",
-                                height=152, scrolling=False)
+                                f"<div style='min-height:{168 if r.get('DuplicateReason') and _good4 else 136}px;margin:8px 0'>{_front}</div>",
+                                height=184 if r.get('DuplicateReason') and _good4 else 152, scrolling=False)
                         with _add_col:
                             # Đã có bản cùng tên+club+nation+league -> Upgrade, chưa có -> Add
                             _exact_rows = df[
@@ -2968,6 +2972,8 @@ def render_tab_add(df):
                     _shown_rating = f"{_precise:.2f}" if _precise else _verdict['Rating']
                     if _good:
                         _detail = " · ".join(f"🎯 {_e}" for _e in (_verdict.get('Enters') or []))
+                        if _verdict.get('DuplicateReason'):
+                            _detail += (" · " if _detail else "") + _verdict['DuplicateReason']
                     else:
                         _detail = next((_x for _x in _verdict.get('Reasons', []) if _x.startswith('⛔')),
                                        _verdict.get('Why4') or 'Không vào được Top 23 squad mục tiêu nào')

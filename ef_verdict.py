@@ -33,6 +33,7 @@ from ef_skills import (
 OTHER_VERSION_DUPLICATE_LOGIC = True
 EXACT_ID_DUPLICATE_LOGIC = True
 EXACT_PEAK_LOGIC = True
+DUPLICATE_REASON_LOGIC = True
 
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
@@ -168,6 +169,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             'OtherVersionIDs': sorted(_candidate_ids),
             'OwnedVersionIDs': _owned_version_ids,
             'SuppressedPools': [], 'ExactOwnedID': _exact_id,
+            'DuplicateReason': _exact_reason,
         }
     def _pool_blocker(_col, _val, _pair):
         """Best owned same-person card already contributing to this pool
@@ -473,6 +475,22 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _reasons5.append(f"⛔ Không lấy — đã có bản {_best_same} trong kho, chỉ số không đổi so với bản trong kho" if _best_same == _rating5 else f"⛔ Trùng với bản {_best_same} đã có trong kho (thẻ này {_rating5}) — loại, không lấy")
     elif _best_same is not None:
         _reasons5.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} (peak {_dup_peak + 1}) hơn bản cũ ở peak" if _rating5 == _best_same else f"Đã có bản {_best_same} trong kho, thẻ này {_rating5} là nâng cấp +{_rating5 - _best_same}")
+    # Explicit duplicate/upgrade reason for cards/banners: the user
+    # must be able to see they already own another version and why
+    # this one is still recommended (base and/or peak higher).
+    _duplicate_reason = ''
+    _dup_ref = None
+    if _best_same is not None:
+        _dup_ref = (_best_same, _best_same_peak, _best_row)
+    elif not _same.empty:
+        (_any_base, _any_peak), _any_row = _exact_best(_same)
+        _dup_ref = (_any_base, _any_peak, _any_row)
+    if _dup_ref and (_rating, _dup_peak) > (_dup_ref[0], _dup_ref[1]):
+        _duplicate_reason = (
+            f"🔄 Đã có {_dup_ref[2].get('Player', _info['Player'])} "
+            f"{_dup_ref[0]} peak {_dup_ref[1]} → bản này {_rating} peak {_dup_peak}")
+        if _duplicate_reason not in _reasons:
+            _reasons.append(_duplicate_reason)
     def _why_text(_fails, _rt):
         if not _fails:
             return 'Không vào được Top 23 squad mục tiêu nào — loại'
@@ -494,6 +512,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'BestSamePeak': _best_same_peak, 'DupPeak': _dup_peak, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
         'OtherVersionIDs': sorted(_candidate_ids), 'OwnedVersionIDs': _owned_version_ids,
         'SuppressedPools': _suppressed_pools,
+        'DuplicateReason': _duplicate_reason,
     }
 
 
