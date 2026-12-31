@@ -26,6 +26,9 @@ from ef_skills import (
     normalize_player_type,
 )
 
+# Marker for Streamlit stale-module guard in app.py.
+OTHER_VERSION_DUPLICATE_LOGIC = True
+
 
 def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     """Chấm một thẻ ứng viên: nên lấy hay bỏ qua, theo đúng tiêu chí
@@ -107,6 +110,45 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             if _best is None or _t > _best[0]:
                 _best = (_t, _row)
         return _best
+    def _norm_name(_n):
+        _n = unicodedata.normalize('NFKD', str(_n))
+        _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
+        return re.sub(r'[^a-z0-9 ]', '', _n.lower()).strip()
+    # Same person is identified primarily by PESDB Other-version IDs
+    # scraped from the candidate page, intersected with owned Player IDs.
+    # This catches e.g. Miami POTW Messi vs owned Epic Barcelona Messi,
+    # which the old exact Club+Nation+League gate missed.  Exact-name
+    # matching remains only as fallback for eFHUB/manual candidates.
+    _other_ids = _info.get('Other Version IDs') or _info.get('otherVersionIds') or []
+    if isinstance(_other_ids, str):
+        _other_ids = re.findall(r'\d+', _other_ids)
+    _candidate_ids = {str(_x).strip() for _x in _other_ids if str(_x).strip()}
+    for _own_id in (_info.get('Player_ID'), _info.get('Player ID')):
+        if _own_id:
+            _candidate_ids.add(str(_own_id).strip())
+    _url_id = re.search(r'-(\d+)(?:[?#].*)?$', str(_url or ''))
+    if _url_id:
+        _candidate_ids.add(_url_id.group(1))
+    if 'Player ID' in df.columns:
+        _id_match = df['Player ID'].astype(str).str.strip().isin(_candidate_ids)
+    else:
+        _id_match = pd.Series(False, index=df.index)
+    _name_match = df['Player'].astype(str).map(_norm_name) == _norm_name(_info.get('Player', ''))
+    _same_person = df[_id_match | _name_match].copy()
+    _same_person_idx = set(_same_person.index)
+    _owned_version_ids = sorted(
+        set(_same_person['Player ID'].astype(str).str.strip()) & _candidate_ids
+    ) if 'Player ID' in _same_person.columns else []
+    def _pool_blocker(_col, _val, _pair):
+        """Best owned same-person card already contributing to this pool
+        at (base, peak) >= candidate; such a pool earns no credit."""
+        if _same_person.empty:
+            return None
+        _contrib = _same_person[_same_person[_col].astype(str) == str(_val)]
+        if _contrib.empty:
+            return None
+        _best = _exact_best(_contrib)
+        return _best if _best and _best[0] >= _pair else None
     _score = float(_rating)
     _reasons = []
     if _pool_rating != _rating:
@@ -161,11 +203,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         _bonus = min(len(_sec), 2)
         _score += _bonus; _reasons.append(f"Đa năng, đá thêm {', '.join(_sec)} (+{_bonus})")
     # 4) Trùng với kho
-    _same = df[df['Player'].astype(str).str.lower() == str(_info['Player']).strip().lower()]
+    _same = _same_person
     if not _same.empty:
-        # Chỉ trùng ĐÚNG Club+Nation+League mới là cùng một phiên bản;
-        # bản khác đội (vd Yamal Arsenal vs Yamal Barcelona) là thẻ
-        # phục vụ squad khác, xét bình thường theo Top 23 mục tiêu.
+        # Cùng một người được nhận diện bằng Other-version IDs (fallback
+        # tên). Bản khác đội chỉ được điểm ở pool mục tiêu mà bản đã có
+        # chưa đóng góp; pool đã có bản bằng/tốt hơn bị chặn ở dưới.
         _exact = _same[(_same['Club'].astype(str) == str(_club))
                        & (_same['Nation'].astype(str) == str(_nation))
                        & (_same['League'].astype(str) == str(_league))]
@@ -195,6 +237,7 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     _fail4 = []
     _enters = []
     _completes = []
+    _suppressed_pools = []
     _best_rank = 999
     _max_gain = 0
     for _label, _col, _val, _targets, _base in [
@@ -206,13 +249,23 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             if _val:
                 _reasons.append(f"{_label} {_val} không thuộc squad mục tiêu")
             continue
+        _blocker = _pool_blocker(_col, _val, (_rating, _dup_peak))
+        if _blocker:
+            (_block_base, _block_peak), _block_row = _blocker
+            _suppressed_pools.append(f"{_label} {_val}")
+            _reasons.append(
+                f"⛔ {_label} {_val}: kho đã có bản cùng cầu thủ "
+                f"{_block_row.get('Player', _info['Player'])} {_block_base} "
+                f"(peak {_block_peak}, {_block_row.get('Club', '')}) đóng góp cho pool này, "
+                f"bằng/tốt hơn thẻ này {_rating} (peak {_dup_peak}) — pool này không được điểm")
+            continue
         _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
         _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
         _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
         _pool = _pool.dropna(subset=['_r'])
         if _col in ('Nation', 'League'):
             _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
-        _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+        _pool_others = _pool[~_pool.index.isin(_same_person_idx)]
         _ratings = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
         _pool_others['_tc'] = (
             _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
@@ -253,16 +306,11 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
             _reasons.append(f"Không chen được vào Top 23 {_label} {_val}: sẽ đứng hạng {_rank}, ngưỡng Top 23 hiện tại là {_threshold}")
     # Điểm cuối: giá trị squad là chính, rating/bonus phụ chỉ là phần nhỏ
     _score = _squad_points + (_score - _rating) + max(0, _pool_rating - 95)
-    # Check trùng: CHỈ chặn khi đã có phiên bản rating bằng/tốt hơn
-    # trùng đúng Club+Nation+League (cùng một phiên bản thẻ). Bản
-    # khác đội không chặn — nó phục vụ squad mục tiêu khác, cứ xét
-    # theo cổng Top 23 ở trên (thẻ yếu không vào Top 23 nào thì
-    # vẫn Bỏ qua như thường).
-    def _norm_name(_n):
-        _n = unicodedata.normalize('NFKD', str(_n))
-        _n = ''.join(_c for _c in _n if not unicodedata.combining(_c))
-        return re.sub(r'[^a-z0-9 ]', '', _n.lower()).strip()
-    _same = df[df['Player'].astype(str).map(_norm_name) == _norm_name(_info['Player'])].copy()
+    # Check trùng theo từng pool ở trên: pool nào đã có bản cùng người
+    # (Other-version ID) bằng/tốt hơn đóng góp thì pool đó không được
+    # điểm; pool mục tiêu khác chưa được bản cũ đóng góp vẫn xét bình
+    # thường. Trùng đúng Club+Nation+League bằng/tốt hơn vẫn chặn hẳn.
+    _same = _same_person.copy()
     _same['_r'] = pd.to_numeric(_same['Rating'], errors='coerce')
     _same = _same.dropna(subset=['_r'])
     _exact_same = _same[(_same['Club'].astype(str) == str(_club))
@@ -288,7 +336,10 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         else:
             _reasons.append(f"Đã có bản {_best_same} trong kho, thẻ này {_rating} là nâng cấp +{_rating - _best_same}")
     elif _best_any is not None:
-        _reasons.append(f"Kho đã có phiên bản khác Club/Nation/League (tốt nhất {_best_any}) — bản này phục vụ squad khác, xét theo Top 23 mục tiêu")
+        _reasons.append(f"Kho đã có phiên bản khác của cùng cầu thủ (tốt nhất {_best_any}) — chỉ xét điểm ở pool mục tiêu mà bản cũ chưa đóng góp bằng/tốt hơn")
+    if _suppressed_pools and not _enters:
+        _dup_better = True
+        _score = min(_score, 0)
     if _dup_better or not _enters:
         _verdict = "⏭️ Bỏ qua"
     elif _completes or _best_rank <= 11 or _max_gain >= 3 or len(_enters) >= 2:
@@ -307,13 +358,16 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     ]:
         if not _val or _val not in _targets:
             continue
+        if _pool_blocker(_col, _val, (_rating3, _dup_peak - 1)):
+            _reasons3.append(f"⛔ {_label} {_val}: bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn — pool này không được điểm")
+            continue
         _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
         _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
         _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
         _pool = _pool.dropna(subset=['_r'])
         if _col in ('Nation', 'League'):
             _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
-        _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+        _pool_others = _pool[~_pool.index.isin(_same_person_idx)]
         _ratings3 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
         _pool_others['_tc'] = (
             _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
@@ -356,13 +410,16 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
     ]:
         if not _val or _val not in _targets:
             continue
+        if _pool_blocker(_col, _val, (_rating5, _dup_peak + 1)):
+            _reasons5.append(f"⛔ {_label} {_val}: bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn — pool này không được điểm")
+            continue
         _pool = _df_eff[_df_eff[_col].astype(str) == str(_val)].copy()
         _eff_col = {'Club': 'Effective_Club_Rating', 'Nation': 'Effective_Nation_Rating', 'League': 'Effective_League_Rating'}[_col]
         _pool['_r'] = pd.to_numeric(_pool[_eff_col] if _eff_col in _pool.columns else _pool['Rating'], errors='coerce')
         _pool = _pool.dropna(subset=['_r'])
         if _col in ('Nation', 'League'):
             _pool = _pool.sort_values('_r', ascending=False).drop_duplicates(subset=['Player'], keep='first')
-        _pool_others = _pool[_pool['Player'].astype(str).str.lower() != str(_info['Player']).strip().lower()]
+        _pool_others = _pool[~_pool.index.isin(_same_person_idx)]
         _ratings5 = sorted(_pool_others['_r'].astype(int).tolist(), reverse=True)
         _pool_others['_tc'] = (
             _pool_others['Club'].astype(str).isin(target_clubs).astype(int)
@@ -395,6 +452,9 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
                     f"club/nation/league hơn xếp trên (thẻ này {_cand_tc} target)")
         return f"Không lấy — {_lb} {_vl} hạng {_rk}/23, ngưỡng Top 23 là {_th}"
     _why4_text = _why_text(_fail4, _rating)
+    if _suppressed_pools and not _enters:
+        _why4_text = ("Không lấy — bản cùng cầu thủ trong kho đã đóng góp bằng/tốt hơn cho "
+                      + ', '.join(_suppressed_pools))
     _why3_text = _why_text(_fail3, _rating3)
     _why5_text = _why_text(_fail5, _rating5)
     return {
@@ -402,6 +462,8 @@ def evaluate_candidate_pick(_info, _url, df, rating_override=None):
         'Club': _club, 'Nation': _nation, 'League': _league,
         'Type': _type, 'Form': _form, 'Score': round(_score, 1),
         'Verdict': _verdict, 'Reasons': _reasons, 'Enters': _enters, 'Completes': _completes, 'Enters3': _enters3, 'Dup3': _dup3, 'BestSame': _best_same, 'BestSamePeak': _best_same_peak, 'DupPeak': _dup_peak, 'Reasons3': _reasons3, 'Why4': _why4_text, 'Why3': _why3_text, 'Enters5': _enters5, 'Dup5': _dup5, 'Why5': _why5_text,
+        'OtherVersionIDs': sorted(_candidate_ids), 'OwnedVersionIDs': _owned_version_ids,
+        'SuppressedPools': _suppressed_pools,
     }
 
 
@@ -490,7 +552,8 @@ def build_verdict_payload(df, mode, orig):
     """Dữ liệu kho tối thiểu để component tự tính verdict + trùng thẻ
     trong JS (cập nhật tức thì khi chỉnh, không rerun/lag). Hàng:
     [name, rating, position, club, nation, league, type,
-     eff_club, eff_nation, eff_league, epic_priority, top23_count]
+     eff_club, eff_nation, eff_league, epic_priority, top23_count,
+     owned_peak, player_id]
     — đúng các trường evaluate_candidate_pick dùng."""
     _eff = calculate_top23_count(apply_club_league_booster(apply_national_booster(df.copy())))
     if 'Epic_Priority' not in _eff.columns:
@@ -512,6 +575,7 @@ def build_verdict_payload(df, mode, orig):
         _num(_r.get('Effective_League_Rating', _r.get('Rating', 0))),
         _num(_r.get('Epic_Priority', 1)), _num(_r.get('Top23_Count', 0)),
         _num(_owned_dup_peak(_r)),
+        str(_r.get('Player ID', '') or '').strip(),
     ] for _, _r in _eff.iterrows()]
     _sheet_map, _ = derive_club_league_map(df)
     return {

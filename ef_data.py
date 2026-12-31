@@ -990,6 +990,77 @@ def _extract_featured_pack_from_player_html(html: str):
     return '', ''
 
 
+def _extract_other_version_ids(html: str, own_player_id: str = ''):
+    """Player IDs in PESDB's 'Other versions of …' section.
+
+    These IDs are the reliable same-person key for duplicate verdicts:
+    the owned Epic Barcelona Messi and a Miami POTW Messi have different
+    club/league, but the candidate page lists the owned card ID here.
+    Parse rendered links/card images after the heading first, then the
+    embedded JSON forms PESDB may use before hydration.  Similar-player
+    links before the heading are deliberately ignored.
+    """
+    if not html:
+        return []
+    own = str(own_player_id or '').strip()
+    found = []
+
+    def _add(value):
+        pid = extract_pesdb_player_id(str(value or '')) or str(value or '').strip()
+        if pid.isdigit() and pid != own and pid not in found:
+            found.append(pid)
+
+    soup = BeautifulSoup(html, 'html.parser')
+    heading = None
+    for tag in soup.find_all(['h1', 'h2', 'h3', 'h4']):
+        text = re.sub(r'\s+', ' ', tag.get_text(' ', strip=True)).strip()
+        if text.lower().startswith('other versions of '):
+            heading = tag
+            break
+    if heading is not None:
+        for el in heading.next_elements:
+            if el is not heading and getattr(el, 'name', None) == 'h2':
+                break
+            if getattr(el, 'name', None) in {'a', 'img'}:
+                for attr in ('href', 'src', 'data-src', 'data-player-id', 'data-id'):
+                    if el.get(attr):
+                        _add(el.get(attr))
+            elif getattr(el, 'name', None):
+                for attr in ('data-player-id', 'data-id'):
+                    if el.get(attr):
+                        _add(el.get(attr))
+
+    if not found:
+        # Raw segment after the heading (covers markup BeautifulSoup may
+        # nest differently), stopping at the next h2.
+        m = re.search(r'Other versions of\b', html, flags=re.IGNORECASE)
+        if m:
+            segment = html[m.end():]
+            nxt = re.search(r'<h2\b', segment, flags=re.IGNORECASE)
+            if nxt:
+                segment = segment[:nxt.start()]
+            for value in re.findall(
+                    r'(?:/efootball/players/[^"\'<>\s]*?-(\d+)|/card/f(\d+)\.png|data-player-id=["\'](\d+))',
+                    segment):
+                _add(next((v for v in value if v), ''))
+
+    if not found:
+        # Embedded JSON variants, e.g. "otherVersions":[{...}, ...].
+        for m in re.finditer(
+                r'["\'](?:otherVersions|other_versions|otherVersionIds|versions)["\']\s*:\s*\[',
+                html):
+            segment = html[m.end():m.end() + 300000]
+            # IDs appear as player links, card images, or explicit id fields.
+            for value in re.findall(
+                    r'(?:/efootball/players/[^"\'<>\s]*?-(\d+)|/card/f(\d+)\.png|'
+                    r'["\'](?:playerId|player_id|id)["\']\s*:\s*["\']?(\d{8,})["\']?)',
+                    segment):
+                _add(next((v for v in value if v), ''))
+            if found:
+                break
+    return found
+
+
 def _extract_pack_player_links(html: str):
     """All distinct player-page links on a PESDB pack / featured listing page."""
     found = []
@@ -1539,6 +1610,9 @@ def extract_full_player_info(player_url: str) -> dict:
                 info['Source'] = 'eFHUB'
             else:
                 info['Skills'] = extract_player_skills(pesdb_url)
+            info['Player_ID'] = _player_id
+            info['Other Version IDs'] = (
+                [] if _efhub_source else _extract_other_version_ids(html, _player_id))
             info['Player_Type'] = normalize_player_type(extract_card_type_from_html(soup))
             info['Rating'] = extract_max_level_rating(pesdb_url, card_type=info.get('Player_Type'), base_html=html) or info.get('Rating', 0)
             _is_potw = normalize_player_type(info.get('Player_Type', '')) == 'POTW'

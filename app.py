@@ -122,6 +122,13 @@ import ef_squad as _ef_squad_module
 if not hasattr(_ef_squad_module, "choose_random_category"):
     _importlib.reload(_ef_squad_module)
     sys.modules.pop("ef_ui", None)
+import ef_data as _ef_data_module
+import ef_verdict as _ef_verdict_module
+if (not hasattr(_ef_data_module, "_extract_other_version_ids")
+        or not hasattr(_ef_verdict_module, "OTHER_VERSION_DUPLICATE_LOGIC")):
+    _importlib.reload(_ef_data_module)
+    _importlib.reload(_ef_verdict_module)
+    sys.modules.pop("ef_ui", None)
 
 from ef_squad import (
     ALL_FORMATIONS,
