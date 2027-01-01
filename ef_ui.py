@@ -75,7 +75,7 @@ from ef_squad import (
     _generated_formation_coords,
     _get_squad_total_boosted_rating,
     _parse_secondary_positions,
-    _squad_secondary_positions,
+    _squad_eligible_positions,
     auto_build_squad,
     choose_random_category,
     eligible_random_categories,
@@ -2277,8 +2277,7 @@ def render_tab_squad(df):
             else:
                 eligible_counts = {}
                 for _, _row in check_df.iterrows():
-                    for _pos in {str(_row.get('Position', '')).strip().upper(),
-                                 *_squad_secondary_positions(_row)}:
+                    for _pos in _squad_eligible_positions(_row):
                         eligible_counts[_pos] = eligible_counts.get(_pos, 0) + 1
                 missing_msg = []
                 if eligible_counts.get('GK', 0) == 0: missing_msg.append("Missing GK")
@@ -2306,7 +2305,7 @@ def render_tab_squad(df):
             if lock_formation_enabled else None
         )
         _build_cache_key = (
-            'balanced-squad-barca-extra-v4',
+            'balanced-squad-excluded-positions-v5',
             build_mode, filter_col, filter_val, sort_mode,
             random_by_category,
             (random_category[0], random_category[1])

@@ -32,6 +32,7 @@ PHYSIQUE_SQUAD_LOGIC = True
 SECONDARY_FAMILIARITY_LOGIC = True
 SQUAD_PERFORMANCE_LOGIC = True
 BARCA_EXTRA_POSITIONS_LOGIC = True
+SQUAD_EXCLUDED_POSITIONS_LOGIC = True
 
 # Derived physique metrics (reverse-engineered eFHUB/Amadeusz formulas;
 # see workspace/efhub-physics-formulas.md).  Player Model parameters are
@@ -55,6 +56,9 @@ PHYSIQUE_METRICS = (
 # separate eligibility set (see squad_secondary_positions): Full only,
 # plus at most two user-ticked extras for FC Barcelona cards, stored
 # in cardMeta.squadExtraPositions and chosen from Partial/adjacent.
+# A per-card user exclusion in cardMeta.squadExcludedPositions removes
+# a position from Build Squad eligibility only; it never rewrites the
+# stored Full/Partial familiarity above.
 ADJACENT_POSITIONS = {
     'LWF': ('CF', 'LMF', 'SS'), 'CF': ('SS', 'LWF', 'RWF'),
     'RWF': ('CF', 'SS', 'RMF'),
@@ -170,9 +174,11 @@ def barca_extra_position_candidates(row):
     if str(_row_value(row, 'Club', '') or '').strip() != 'FC Barcelona':
         return []
     primary, full, partial = card_familiarity_positions(row)
+    excluded = set(squad_excluded_positions(row))
     out = []
     for pos in [*partial, *ADJACENT_POSITIONS.get(primary, ())]:
-        if pos != primary and pos not in full and pos not in out:
+        if (pos != primary and pos not in full and pos not in excluded
+                and pos not in out):
             out.append(pos)
     return out
 
@@ -188,20 +194,51 @@ def barca_extra_positions(row):
     return [pos for pos in selected if pos in candidates][:2]
 
 
+def squad_excluded_positions(row):
+    """Per-card positions the user barred from Build Squad.
+
+    Stored in cardMeta.squadExcludedPositions.  This is a Squad-only
+    override: column U and cardMeta Full/Partial familiarity remain
+    exactly as PESDB reports them (e.g. Yaya Touré keeps Full CB in
+    storage, but Build Squad must never place or count him at CB).
+    """
+    build = _build_json_readonly(_row_value(row, 'Build', ''))
+    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+    return parse_position_list(meta.get('squadExcludedPositions'))
+
+
 def squad_secondary_positions(row):
     """Secondary positions Build Squad may use for this card.
 
     Stored data stays Full/Partial separated.  Every card may use its
     Full secondary positions; an FC Barcelona card may additionally
     use at most two user-ticked Partial/adjacent extras.  There is no
-    automatic Partial/adjacent expansion.
+    automatic Partial/adjacent expansion.  User-excluded positions
+    are removed last, so an exclusion beats Full and ticked extras.
     """
     primary, full, _partial = card_familiarity_positions(row)
-    secondary = [pos for pos in full if pos != primary]
+    excluded = set(squad_excluded_positions(row))
+    secondary = [pos for pos in full
+                 if pos != primary and pos not in excluded]
     for pos in barca_extra_positions(row):
-        if pos not in secondary:
+        if pos not in secondary and pos not in excluded:
             secondary.append(pos)
     return secondary
+
+
+def squad_eligible_positions(row):
+    """All Build Squad slots a card may fill (primary + secondary).
+
+    An excluded position is removed even if it is the primary, so
+    every solver/balance/bench/H2/random path can share this set.
+    """
+    primary, _full, _partial = card_familiarity_positions(row)
+    excluded = set(squad_excluded_positions(row))
+    eligible = []
+    for pos in [primary, *squad_secondary_positions(row)]:
+        if pos and pos not in excluded and pos not in eligible:
+            eligible.append(pos)
+    return eligible
 
 
 def apply_barca_extra_positions(df, selections):
@@ -234,7 +271,8 @@ def apply_barca_extra_positions(df, selections):
         primary, full, partial = card_familiarity_positions(row)
         meta = {**meta, 'position': primary, 'fullPositions': full,
                 'partialPositions': partial,
-                'squadExtraPositions': selected}
+                'squadExtraPositions': selected,
+                'squadExcludedPositions': squad_excluded_positions(row)}
         build['cardMeta'] = meta
         out.at[idx, 'Build'] = json.dumps(
             build, ensure_ascii=False, separators=(',', ':'))
@@ -300,15 +338,27 @@ def sync_build_familiarity(df, idx, build=None, secondary=None,
         meta['position'] = primary
     meta['fullPositions'] = full
     meta['partialPositions'] = partial_list
-    # Preserve ticked Barcelona extras through Calculator/Add saves,
-    # pruning any that familiarity changes made invalid or redundant.
+    # Preserve ticked Barcelona extras and per-card Squad exclusions
+    # through Calculator/Add saves.  A fresh panel payload that omits
+    # either field must not erase the user's stored choice; extras are
+    # pruned when familiarity/exclusion changes make them invalid.
+    _excluded = parse_position_list(
+        meta.get('squadExcludedPositions')
+        if meta.get('squadExcludedPositions') is not None
+        else old_meta.get('squadExcludedPositions'))
+    meta['squadExcludedPositions'] = _excluded
     _extra_candidates = []
     if str(_row_value(df.loc[idx], 'Club', '') or '').strip() == 'FC Barcelona':
         for _pos in [*partial_list, *ADJACENT_POSITIONS.get(primary, ())]:
-            if _pos != primary and _pos not in full and _pos not in _extra_candidates:
+            if (_pos != primary and _pos not in full
+                    and _pos not in _excluded
+                    and _pos not in _extra_candidates):
                 _extra_candidates.append(_pos)
+    _raw_extras = meta.get('squadExtraPositions')
+    if _raw_extras is None:
+        _raw_extras = old_meta.get('squadExtraPositions')
     meta['squadExtraPositions'] = [
-        _pos for _pos in parse_position_list(meta.get('squadExtraPositions'))
+        _pos for _pos in parse_position_list(_raw_extras)
         if _pos in _extra_candidates][:2]
     if old_full and (old_full != full or old_partial != partial_list):
         meta.pop('altStar', None)
@@ -827,6 +877,9 @@ def apply_base_cache(df, player_id, base_stats, card_meta):
         if (isinstance(old_meta.get('playerModel'), dict) and old_meta['playerModel']
                 and not merged_meta.get('playerModel')):
             merged_meta['playerModel'] = old_meta['playerModel']
+        for _squad_key in ('squadExtraPositions', 'squadExcludedPositions'):
+            if merged_meta.get(_squad_key) is None and old_meta.get(_squad_key) is not None:
+                merged_meta[_squad_key] = old_meta[_squad_key]
         build['cardMeta'] = merged_meta
     sync_build_familiarity(new_df, idx, build)
     new_df.at[idx, 'Build'] = json.dumps(build, ensure_ascii=False, separators=(',', ':'))

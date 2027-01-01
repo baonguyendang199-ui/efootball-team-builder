@@ -13,6 +13,7 @@ from scipy.optimize import linear_sum_assignment
 
 from ef_data import (
     PHYSIQUE_METRICS,
+    squad_excluded_positions,
     squad_secondary_positions,
     _actual_booster_rating,
     _booster_depth_type,
@@ -30,6 +31,7 @@ PHYSIQUE_SQUAD_LOGIC = True
 SECONDARY_FAMILIARITY_LOGIC = True
 SQUAD_PERFORMANCE_LOGIC = True
 BARCA_EXTRA_POSITIONS_LOGIC = True
+SQUAD_EXCLUDED_POSITIONS_LOGIC = True
 
 PHYSIQUE_SORT_MODES = {
     'leg_coverage': 'Leg Coverage',
@@ -124,13 +126,23 @@ def _parse_secondary_positions(raw):
     }
 
 
+def _squad_excluded_positions(data):
+    if data is None:
+        data = {}
+    try:
+        return set(squad_excluded_positions(data))
+    except AttributeError:
+        return set()
+
+
 def _squad_secondary_positions(data):
     """Squad eligibility: Full + ticked Barcelona extras only.
 
     Prefer the derived column when present (including empty);
     otherwise derive from Club + column U + Build cardMeta so
     mock/legacy rows follow the same rule.  Stored Secondary
-    Positions itself stays Full-only.
+    Positions itself stays Full-only.  Per-card excluded positions
+    are subtracted even from a stale derived column.
     """
     if data is None:
         data = {}
@@ -139,8 +151,25 @@ def _squad_secondary_positions(data):
     except AttributeError:
         derived = None
     if derived is not None:
-        return _parse_secondary_positions(derived)
+        return (_parse_secondary_positions(derived)
+                - _squad_excluded_positions(data))
     return set(squad_secondary_positions(data))
+
+
+def _squad_eligible_positions(data, primary=None):
+    """Primary + Squad secondary, minus per-card exclusions."""
+    if data is None:
+        data = {}
+    if primary is None:
+        try:
+            primary = str(data.get('Position', '') or '').strip().upper()
+        except AttributeError:
+            primary = ''
+    else:
+        primary = str(primary or '').strip().upper()
+    excluded = _squad_excluded_positions(data)
+    eligible = {primary, *_squad_secondary_positions(data)} - {''}
+    return eligible - excluded
 
 
 def squad_card_key(row):
@@ -244,8 +273,10 @@ def validate_squad_designations(df, designations, sort_mode='rating_desc',
 
     A designation is a hard constraint: starter at the exact position
     (even outside the card's familiar positions, because the user asked
-    for that slot explicitly) or bench. Formation choice/objective are
-    then optimised subject to every designation.
+    for that slot explicitly) or bench. The one exception is a
+    per-card Squad-excluded position: that explicit user ban wins over
+    a starter pin and is reported as a conflict. Formation
+    choice/objective are then optimised subject to every designation.
     """
     designations = _normalize_designations(designations)
     if not designations:
@@ -261,6 +292,12 @@ def validate_squad_designations(df, designations, sort_mode='rating_desc',
     seen_players = {}
     for designation, _row_pos, row in matches:
         player = str(row.get('Player', '') or '').strip()
+        if (designation['role'] == 'starter'
+                and designation['position'] in _squad_excluded_positions(row)):
+            errors.append(
+                f"{player} đã bị loại khỏi vị trí "
+                f"{designation['position']} trong Build Squad; hãy xóa "
+                "chỉ định này hoặc chọn vị trí khác.")
         if player in seen_players:
             errors.append(
                 f"{player} đang có nhiều chỉ định cùng lúc; mỗi cầu thủ chỉ "
@@ -352,6 +389,10 @@ def _designation_map_for_candidates(candidates, designations):
             if matched:
                 found.append(cand_idx)
         if len(found) != 1 or found[0] in result:
+            return None
+        if (designation['role'] == 'starter'
+                and designation['position']
+                in candidates[found[0]].get('excluded', set())):
             return None
         result[found[0]] = designation
     # One card per player is a solver constraint; two designated cards of
@@ -576,7 +617,8 @@ def _candidate_balance(candidates, starters, bench):
         for position in cand.get('eligible', set()):
             if position in coverage:
                 coverage[position] += 1
-        if cand.get('primary') in primary_counts:
+        if (cand.get('primary') in primary_counts
+                and cand.get('primary') in cand.get('eligible', set())):
             primary_counts[cand['primary']] += 1
     for cand_idx in bench:
         for position in candidates[cand_idx].get('eligible', set()):
@@ -601,13 +643,13 @@ def _squad_balance_score(squad):
             data.get('Position') or player.get('Real_Position')
             or player.get('Position', '')
         ).strip().upper()
-        eligible = {primary, *_squad_secondary_positions(data)}
+        eligible = _squad_eligible_positions(data, primary)
         for position in eligible:
             if position in coverage:
                 coverage[position] += 1
             if not player.get('Is_Starter') and position in bench_defensive:
                 bench_defensive[position] += 1
-        if primary in primary_counts:
+        if primary in primary_counts and primary in eligible:
             primary_counts[primary] += 1
     return _balance_score_from_counts(
         coverage, primary_counts, bench_defensive)
@@ -645,6 +687,7 @@ def _balance_variable_specs(candidates, variables, selected_var_by_candidate=Non
             var_idx
             for cand_idx, cand in enumerate(candidates)
             if cand.get('primary') == position
+            and position in cand.get('eligible', set())
             for var_idx in selected_vars.get(cand_idx, [])
         ]
         for level, weight in enumerate(weights, start=1):
@@ -1111,7 +1154,7 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions, designatio
             data.get('Position') or player.get('Real_Position')
             or player.get('Position', '')
         ).strip().upper()
-        return primary, {primary, *_squad_secondary_positions(data)}
+        return primary, _squad_eligible_positions(data, primary)
 
     designated_positions = {}
     for player in players:
@@ -1227,14 +1270,16 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
             if designation and designation['role'] == 'bench':
                 continue
             if designation and designation['role'] == 'starter':
-                if required_position == designation['position']:
+                if (required_position == designation['position']
+                        and required_position
+                        not in _squad_excluded_positions(data)):
                     cost_matrix[player_idx, slot_idx] = -(
                         1e15 + selection_score
                         + _position_assignment_bonus(
                             primary, secondary, required_position)
                     )
                 continue
-            if required_position in {primary, *secondary}:
+            if required_position in _squad_eligible_positions(data, primary):
                 cost_matrix[player_idx, slot_idx] = -(
                     selection_score
                     + _position_assignment_bonus(primary, secondary, required_position)
@@ -1313,8 +1358,7 @@ def _pool_eligible_positions(df, filter_col=None, filter_val=None):
     # though another version of the same player fits a slot.
     by_player = {}
     for _, row in pool_df.iterrows():
-        positions = {str(row.get('Position', '')).strip().upper(),
-                     *_squad_secondary_positions(row)}
+        positions = _squad_eligible_positions(row)
         by_player.setdefault(str(row.get('Player', '')).strip(), set()).update(positions)
     if len(by_player) < 23:
         return []
@@ -1385,8 +1429,7 @@ def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None,
         player = str(row.get('Player', '') or '').strip()
         if player in designated_players:
             continue
-        positions = {str(row.get('Position', '')).strip().upper(),
-                     *_squad_secondary_positions(row)}
+        positions = _squad_eligible_positions(row)
         by_player.setdefault(player, set()).update(positions)
     # A random pool does not need a full 23: XI feasibility is the
     # threshold, with bench/second-half swaps using whoever remains.
@@ -1429,8 +1472,7 @@ def _random_formation_pool(df, filter_col=None, filter_val=None,
         player = str(row.get('Player', '') or '').strip()
         if not player or player in designated_players:
             continue
-        positions = {str(row.get('Position', '') or '').strip().upper(),
-                     *_squad_secondary_positions(row)}
+        positions = _squad_eligible_positions(row)
         by_player.setdefault(player, set()).update(positions)
     distinct_players = len(by_player) + len(designated_players)
     return list(by_player.values()), starter_pin_positions, distinct_players
@@ -1549,8 +1591,7 @@ def eligible_random_categories(df, designations=None, locked_formation=None):
                 primary = str(row.get('Position', '') or '').strip().upper()
                 if player in designated_players:
                     continue
-                positions = {primary,
-                             *_squad_secondary_positions(row)}
+                positions = _squad_eligible_positions(row, primary)
                 by_player.setdefault(player, set()).update(positions)
             distinct_players = len(by_player) + len(designated_players)
             # XI is the floor, never an empty/near-empty pool.  The
@@ -1633,8 +1674,7 @@ def _plan_second_half(squad, required_positions, seed=None, swap_count=5, design
 
     def eligible_positions(player):
         data = player.get('Data', {}) or {}
-        return {primary_position(player),
-                *_squad_secondary_positions(data)}
+        return _squad_eligible_positions(data, primary_position(player))
 
     rng = random.Random(seed)
     normalized_designations = _normalize_designations(designations)
@@ -1798,10 +1838,11 @@ def _united_nations_candidates(pool_df, rating_values=None):
             'nation': str(row.get('Nation', '') or '').strip(),
             'primary': primary,
             'secondary': secondary,
-            'eligible': {primary, *secondary} - {''},
+            'excluded': _squad_excluded_positions(row),
+            'eligible': _squad_eligible_positions(row, primary),
             'bonus_by_pos': {
                 pos: _position_assignment_bonus(primary, secondary, pos)
-                for pos in ({primary, *secondary} - {''})},
+                for pos in _squad_eligible_positions(row, primary)},
             'rating': (
                 float(rating_values[row_pos]) if rating_values is not None
                 else _united_nations_effective_rating(row)),
@@ -2079,10 +2120,11 @@ def _squad_candidates(pool_df, sort_mode, rating_values=None):
             'nation': str(row.get('Nation', '') or '').strip(),
             'primary': primary,
             'secondary': secondary,
-            'eligible': {primary, *secondary} - {''},
+            'excluded': _squad_excluded_positions(row),
+            'eligible': _squad_eligible_positions(row, primary),
             'bonus_by_pos': {
                 pos: _position_assignment_bonus(primary, secondary, pos)
-                for pos in ({primary, *secondary} - {''})},
+                for pos in _squad_eligible_positions(row, primary)},
             'rating': rating,
             'score': _squad_objective_score(row, sort_mode, rating),
             'secondary_score': rating
@@ -3189,8 +3231,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 # Better passer takes the other side, like passing skills.
                 def _cb_pass_rank(_pl):
                     _data = _pl.get('Data', {}) or {}
-                    _positions = {str(_data.get('Position', '')).strip().upper(),
-                                  *_squad_secondary_positions(_data)}
+                    _positions = _squad_eligible_positions(_data)
                     if 'DMF' in _positions:
                         return 2
                     if _positions & {'LB', 'RB'}:
@@ -3219,9 +3260,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 key=lambda _i: coords[_i][1])
         def _eligible_positions(_player):
             _data = _player.get('Data', {}) or {}
-            _positions = {str(_data.get('Position', '')).strip().upper(),
-                          *_squad_secondary_positions(_data)}
-            _positions.discard('')
+            _positions = _squad_eligible_positions(_data)
             if not _positions:
                 _positions = {str(_player.get('Position', '')).strip().upper()}
             return _positions
