@@ -29,6 +29,7 @@ BALANCED_SQUAD_LOGIC = True
 PHYSIQUE_SQUAD_LOGIC = True
 SECONDARY_FAMILIARITY_LOGIC = True
 SQUAD_PERFORMANCE_LOGIC = True
+BARCA_EXTRA_POSITIONS_LOGIC = True
 
 PHYSIQUE_SORT_MODES = {
     'leg_coverage': 'Leg Coverage',
@@ -124,11 +125,12 @@ def _parse_secondary_positions(raw):
 
 
 def _squad_secondary_positions(data):
-    """Squad eligibility: Full only, except FC Barcelona expansion.
+    """Squad eligibility: Full + ticked Barcelona extras only.
 
-    Prefer the derived column when present; otherwise derive from
-    Club + column U + Build cardMeta so mock/legacy rows follow the
-    same rule.  Stored Secondary Positions itself stays Full-only.
+    Prefer the derived column when present (including empty);
+    otherwise derive from Club + column U + Build cardMeta so
+    mock/legacy rows follow the same rule.  Stored Secondary
+    Positions itself stays Full-only.
     """
     if data is None:
         data = {}
@@ -136,13 +138,8 @@ def _squad_secondary_positions(data):
         derived = data.get('Squad Secondary Positions', None)
     except AttributeError:
         derived = None
-    if derived is not None and str(derived).strip() != '':
+    if derived is not None:
         return _parse_secondary_positions(derived)
-    # An empty derived value is meaningful for a non-Barcelona card
-    # with no Full secondary, but a Barcelona card still expands from
-    # Partial/adjacent, so only trust emptiness off Barcelona.
-    if derived is not None and str(data.get('Club', '') or '').strip() != 'FC Barcelona':
-        return set()
     return set(squad_secondary_positions(data))
 
 
@@ -2361,7 +2358,7 @@ def _prepare_squad_pool(df, filter_col=None, filter_val=None):
     """Pool preparation shared by every formation of one build.
 
     Physique metrics, numeric Height/Weight/Age, derived Squad
-    eligibility (Full only; Barcelona Partial+adjacent) and maximum
+    eligibility (Full only; Barcelona ticked extras) and maximum
     reachable booster ratings are formation-independent, so
     find_best_formation_for_team prepares them once instead of
     sixteen times.  Returns None for an empty filtered pool.
@@ -2394,7 +2391,7 @@ def _prepare_squad_pool(df, filter_col=None, filter_val=None):
             .str.upper().str.strip()
         )
     # Recompute derived Squad eligibility from stored Full/Partial so a
-    # stale session column cannot resurrect Partial for non-Barcelona.
+    # stale session column cannot resurrect unticked Partial/adjacent.
     pool_df['Squad Secondary Positions'] = [
         ', '.join(squad_secondary_positions(row))
         for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)

@@ -31,6 +31,7 @@ ACTUAL_SQUAD_DEPTH_LOGIC = True
 PHYSIQUE_SQUAD_LOGIC = True
 SECONDARY_FAMILIARITY_LOGIC = True
 SQUAD_PERFORMANCE_LOGIC = True
+BARCA_EXTRA_POSITIONS_LOGIC = True
 
 # Derived physique metrics (reverse-engineered eFHUB/Amadeusz formulas;
 # see workspace/efhub-physics-formulas.md).  Player Model parameters are
@@ -51,8 +52,9 @@ PHYSIQUE_METRICS = (
 # column U "Secondary Positions" is Full Familiarity secondary only;
 # Build JSON cardMeta.fullPositions includes the primary, while
 # cardMeta.partialPositions is Partial only.  Build Squad derives a
-# separate eligibility set (see squad_secondary_positions): non-Barcelona
-# Full only; FC Barcelona Full + Partial + adjacent-to-primary.
+# separate eligibility set (see squad_secondary_positions): Full only,
+# plus at most two user-ticked extras for FC Barcelona cards, stored
+# in cardMeta.squadExtraPositions and chosen from Partial/adjacent.
 ADJACENT_POSITIONS = {
     'LWF': ('CF', 'LMF', 'SS'), 'CF': ('SS', 'LWF', 'RWF'),
     'RWF': ('CF', 'SS', 'RMF'),
@@ -158,20 +160,85 @@ def card_familiarity_positions(row):
     return primary, list(full), list(partial)
 
 
+def barca_extra_position_candidates(row):
+    """Tickable extras for a Barcelona card: Partial + adjacent.
+
+    Primary and Full Familiarity positions are excluded because Build
+    Squad already allows them.  Partial positions come first, then
+    adjacent-to-primary positions not already listed.
+    """
+    if str(_row_value(row, 'Club', '') or '').strip() != 'FC Barcelona':
+        return []
+    primary, full, partial = card_familiarity_positions(row)
+    out = []
+    for pos in [*partial, *ADJACENT_POSITIONS.get(primary, ())]:
+        if pos != primary and pos not in full and pos not in out:
+            out.append(pos)
+    return out
+
+
+def barca_extra_positions(row):
+    """User-ticked Barcelona extras, validated and capped at two."""
+    candidates = barca_extra_position_candidates(row)
+    if not candidates:
+        return []
+    build = _build_json_readonly(_row_value(row, 'Build', ''))
+    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+    selected = parse_position_list(meta.get('squadExtraPositions'))
+    return [pos for pos in selected if pos in candidates][:2]
+
+
 def squad_secondary_positions(row):
     """Secondary positions Build Squad may use for this card.
 
-    Stored data stays Full/Partial separated.  Only FC Barcelona cards
-    expand eligibility to Partial plus positions adjacent to the
-    primary; every other club is Full secondary only.
+    Stored data stays Full/Partial separated.  Every card may use its
+    Full secondary positions; an FC Barcelona card may additionally
+    use at most two user-ticked Partial/adjacent extras.  There is no
+    automatic Partial/adjacent expansion.
     """
-    primary, full, partial = card_familiarity_positions(row)
+    primary, full, _partial = card_familiarity_positions(row)
     secondary = [pos for pos in full if pos != primary]
-    if str(_row_value(row, 'Club', '') or '').strip() == 'FC Barcelona':
-        for pos in [*partial, *ADJACENT_POSITIONS.get(primary, ())]:
-            if pos != primary and pos not in secondary:
-                secondary.append(pos)
+    for pos in barca_extra_positions(row):
+        if pos not in secondary:
+            secondary.append(pos)
     return secondary
+
+
+def apply_barca_extra_positions(df, selections):
+    """Return a copy with ticked extras written to Build cardMeta.
+
+    ``selections`` maps dataframe index -> iterable of positions.
+    Only FC Barcelona rows are changed; each selection is validated
+    against that card's Partial/adjacent candidates and capped at
+    two.  Other Build/cardMeta fields are preserved.
+    """
+    if df is None:
+        return df
+    out = df.copy()
+    if 'Build' not in out.columns:
+        out['Build'] = ''
+    for idx, raw_selected in (selections or {}).items():
+        if idx not in out.index:
+            continue
+        row = out.loc[idx]
+        if str(_row_value(row, 'Club', '') or '').strip() != 'FC Barcelona':
+            continue
+        candidates = barca_extra_position_candidates(row)
+        selected = [pos for pos in parse_position_list(raw_selected)
+                    if pos in candidates][:2]
+        build = _parse_build_json(out.at[idx, 'Build']) \
+            if '_parse_build_json' in globals() else {}
+        if not isinstance(build, dict):
+            build = {}
+        meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+        primary, full, partial = card_familiarity_positions(row)
+        meta = {**meta, 'position': primary, 'fullPositions': full,
+                'partialPositions': partial,
+                'squadExtraPositions': selected}
+        build['cardMeta'] = meta
+        out.at[idx, 'Build'] = json.dumps(
+            build, ensure_ascii=False, separators=(',', ':'))
+    return add_squad_secondary_positions(out)
 
 
 def add_squad_secondary_positions(df):
@@ -233,6 +300,16 @@ def sync_build_familiarity(df, idx, build=None, secondary=None,
         meta['position'] = primary
     meta['fullPositions'] = full
     meta['partialPositions'] = partial_list
+    # Preserve ticked Barcelona extras through Calculator/Add saves,
+    # pruning any that familiarity changes made invalid or redundant.
+    _extra_candidates = []
+    if str(_row_value(df.loc[idx], 'Club', '') or '').strip() == 'FC Barcelona':
+        for _pos in [*partial_list, *ADJACENT_POSITIONS.get(primary, ())]:
+            if _pos != primary and _pos not in full and _pos not in _extra_candidates:
+                _extra_candidates.append(_pos)
+    meta['squadExtraPositions'] = [
+        _pos for _pos in parse_position_list(meta.get('squadExtraPositions'))
+        if _pos in _extra_candidates][:2]
     if old_full and (old_full != full or old_partial != partial_list):
         meta.pop('altStar', None)
     build['cardMeta'] = meta

@@ -59,7 +59,7 @@ from ef_skills import (
 # See app.py: guard against Streamlit keeping a stale ef_squad module.
 import importlib as _importlib
 import ef_squad as _ef_squad_module
-if not hasattr(_ef_squad_module, "choose_random_category"):
+if not hasattr(_ef_squad_module, "BARCA_EXTRA_POSITIONS_LOGIC"):
     _importlib.reload(_ef_squad_module)
 
 from ef_squad import (
@@ -1793,10 +1793,12 @@ def render_tab_skills(df):
 
 
 
+
 def render_tab_squad(df):
         st.markdown("#### ⚽ Squad Management")
         st.caption(f"{len(GENERATED_FORMATION_NAMES)} hình dạng Edit Position · tối thiểu 1 DMF, 1 CF · hai cánh cân bằng · mục tiêu của mode cao nhất trước · bằng nhau mới ưu tiên hàng thủ 4 → ≥2 DMF/CMF → 2 CF → AMF trung tâm → LMF/RMF → LWF/RWF → CF gốc đá SS hơn AMF")
         
+
         with st.container(border=True):
             # Chia làm 2 cột: 1 chọn chế độ, 2 chọn chi tiết
             c1 = st.container()
@@ -1995,7 +1997,7 @@ def render_tab_squad(df):
                             'Club', 'Nation', 'League', 'Region',
                             'Player ID', 'Player URL') if c in df.columns]
                         _category_cache_key = (
-                            'xi-feasible-familiarity-v3',
+                            'xi-feasible-barca-extra-v4',
                             int(pd.util.hash_pandas_object(
                                 df[_category_cols].astype(str),
                                 index=False).sum()),
@@ -2304,7 +2306,7 @@ def render_tab_squad(df):
             if lock_formation_enabled else None
         )
         _build_cache_key = (
-            'balanced-squad-performance-v3',
+            'balanced-squad-barca-extra-v4',
             build_mode, filter_col, filter_val, sort_mode,
             random_by_category,
             (random_category[0], random_category[1])
