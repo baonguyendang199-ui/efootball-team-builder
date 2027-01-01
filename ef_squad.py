@@ -16,6 +16,7 @@ from ef_data import (
     squad_secondary_positions,
     _actual_booster_rating,
     _booster_depth_type,
+    _booster_tier_rating,
     _is_peak_booster_card,
     _peak_booster_rating,
     add_physique_metrics,
@@ -27,6 +28,7 @@ ACTUAL_SQUAD_DEPTH_LOGIC = True
 BALANCED_SQUAD_LOGIC = True
 PHYSIQUE_SQUAD_LOGIC = True
 SECONDARY_FAMILIARITY_LOGIC = True
+SQUAD_PERFORMANCE_LOGIC = True
 
 PHYSIQUE_SORT_MODES = {
     'leg_coverage': 'Leg Coverage',
@@ -458,17 +460,16 @@ def _position_assignment_bonus(primary, secondary_positions, required_position):
     primary = str(primary or '').strip().upper()
     required_position = str(required_position or '').strip().upper()
     bonus = 0.0001 if required_position == primary else 0.0
-    if isinstance(secondary_positions, str):
-        secondary = _parse_secondary_positions(secondary_positions)
-    else:
-        secondary = {
-            str(pos).strip().upper() for pos in (secondary_positions or [])
-        }
-    if primary == 'CF' and {'SS', 'AMF'} <= secondary:
-        if required_position == 'SS':
-            bonus += 0.001
-        elif required_position == 'AMF':
-            bonus -= 0.001
+    if primary == 'CF' and required_position in ('SS', 'AMF'):
+        if isinstance(secondary_positions, str):
+            secondary = _parse_secondary_positions(secondary_positions)
+        else:
+            secondary = {
+                str(pos).strip().upper()
+                for pos in (secondary_positions or [])
+            }
+        if {'SS', 'AMF'} <= secondary:
+            bonus += 0.001 if required_position == 'SS' else -0.001
     return bonus
 
 
@@ -1055,32 +1056,28 @@ def _ratings_at_squad_depths(pool_df, squad):
         for player in squad
         if player.get('Player') and player.get('Player') != '---'
     }
+    depth_by_type = {
+        'National': (nation_depth, 'Nation'),
+        'Club': (club_depth, 'Club'),
+        'League': (league_depth, 'League'),
+    }
     ratings = []
-    for row_pos in range(len(pool_df)):
-        row = pool_df.iloc[row_pos]
+    for row in _pool_records(pool_df, _CANDIDATE_COLUMNS):
         booster_type = _booster_depth_type(row)
-        if booster_type == 'None' or squad_card_key(row) in selected_keys:
-            ratings.append(_actual_booster_rating(
-                row, nation_depth, club_depth, league_depth))
+        if booster_type == 'None':
+            try:
+                ratings.append(int(float(row.get('Rating', 0) or 0)))
+            except (TypeError, ValueError):
+                ratings.append(0)
             continue
-        nd = dict(nation_depth)
-        cd = dict(club_depth)
-        ld = dict(league_depth)
-        if booster_type == 'National':
-            key = str(row.get('Nation', '') or '').strip()
-            if key:
-                nd[key] = nd.get(key, 0) + 1
-        elif booster_type == 'Club':
-            key = str(row.get('Club', '') or '').strip()
-            if key:
-                cd[key] = cd.get(key, 0) + 1
-        else:
-            key = str(row.get('League', '') or '').strip()
-            if key:
-                ld[key] = ld.get(key, 0) + 1
-        ratings.append(_actual_booster_rating(row, nd, cd, ld))
+        depths, key_column = depth_by_type[booster_type]
+        key = str(row.get(key_column, '') or '').strip()
+        depth = depths.get(key, 0)
+        if squad_card_key(row) not in selected_keys and key:
+            # Outside card rated as if it joined the counts (+1).
+            depth += 1
+        ratings.append(_booster_tier_rating(row, depth))
     return ratings
-
 
 def _prefer_higher_rated_strikers_at_cf(starters, required_positions, designations=None):
     """Put the highest-rated CF/SS starters in the CF slots.
@@ -1732,6 +1729,30 @@ def second_half_replacements(squad, required_positions, seed=None, swap_count=5,
         swaps.append((promoted.get('Player'), starters[slot_idx].get('Player'), required_positions[slot_idx]))
     return replacements, swaps
 
+
+def _pool_records(pool_df, columns):
+    """Row dicts for just ``columns`` via column lists (no iloc/iterrows).
+
+    Squad building rebuilds candidate lists dozens of times per build;
+    DataFrame.iloc per card was a measurable slice of that time.  The
+    dicts carry exactly the fields the candidate/booster helpers read.
+    """
+    present = [col for col in columns if col in pool_df.columns]
+    column_values = [pool_df[col].tolist() for col in present]
+    return [dict(zip(present, values)) for values in zip(*column_values)] \
+        if present else [{} for _ in range(len(pool_df))]
+
+
+_CANDIDATE_COLUMNS = (
+    'Position', 'Secondary Positions', 'Squad Secondary Positions',
+    'Club', 'Build', 'Rating', '_build_rating', 'Epic_Priority',
+    'Player ID', 'Player URL', 'Player', 'Nation', 'League',
+    'Height_num', 'Height', 'Weight_num', 'Weight', 'Age_num', 'Age',
+    'Weak Foot Accuracy', 'Weak Foot Usage', 'Player Type',
+    '_random_score', 'Booster Type', 'Booster Rating 1-7',
+    'Booster Rating 8-10', 'Booster Rating 11-23',
+) + PHYSIQUE_METRICS
+
 def _united_nations_effective_rating(row):
     """Final rating of a card inside a United Nations squad.
 
@@ -1764,8 +1785,7 @@ def _united_nations_candidates(pool_df, rating_values=None):
     the choice belongs to the optimiser, not to a pre-filter.
     """
     candidates = []
-    for row_pos in range(len(pool_df)):
-        row = pool_df.iloc[row_pos]
+    for row_pos, row in enumerate(_pool_records(pool_df, _CANDIDATE_COLUMNS)):
         primary = str(row.get('Position', '') or '').strip().upper()
         secondary = _squad_secondary_positions(row)
         try:
@@ -1782,6 +1802,9 @@ def _united_nations_candidates(pool_df, rating_values=None):
             'primary': primary,
             'secondary': secondary,
             'eligible': {primary, *secondary} - {''},
+            'bonus_by_pos': {
+                pos: _position_assignment_bonus(primary, secondary, pos)
+                for pos in ({primary, *secondary} - {''})},
             'rating': (
                 float(rating_values[row_pos]) if rating_values is not None
                 else _united_nations_effective_rating(row)),
@@ -1807,21 +1830,29 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
     if designation_map is None:
         return None
     formation_positions = set(required_positions)
+    slots_by_position = {}
+    for slot_idx, required in enumerate(required_positions):
+        slots_by_position.setdefault(required, []).append(slot_idx)
     variables = []
     stage1_coefficients = []
     stage2_coefficients = []
     for cand_idx, cand in enumerate(candidates):
         designation = designation_map.get(cand_idx)
-        for slot_idx, required in enumerate(required_positions):
-            if designation and designation['role'] == 'bench':
-                continue
-            if designation and designation['role'] == 'starter':
-                if required != designation['position']:
-                    continue
-            elif required not in cand['eligible']:
-                continue
-            bonus = _position_assignment_bonus(
-                cand['primary'], cand['secondary'], required)
+        if designation and designation['role'] == 'bench':
+            starter_slots = ()
+        elif designation and designation['role'] == 'starter':
+            starter_slots = slots_by_position.get(designation['position'], ())
+        else:
+            starter_slots = sorted(
+                slot_idx
+                for pos in cand['eligible']
+                for slot_idx in slots_by_position.get(pos, ()))
+        for slot_idx in starter_slots:
+            required = required_positions[slot_idx]
+            bonus = cand.get('bonus_by_pos', {}).get(required)
+            if bonus is None:
+                bonus = _position_assignment_bonus(
+                    cand['primary'], cand['secondary'], required)
             variables.append(('starter', cand_idx, slot_idx))
             stage1_coefficients.append(
                 -(10_000_000_000_000 + cand['rating'] * 10_000_000))
@@ -1866,10 +1897,9 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
         if not terms:
             return False
         row_idx = len(upper_bounds)
-        for var_idx, value in terms:
-            constraint_rows.append(row_idx)
-            constraint_cols.append(var_idx)
-            constraint_values.append(float(value))
+        constraint_rows.extend([row_idx] * len(terms))
+        constraint_cols.extend(var_idx for var_idx, _value in terms)
+        constraint_values.extend(float(value) for _var_idx, value in terms)
         lower_bounds.append(float(lower))
         upper_bounds.append(float(upper))
         return True
@@ -1929,19 +1959,22 @@ def _solve_united_nations_assignment(candidates, required_positions, bench_slots
             np.inf, lower=0)
 
     def run_milp(coefficients, extra_rows=()):
-        rows = list(constraint_rows)
-        cols = list(constraint_cols)
-        values = list(constraint_values)
-        lower = list(lower_bounds)
-        upper = list(upper_bounds)
-        for terms, lo, hi in extra_rows:
-            row_idx = len(upper)
-            for var_idx, value in terms:
-                rows.append(row_idx)
-                cols.append(var_idx)
-                values.append(float(value))
-            lower.append(float(lo))
-            upper.append(float(hi))
+        if extra_rows:
+            rows = list(constraint_rows)
+            cols = list(constraint_cols)
+            values = list(constraint_values)
+            lower = list(lower_bounds)
+            upper = list(upper_bounds)
+            for terms, lo, hi in extra_rows:
+                row_idx = len(upper)
+                rows.extend([row_idx] * len(terms))
+                cols.extend(var_idx for var_idx, _value in terms)
+                values.extend(float(value) for _var_idx, value in terms)
+                lower.append(float(lo))
+                upper.append(float(hi))
+        else:
+            rows, cols, values = constraint_rows, constraint_cols, constraint_values
+            lower, upper = lower_bounds, upper_bounds
         matrix = coo_matrix(
             (values, (rows, cols)), shape=(len(upper), len(variables)))
         return milp(
@@ -2029,8 +2062,7 @@ def _squad_candidates(pool_df, sort_mode, rating_values=None):
     the solver constraint below enforces one card per player.
     """
     candidates = []
-    for row_pos in range(len(pool_df)):
-        row = pool_df.iloc[row_pos]
+    for row_pos, row in enumerate(_pool_records(pool_df, _CANDIDATE_COLUMNS)):
         primary = str(row.get('Position', '') or '').strip().upper()
         secondary = _squad_secondary_positions(row)
         rating = (
@@ -2051,6 +2083,9 @@ def _squad_candidates(pool_df, sort_mode, rating_values=None):
             'primary': primary,
             'secondary': secondary,
             'eligible': {primary, *secondary} - {''},
+            'bonus_by_pos': {
+                pos: _position_assignment_bonus(primary, secondary, pos)
+                for pos in ({primary, *secondary} - {''})},
             'rating': rating,
             'score': _squad_objective_score(row, sort_mode, rating),
             'secondary_score': rating
@@ -2081,21 +2116,29 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
     if designation_map is None:
         return None
     formation_positions = set(required_positions)
+    slots_by_position = {}
+    for slot_idx, required in enumerate(required_positions):
+        slots_by_position.setdefault(required, []).append(slot_idx)
     variables = []
     stage1_coefficients = []
     stage2_coefficients = []
     for cand_idx, cand in enumerate(candidates):
         designation = designation_map.get(cand_idx)
-        for slot_idx, required in enumerate(required_positions):
-            if designation and designation['role'] == 'bench':
-                continue
-            if designation and designation['role'] == 'starter':
-                if required != designation['position']:
-                    continue
-            elif required not in cand['eligible']:
-                continue
-            bonus = _position_assignment_bonus(
-                cand['primary'], cand['secondary'], required)
+        if designation and designation['role'] == 'bench':
+            starter_slots = ()
+        elif designation and designation['role'] == 'starter':
+            starter_slots = slots_by_position.get(designation['position'], ())
+        else:
+            starter_slots = sorted(
+                slot_idx
+                for pos in cand['eligible']
+                for slot_idx in slots_by_position.get(pos, ()))
+        for slot_idx in starter_slots:
+            required = required_positions[slot_idx]
+            bonus = cand.get('bonus_by_pos', {}).get(required)
+            if bonus is None:
+                bonus = _position_assignment_bonus(
+                    cand['primary'], cand['secondary'], required)
             variables.append(('starter', cand_idx, slot_idx))
             if sort_mode == 'random':
                 stage1_coefficients.append(-(
@@ -2151,10 +2194,9 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
         if not terms:
             return False
         row_idx = len(upper_bounds)
-        for var_idx, value in terms:
-            constraint_rows.append(row_idx)
-            constraint_cols.append(var_idx)
-            constraint_values.append(float(value))
+        constraint_rows.extend([row_idx] * len(terms))
+        constraint_cols.extend(var_idx for var_idx, _value in terms)
+        constraint_values.extend(float(value) for _var_idx, value in terms)
         lower_bounds.append(float(lower))
         upper_bounds.append(float(upper))
         return True
@@ -2216,19 +2258,22 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
             np.inf, lower=0)
 
     def run_milp(coefficients, extra_rows=()):
-        rows = list(constraint_rows)
-        cols = list(constraint_cols)
-        values = list(constraint_values)
-        lower = list(lower_bounds)
-        upper = list(upper_bounds)
-        for terms, lo, hi in extra_rows:
-            row_idx = len(upper)
-            for var_idx, value in terms:
-                rows.append(row_idx)
-                cols.append(var_idx)
-                values.append(float(value))
-            lower.append(float(lo))
-            upper.append(float(hi))
+        if extra_rows:
+            rows = list(constraint_rows)
+            cols = list(constraint_cols)
+            values = list(constraint_values)
+            lower = list(lower_bounds)
+            upper = list(upper_bounds)
+            for terms, lo, hi in extra_rows:
+                row_idx = len(upper)
+                rows.extend([row_idx] * len(terms))
+                cols.extend(var_idx for var_idx, _value in terms)
+                values.extend(float(value) for _var_idx, value in terms)
+                lower.append(float(lo))
+                upper.append(float(hi))
+        else:
+            rows, cols, values = constraint_rows, constraint_cols, constraint_values
+            lower, upper = lower_bounds, upper_bounds
         matrix = coo_matrix(
             (values, (rows, cols)), shape=(len(upper), len(variables)))
         return milp(
@@ -2312,13 +2357,14 @@ def _solve_squad_assignment(candidates, required_positions, sort_mode,
     }
 
 
-def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None, designations=None):
-    """Build the objective-maximal XI + bench for one formation.
+def _prepare_squad_pool(df, filter_col=None, filter_val=None):
+    """Pool preparation shared by every formation of one build.
 
-    Every card is a candidate (no rating-first dedupe); the exact solver
-    enforces one card per player. Booster depth depends on the selected
-    23, so selection iterates to a fixed point and, if it cycles, keeps
-    the best squad encountered rather than the last one.
+    Physique metrics, numeric Height/Weight/Age, derived Squad
+    eligibility (Full only; Barcelona Partial+adjacent) and maximum
+    reachable booster ratings are formation-independent, so
+    find_best_formation_for_team prepares them once instead of
+    sixteen times.  Returns None for an empty filtered pool.
     """
     pool_df = add_physique_metrics(df.copy())
 
@@ -2351,14 +2397,33 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
     # stale session column cannot resurrect Partial for non-Barcelona.
     pool_df['Squad Secondary Positions'] = [
         ', '.join(squad_secondary_positions(row))
-        for _, row in pool_df.iterrows()
+        for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)
     ]
-
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
     if pool_df.empty:
-        return []
+        return None
+    # Search bound only: maximum reachable booster rating.  The
+    # fixed-point loop re-rates every squad at actual depth before
+    # comparing or returning it.
+    pool_df['_build_rating'] = [
+        float(_max_possible_booster_rating(row))
+        for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)]
+    return pool_df
 
+
+def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=None, filter_val=None, random_seed=None, designations=None, _prepared_pool=None):
+    """Build the objective-maximal XI + bench for one formation.
+
+    Every card is a candidate (no rating-first dedupe); the exact solver
+    enforces one card per player. Booster depth depends on the selected
+    23, so selection iterates to a fixed point and, if it cycles, keeps
+    the best squad encountered rather than the last one.
+    """
+    pool_df = (_prepared_pool.copy() if _prepared_pool is not None
+               else _prepare_squad_pool(df, filter_col, filter_val))
+    if pool_df is None or pool_df.empty:
+        return []
     required_positions = ALL_FORMATIONS.get(formation_name, [])
     if not required_positions:
         return []
@@ -2366,12 +2431,6 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             df, designations, sort_mode=sort_mode, filter_col=filter_col,
             filter_val=filter_val, required_positions=required_positions):
         return []
-
-    # Search bound only: maximum reachable booster rating.  The
-    # fixed-point loop below re-rates every squad at actual depth
-    # before comparing or returning it.
-    pool_df['_build_rating'] = pool_df.apply(
-        _max_possible_booster_rating, axis=1).astype(float)
 
     rng = random.Random(random_seed)
     pool_df['_random_score'] = [rng.random() for _ in range(len(pool_df))]
@@ -2569,7 +2628,7 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
         designations=designations)
 
 
-def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16, designations=None):
+def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16, designations=None, return_bounds=False):
     """Rank generated formations by objective, then balance.
 
     Stage 1 exact-solves the XI for every formation at maximum
@@ -2586,7 +2645,8 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
     if pool_df.empty:
-        return list(GENERATED_FORMATION_NAMES[:limit])
+        names = list(GENERATED_FORMATION_NAMES[:limit])
+        return (names, {}) if return_bounds else names
     pool_df = pool_df.reset_index(drop=True)
     for column, numeric in (('Height', 'Height_num'), ('Weight', 'Weight_num'),
                             ('Age', 'Age_num')):
@@ -2594,8 +2654,14 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
             pd.to_numeric(pool_df[column], errors='coerce').fillna(0)
             if column in pool_df.columns else 0.0
         )
-    max_ratings = pool_df.apply(
-        _max_possible_booster_rating, axis=1).to_numpy(dtype=float)
+    # Derived Squad eligibility once, so every formation's candidate
+    # list parses the same column instead of re-deriving familiarity.
+    pool_df['Squad Secondary Positions'] = [
+        ', '.join(squad_secondary_positions(row))
+        for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)]
+    max_ratings = np.array([
+        float(_max_possible_booster_rating(row))
+        for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)], dtype=float)
 
     if sort_mode == 'united_nations':
         candidates = _united_nations_candidates(
@@ -2649,7 +2715,7 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     ranked.sort(key=lambda item: rank_key(item, include_balance=False),
                 reverse=True)
     if not ranked:
-        return []
+        return ([], {}) if return_bounds else []
     best_tier = rank_key(ranked[0], include_balance=False)[:3]
     tied = [
         item for item in ranked
@@ -2665,7 +2731,47 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     ordered_names = [name for name, _solution in shortlisted]
     ordered_names.extend(
         name for name, _solution in ranked if name not in ordered_names)
-    return ordered_names[:limit]
+    ordered_names = ordered_names[:limit]
+    if not return_bounds:
+        return ordered_names
+    # Lexicographic upper bounds for find_best_formation_for_team's
+    # exact key, component by component: preselect missing is the
+    # exact minimum, its XI objective is solved at maximum reachable
+    # booster ratings, preference weight can only grow by the
+    # CF-primary-at-AMF term, balance is capped by its weight tables,
+    # and bench/XI-rating bounds are the best unconstrained subsets.
+    # A formation whose bound tuple cannot beat the incumbent key
+    # therefore cannot win, so skipping its auto-build is exact.
+    balance_ub = (
+        sum(sum(weights) for weights in BALANCE_COVERAGE_WEIGHTS.values())
+        * (1.0 + BALANCE_PRIMARY_FACTOR)
+        + sum(sum(weights)
+              for weights in BALANCE_BENCH_DEFENSIVE_WEIGHTS.values()))
+    bench_scores = sorted(
+        (float(cand.get('rating' if sort_mode == 'united_nations'
+                        else 'score', 0) or 0) for cand in candidates),
+        reverse=True)
+    bench_ub = sum(score for score in bench_scores[:12] if score > 0)
+    xi_rating_ub = sum(
+        float(value) for value in sorted(max_ratings, reverse=True)[:11]
+        if value > 0)
+    solution_by_name = dict(ranked)
+    bounds = {}
+    for formation_name in ordered_names:
+        solution = solution_by_name[formation_name]
+        xi_ub = float(solution.get(
+            'xi_total' if sort_mode == 'united_nations' else 'xi_score', 0))
+        bounds[formation_name] = (
+            -solution['missing'],
+            xi_ub,
+            -_formation_preference_weight(ALL_FORMATIONS[formation_name]),
+            balance_ub,
+            bench_ub,
+            xi_rating_ub,
+            11 * 100 + 23 if sort_mode == 'rating_desc' else 0,
+            11,
+        )
+    return ordered_names, bounds
 
 
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val, designations=None):
@@ -2682,11 +2788,21 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val, designat
     best_squad = []
     best_formation_name = ""
 
-    for form_name in _preselect_formation_candidates(
-            df, sort_mode, filter_col, filter_val, designations=designations):
+    formation_names, formation_bounds = _preselect_formation_candidates(
+        df, sort_mode, filter_col, filter_val, designations=designations,
+        return_bounds=True)
+    prepared_pool = _prepare_squad_pool(df, filter_col, filter_val)
+    for form_name in formation_names:
+        # Exact pruning: the bound tuple upper-bounds this formation's
+        # final key component by component (see preselect), and an
+        # equal key would keep the earlier incumbent anyway.
+        if (best_key is not None
+                and formation_bounds.get(form_name) is not None
+                and formation_bounds[form_name] <= best_key):
+            continue
         squad = auto_build_squad(
             df, form_name, sort_mode, filter_col, filter_val,
-            designations=designations)
+            designations=designations, _prepared_pool=prepared_pool)
         starters = [p for p in squad if p.get('Is_Starter', False)]
         valid_starters = [p for p in starters if p['Player'] != "---"]
         bench = [p for p in squad if not p.get('Is_Starter', False)

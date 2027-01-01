@@ -2,6 +2,7 @@
 """ef_data — split verbatim from app.py (2026-12-26 refactor).
 Code moved without behavior/UI/rules changes; see app.py for entry point.
 """
+import functools
 import json
 import re
 import time
@@ -29,6 +30,7 @@ EXACT_PEAK_LOGIC = True
 ACTUAL_SQUAD_DEPTH_LOGIC = True
 PHYSIQUE_SQUAD_LOGIC = True
 SECONDARY_FAMILIARITY_LOGIC = True
+SQUAD_PERFORMANCE_LOGIC = True
 
 # Derived physique metrics (reverse-engineered eFHUB/Amadeusz formulas;
 # see workspace/efhub-physics-formulas.md).  Player Model parameters are
@@ -77,6 +79,28 @@ def parse_position_list(raw):
     return out
 
 
+@functools.lru_cache(maxsize=4096)
+def _parse_build_json_cached(raw):
+    """Parsed Build JSON for READ-ONLY callers, cached by raw text.
+
+    Squad building asks booster/familiarity/physique questions about
+    the same 459 cards hundreds of times; re-parsing each card's
+    Build JSON per question dominated build time.  Callers that
+    mutate a build must use _parse_build_json (fresh dict) instead.
+    """
+    try:
+        parsed = json.loads(raw or '')
+    except Exception:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _build_json_readonly(raw):
+    if isinstance(raw, dict):
+        return raw
+    return _parse_build_json_cached(str(raw or ''))
+
+
 def _row_value(row, key, default=''):
     try:
         value = row.get(key, default)
@@ -87,6 +111,24 @@ def _row_value(row, key, default=''):
     return value
 
 
+@functools.lru_cache(maxsize=4096)
+def _card_familiarity_cached(primary, secondary_raw, build_raw):
+    build = _parse_build_json_cached(build_raw)
+    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+    if not primary:
+        primary = str(meta.get('position') or '').strip().upper()
+    full = parse_position_list(meta.get('fullPositions'))
+    partial = parse_position_list(meta.get('partialPositions'))
+    if not full:
+        full = parse_position_list(secondary_raw)
+        if primary and primary not in full:
+            full = [primary, *full]
+    elif primary and primary not in full:
+        full = [primary, *full]
+    partial = [pos for pos in partial if pos not in full]
+    return primary, tuple(full), tuple(partial)
+
+
 def card_familiarity_positions(row):
     """(primary, full, partial) from cardMeta, falling back to column U.
 
@@ -95,21 +137,25 @@ def card_familiarity_positions(row):
     partialPositions (when present) are still honoured.
     """
     primary = str(_row_value(row, 'Position', '') or '').strip().upper()
-    build = _parse_build_json(_row_value(row, 'Build', '')) \
-        if '_parse_build_json' in globals() else {}
-    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
-    if not primary:
-        primary = str(meta.get('position') or '').strip().upper()
-    full = parse_position_list(meta.get('fullPositions'))
-    partial = parse_position_list(meta.get('partialPositions'))
-    if not full:
-        full = parse_position_list(_row_value(row, 'Secondary Positions', ''))
-        if primary and primary not in full:
+    build_raw = _row_value(row, 'Build', '')
+    if isinstance(build_raw, dict):
+        # Unusual in-memory row: bypass the text-keyed cache.
+        meta = build_raw.get('cardMeta') if isinstance(build_raw.get('cardMeta'), dict) else {}
+        if not primary:
+            primary = str(meta.get('position') or '').strip().upper()
+        full = parse_position_list(meta.get('fullPositions'))
+        partial = parse_position_list(meta.get('partialPositions'))
+        if not full:
+            full = parse_position_list(_row_value(row, 'Secondary Positions', ''))
+            if primary and primary not in full:
+                full = [primary, *full]
+        elif primary and primary not in full:
             full = [primary, *full]
-    elif primary and primary not in full:
-        full = [primary, *full]
-    partial = [pos for pos in partial if pos not in full]
-    return primary, full, partial
+        return primary, full, [pos for pos in partial if pos not in full]
+    primary, full, partial = _card_familiarity_cached(
+        primary, str(_row_value(row, 'Secondary Positions', '') or ''),
+        str(build_raw or ''))
+    return primary, list(full), list(partial)
 
 
 def squad_secondary_positions(row):
@@ -256,26 +302,48 @@ def compute_physique_metrics(height, player_model, final_jump):
     return out
 
 
+@functools.lru_cache(maxsize=4096)
+def _physique_metrics_cached(height_raw, jump_raw, build_raw):
+    build = _parse_build_json_cached(build_raw)
+    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+    model = meta.get('playerModel') if isinstance(meta.get('playerModel'), dict) else {}
+    final_jump = jump_raw
+    if _physique_number(final_jump) is None:
+        finals = build.get('finalStats') if isinstance(build.get('finalStats'), dict) else {}
+        base = build.get('baseStats') if isinstance(build.get('baseStats'), dict) else {}
+        final_jump = finals.get('Jump', base.get('Jump'))
+    metrics = compute_physique_metrics(height_raw, model, final_jump)
+    return tuple(metrics[metric] for metric in PHYSIQUE_METRICS)
+
+
 def add_physique_metrics(df):
     """Derive physique metric columns from cached Player Model + F Jump."""
     if df is None or df.empty:
         return df
     out = df.copy()
-    values = {metric: [] for metric in PHYSIQUE_METRICS}
-    for _, row in out.iterrows():
-        build = _parse_build_json(row.get('Build', '')) if '_parse_build_json' in globals() else {}
-        meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
-        model = meta.get('playerModel') if isinstance(meta.get('playerModel'), dict) else {}
-        final_jump = row.get('F Jump')
-        if _physique_number(final_jump) is None:
-            finals = build.get('finalStats') if isinstance(build.get('finalStats'), dict) else {}
-            base = build.get('baseStats') if isinstance(build.get('baseStats'), dict) else {}
-            final_jump = finals.get('Jump', base.get('Jump'))
-        metrics = compute_physique_metrics(row.get('Height'), model, final_jump)
-        for metric in PHYSIQUE_METRICS:
-            values[metric].append(metrics[metric])
-    for metric in PHYSIQUE_METRICS:
-        out[metric] = pd.to_numeric(pd.Series(values[metric], index=out.index), errors='coerce')
+    heights = out['Height'].tolist() if 'Height' in out.columns else [''] * len(out)
+    jumps = out['F Jump'].tolist() if 'F Jump' in out.columns else [''] * len(out)
+    builds = out['Build'].tolist() if 'Build' in out.columns else [''] * len(out)
+    rows = [
+        _physique_metrics_cached(str(height or ''), str(jump or ''),
+                                 str(build or ''))
+        if not isinstance(build, dict) else tuple(
+            compute_physique_metrics(
+                height,
+                (build.get('cardMeta') or {}).get('playerModel')
+                if isinstance(build.get('cardMeta'), dict) else {},
+                jump if _physique_number(jump) is not None else
+                ((build.get('finalStats') or {}).get('Jump')
+                 if isinstance(build.get('finalStats'), dict) else None)
+                or ((build.get('baseStats') or {}).get('Jump')
+                    if isinstance(build.get('baseStats'), dict) else None),
+            )[metric] for metric in PHYSIQUE_METRICS)
+        for height, jump, build in zip(heights, jumps, builds)
+    ]
+    for idx, metric in enumerate(PHYSIQUE_METRICS):
+        out[metric] = pd.to_numeric(
+            pd.Series([row[idx] for row in rows], index=out.index),
+            errors='coerce')
     return out
 
 from ef_skills import (
@@ -708,18 +776,26 @@ def _normalize_booster_type(val: str) -> str:
     return 'None'
 
 
+@functools.lru_cache(maxsize=4096)
+def _is_total_package_cached(raw):
+    build = _parse_build_json_cached(raw)
+    if build:
+        return (build.get('specialBooster') == 'Total Package'
+                or build.get('specialBooster2') == 'Total Package')
+    return bool(re.search(
+        r'"specialBooster2?"\s*:\s*"Total Package"', raw))
+
+
 def _is_total_package(row) -> bool:
     """Total Package (Squad Link) card? Identified from saved Build JSON.
     User rule 2026-12-20: build/final stats count booster grade +1 only,
     but KEEP/SELL comparison rating keeps the +3 peak (e.g. Murilo 100
     normally, 103 in a Brazilian-league squad = Brazil nation top)."""
-    build = _parse_build_json(row.get('Build', ''))
-    if build:
-        return (build.get('specialBooster') == 'Total Package'
-                or build.get('specialBooster2') == 'Total Package')
-    raw = str(row.get('Build', '') or '')
-    return bool(re.search(
-        r'"specialBooster2?"\s*:\s*"Total Package"', raw))
+    raw = row.get('Build', '')
+    if isinstance(raw, dict):
+        return (raw.get('specialBooster') == 'Total Package'
+                or raw.get('specialBooster2') == 'Total Package')
+    return _is_total_package_cached(str(raw or ''))
 
 
 def _exact_peak_rating(row):
@@ -730,7 +806,7 @@ def _exact_peak_rating(row):
     the 2026-12-31 whole-collection recalculation and by
     _enrich_build_peak on every Add/Upgrade save.
     """
-    build = _parse_build_json(row.get('Build', ''))
+    build = _build_json_readonly(row.get('Build', ''))
     try:
         val = int(float(build.get('peakRating') or 0))
     except (TypeError, ValueError):
@@ -747,7 +823,7 @@ def _is_peak_booster_card(row) -> bool:
         return True
     if _normalize_booster_type(row.get('Booster Type', 'None')) == 'National':
         return True
-    build = _parse_build_json(row.get('Build', ''))
+    build = _build_json_readonly(row.get('Build', ''))
     return (build.get('peakKind') == 'squad_link'
             or bool(build.get('squadLinkBooster')))
 
@@ -763,6 +839,19 @@ def _peak_booster_rating(row):
     return val if val > 0 else int(row.get('Rating', 0) or 0)
 
 
+@functools.lru_cache(maxsize=4096)
+def _booster_depth_type_cached(booster_type_raw, build_raw):
+    if _is_total_package_cached(build_raw):
+        return 'League'
+    booster_type = _normalize_booster_type(booster_type_raw)
+    if booster_type != 'None':
+        return booster_type
+    build = _parse_build_json_cached(build_raw)
+    if build.get('peakKind') == 'squad_link' or build.get('squadLinkBooster'):
+        return 'National'
+    return 'None'
+
+
 def _booster_depth_type(row):
     """Which selected-23 count activates this card's squad booster.
 
@@ -772,14 +861,43 @@ def _booster_depth_type(row):
     None here: Squad Builder keeps their stored base rating and does
     not pretend the form peak is guaranteed.
     """
-    if _is_total_package(row):
-        return 'League'
-    booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
-    if booster_type != 'None':
-        return booster_type
-    if _is_peak_booster_card(row):
-        return 'National'
-    return 'None'
+    raw = row.get('Build', '')
+    if isinstance(raw, dict):
+        if _is_total_package(row):
+            return 'League'
+        booster_type = _normalize_booster_type(row.get('Booster Type', 'None'))
+        if booster_type != 'None':
+            return booster_type
+        return 'National' if _is_peak_booster_card(row) else 'None'
+    return _booster_depth_type_cached(
+        str(row.get('Booster Type', 'None') or 'None'), str(raw or ''))
+
+
+@functools.lru_cache(maxsize=8192)
+def _booster_tier_rating_cached(build_raw, depth, tier1, tier2, tier3, rating):
+    if _is_total_package_cached(build_raw):
+        tier_index = 0 if depth <= 13 else 1 if depth <= 19 else 2
+    else:
+        tier_index = 0 if depth <= 7 else 1 if depth <= 10 else 2
+    build = _parse_build_json_cached(build_raw)
+    tiers = build.get('tierRatings') or []
+    if len(tiers) == 3:
+        try:
+            val = int(float(tiers[tier_index] or 0))
+        except (TypeError, ValueError):
+            val = 0
+        if val > 0:
+            return val
+    try:
+        val = int(float((tier1, tier2, tier3)[tier_index] or 0))
+    except (TypeError, ValueError):
+        val = 0
+    if val > 0:
+        return val
+    try:
+        return int(float(rating or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _booster_tier_rating(row, depth):
@@ -795,30 +913,37 @@ def _booster_tier_rating(row, depth):
         depth = int(depth or 0)
     except (TypeError, ValueError):
         depth = 0
-    if _is_total_package(row):
-        tier_index = 0 if depth <= 13 else 1 if depth <= 19 else 2
-    else:
-        tier_index = 0 if depth <= 7 else 1 if depth <= 10 else 2
-    build = _parse_build_json(row.get('Build', ''))
-    tiers = build.get('tierRatings') or []
-    if len(tiers) == 3:
+    raw = row.get('Build', '')
+    if isinstance(raw, dict):
+        tier_index = (
+            (0 if depth <= 13 else 1 if depth <= 19 else 2)
+            if _is_total_package(row)
+            else (0 if depth <= 7 else 1 if depth <= 10 else 2))
+        tiers = raw.get('tierRatings') or []
+        if len(tiers) == 3:
+            try:
+                val = int(float(tiers[tier_index] or 0))
+            except (TypeError, ValueError):
+                val = 0
+            if val > 0:
+                return val
+        tier = ('1-7', '8-10', '11-23')[tier_index]
         try:
-            val = int(float(tiers[tier_index] or 0))
+            val = int(float(row.get(f'Booster Rating {tier}', 0) or 0))
         except (TypeError, ValueError):
             val = 0
         if val > 0:
             return val
-    tier = ('1-7', '8-10', '11-23')[tier_index]
-    try:
-        val = int(float(row.get(f'Booster Rating {tier}', 0) or 0))
-    except (TypeError, ValueError):
-        val = 0
-    if val > 0:
-        return val
-    try:
-        return int(float(row.get('Rating', 0) or 0))
-    except (TypeError, ValueError):
-        return 0
+        try:
+            return int(float(row.get('Rating', 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+    return _booster_tier_rating_cached(
+        str(raw or ''), depth,
+        str(row.get('Booster Rating 1-7', 0) or 0),
+        str(row.get('Booster Rating 8-10', 0) or 0),
+        str(row.get('Booster Rating 11-23', 0) or 0),
+        str(row.get('Rating', 0) or 0))
 
 
 def _actual_booster_rating(row, nation_depth, club_depth, league_depth):

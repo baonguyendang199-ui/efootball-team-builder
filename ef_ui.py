@@ -2295,7 +2295,7 @@ def render_tab_squad(df):
             'Nation', 'Club', 'League', 'Height', 'Weight', 'Age', 'Foot',
             'Weak Foot Usage', 'Weak Foot Accuracy', 'Skills', 'Booster Type',
             'Booster Rating 1-7', 'Booster Rating 8-10', 'Booster Rating 11-23',
-            'Epic_Priority', 'Player ID', 'Player URL',
+            'Epic_Priority', 'Player ID', 'Player URL', 'F Jump', 'Region',
         ) if c in df.columns]
         _data_fingerprint = int(pd.util.hash_pandas_object(
             df[_squad_cols].astype(str), index=False).sum())
@@ -2304,7 +2304,7 @@ def render_tab_squad(df):
             if lock_formation_enabled else None
         )
         _build_cache_key = (
-            'balanced-squad-familiarity-v2',
+            'balanced-squad-performance-v3',
             build_mode, filter_col, filter_val, sort_mode,
             random_by_category,
             (random_category[0], random_category[1])
@@ -2318,11 +2318,19 @@ def render_tab_squad(df):
                 for item in squad_designations)),
             _data_fingerprint,
         )
+        # Multi-entry cache: switching mode/filter and back reuses the
+        # earlier build instead of resolving every formation.  Keys
+        # carry the full data fingerprint + mode/filter/pins/seed, so
+        # a hit is the identical squad; capped LRU by insertion order.
         _build_cache = st.session_state.get('squad_build_cache')
+        if not isinstance(_build_cache, dict):
+            _build_cache = {}
+            st.session_state['squad_build_cache'] = _build_cache
         if designation_errors:
             found_name, best_squad = "", []
-        elif _build_cache and _build_cache[0] == _build_cache_key:
-            found_name, best_squad = _build_cache[1], _build_cache[2]
+        elif _build_cache_key in _build_cache:
+            found_name, best_squad = _build_cache.pop(_build_cache_key)
+            _build_cache[_build_cache_key] = (found_name, best_squad)
         else:
             if lock_formation_enabled:
                 found_name = locked_formation
@@ -2349,7 +2357,9 @@ def render_tab_squad(df):
                         df, sort_mode, filter_col, filter_val,
                         designations=squad_designations)
             
-            st.session_state['squad_build_cache'] = (_build_cache_key, found_name, best_squad)
+            _build_cache[_build_cache_key] = (found_name, best_squad)
+            while len(_build_cache) > 24:
+                _build_cache.pop(next(iter(_build_cache)))
         if not best_squad and not designation_errors:
             if squad_designations:
                 st.warning(
