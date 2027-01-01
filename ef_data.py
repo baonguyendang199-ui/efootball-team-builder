@@ -28,6 +28,7 @@ from ef_calculator import (
 EXACT_PEAK_LOGIC = True
 ACTUAL_SQUAD_DEPTH_LOGIC = True
 PHYSIQUE_SQUAD_LOGIC = True
+SECONDARY_FAMILIARITY_LOGIC = True
 
 # Derived physique metrics (reverse-engineered eFHUB/Amadeusz formulas;
 # see workspace/efhub-physics-formulas.md).  Player Model parameters are
@@ -42,6 +43,156 @@ PHYSIQUE_METRICS = (
     'Leg Coverage', 'Arm Coverage', 'Peak Jump Height',
     'Torso Collision Width', 'Leg-length Equivalent Height',
 )
+
+
+# Position familiarity is stored without conflating its two PESDB tiers:
+# column U "Secondary Positions" is Full Familiarity secondary only;
+# Build JSON cardMeta.fullPositions includes the primary, while
+# cardMeta.partialPositions is Partial only.  Build Squad derives a
+# separate eligibility set (see squad_secondary_positions): non-Barcelona
+# Full only; FC Barcelona Full + Partial + adjacent-to-primary.
+ADJACENT_POSITIONS = {
+    'LWF': ('CF', 'LMF', 'SS'), 'CF': ('SS', 'LWF', 'RWF'),
+    'RWF': ('CF', 'SS', 'RMF'),
+    'LMF': ('LWF', 'AMF', 'CMF', 'DMF', 'LB'),
+    'SS': ('CF', 'LWF', 'RWF', 'AMF'),
+    'RMF': ('RWF', 'DMF', 'CMF', 'AMF', 'RB'),
+    'AMF': ('SS', 'CMF', 'LMF', 'RMF'),
+    'CMF': ('AMF', 'DMF', 'RMF', 'LMF'),
+    'DMF': ('LMF', 'RMF', 'CMF', 'CB'),
+    'LB': ('CB', 'LMF'), 'CB': ('LB', 'RB', 'DMF'),
+    'RB': ('RMF', 'CB'), 'GK': (),
+}
+
+
+def parse_position_list(raw):
+    """Ordered unique valid position codes from a list or delimited text."""
+    values = raw if isinstance(raw, (list, tuple, set)) else re.split(
+        r'[,;/|]+', str(raw or ''))
+    out = []
+    for value in values:
+        pos = str(value or '').strip().upper()
+        if pos in EFConstants.POSITIONS and pos not in out:
+            out.append(pos)
+    return out
+
+
+def _row_value(row, key, default=''):
+    try:
+        value = row.get(key, default)
+    except AttributeError:
+        return default
+    if value is None or (isinstance(value, float) and value != value):
+        return default
+    return value
+
+
+def card_familiarity_positions(row):
+    """(primary, full, partial) from cardMeta, falling back to column U.
+
+    The fallback is deliberately Full-only: column U must never be
+    interpreted as Partial.  If cardMeta has no fullPositions yet, its
+    partialPositions (when present) are still honoured.
+    """
+    primary = str(_row_value(row, 'Position', '') or '').strip().upper()
+    build = _parse_build_json(_row_value(row, 'Build', '')) \
+        if '_parse_build_json' in globals() else {}
+    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+    if not primary:
+        primary = str(meta.get('position') or '').strip().upper()
+    full = parse_position_list(meta.get('fullPositions'))
+    partial = parse_position_list(meta.get('partialPositions'))
+    if not full:
+        full = parse_position_list(_row_value(row, 'Secondary Positions', ''))
+        if primary and primary not in full:
+            full = [primary, *full]
+    elif primary and primary not in full:
+        full = [primary, *full]
+    partial = [pos for pos in partial if pos not in full]
+    return primary, full, partial
+
+
+def squad_secondary_positions(row):
+    """Secondary positions Build Squad may use for this card.
+
+    Stored data stays Full/Partial separated.  Only FC Barcelona cards
+    expand eligibility to Partial plus positions adjacent to the
+    primary; every other club is Full secondary only.
+    """
+    primary, full, partial = card_familiarity_positions(row)
+    secondary = [pos for pos in full if pos != primary]
+    if str(_row_value(row, 'Club', '') or '').strip() == 'FC Barcelona':
+        for pos in [*partial, *ADJACENT_POSITIONS.get(primary, ())]:
+            if pos != primary and pos not in secondary:
+                secondary.append(pos)
+    return secondary
+
+
+def add_squad_secondary_positions(df):
+    """Derived, never persisted: Squad eligibility per card."""
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    out['Squad Secondary Positions'] = [
+        ', '.join(squad_secondary_positions(row))
+        for _, row in out.iterrows()
+    ]
+    return out
+
+
+def sync_build_familiarity(df, idx, build=None, secondary=None,
+                           primary=None, partial=None):
+    """Keep column U and cardMeta.full/partial in sync for one row.
+
+    ``secondary`` is an explicit Full-secondary edit (Add form); when it
+    is omitted, a build/cardMeta fullPositions list is authoritative.
+    Partial positions promoted to Full are removed from Partial.  A
+    changed familiarity set invalidates cached altStar, which depends
+    on selectable positions.
+    """
+    if df is None or idx not in df.index:
+        return build
+    if 'Secondary Positions' not in df.columns:
+        df['Secondary Positions'] = ''
+    if 'Build' not in df.columns:
+        df['Build'] = ''
+    primary = str(primary or _row_value(df.loc[idx], 'Position', '') or '').strip().upper()
+    old_build = _parse_build_json(df.at[idx, 'Build']) \
+        if '_parse_build_json' in globals() else {}
+    if not isinstance(build, dict):
+        build = old_build
+    meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
+    old_meta = old_build.get('cardMeta') if isinstance(old_build.get('cardMeta'), dict) else {}
+    old_full = parse_position_list(old_meta.get('fullPositions'))
+    old_partial = parse_position_list(old_meta.get('partialPositions'))
+    if secondary is not None:
+        full_secondary = [p for p in parse_position_list(secondary) if p != primary]
+        full = ([primary] if primary else []) + full_secondary
+    else:
+        full = parse_position_list(meta.get('fullPositions'))
+        if not full:
+            full = parse_position_list(df.at[idx, 'Secondary Positions'])
+            if primary and primary not in full:
+                full = [primary, *full]
+        elif primary and primary not in full:
+            full = [primary, *full]
+        full_secondary = [p for p in full if p != primary]
+    if partial is None:
+        partial = meta.get('partialPositions')
+        if partial is None:
+            partial = old_meta.get('partialPositions')
+    partial_list = [p for p in parse_position_list(partial) if p not in full]
+    meta = {**old_meta, **meta}
+    if primary:
+        meta['position'] = primary
+    meta['fullPositions'] = full
+    meta['partialPositions'] = partial_list
+    if old_full and (old_full != full or old_partial != partial_list):
+        meta.pop('altStar', None)
+    build['cardMeta'] = meta
+    df.at[idx, 'Secondary Positions'] = ', '.join(full_secondary)
+    return build
+
 
 
 def _physique_number(value):
@@ -240,6 +391,7 @@ def load_data_from_gsheet():
         df['National Booster'] = df['Booster Type'].apply(lambda t: t == 'National')
 
         df = add_physique_metrics(df)
+        df = add_squad_secondary_positions(df)
         df = apply_national_booster(df)
         df = apply_club_league_booster(df)
         df = calculate_top23_count(df)
@@ -273,6 +425,7 @@ def save_data_to_gsheet(df):
             'Torso Collision', 'Leg Length Based Height',
             'Leg Coverage', 'Arm Coverage', 'Peak Jump Height',
             'Torso Collision Width', 'Leg-length Equivalent Height',
+            'Squad Secondary Positions',
         ], errors='ignore').copy()
 
         
@@ -445,6 +598,7 @@ def _write_build_fields(df, idx, build):
             if key not in build and key in old_build:
                 build[key] = old_build[key]
         old_meta = old_build.get('cardMeta') if isinstance(old_build.get('cardMeta'), dict) else {}
+        sync_build_familiarity(df, idx, build)
         if isinstance(old_meta.get('playerModel'), dict) and old_meta['playerModel']:
             new_meta = build.get('cardMeta') if isinstance(build.get('cardMeta'), dict) else {}
             if not isinstance(new_meta.get('playerModel'), dict) or not new_meta['playerModel']:
@@ -529,6 +683,7 @@ def apply_base_cache(df, player_id, base_stats, card_meta):
                 and not merged_meta.get('playerModel')):
             merged_meta['playerModel'] = old_meta['playerModel']
         build['cardMeta'] = merged_meta
+    sync_build_familiarity(new_df, idx, build)
     new_df.at[idx, 'Build'] = json.dumps(build, ensure_ascii=False, separators=(',', ':'))
     return new_df, str(new_df.at[idx, 'Player'])
 
@@ -1513,84 +1668,59 @@ def extract_max_level_rating(player_url: str, card_type: str = None, base_html: 
         return 0
 
 
-def extract_secondary_positions(soup, main_position):
-    """Read the literal Secondary Positions field; do not guess from pitch class names."""
-    if str(main_position).strip().upper() == 'GK':
-        return ""
+def extract_familiarity_positions(soup, main_position=''):
+    """(full, partial, found) from PESDB pitch familiarity only.
 
-    def normalize_secondary_list(raw_value):
-        if not raw_value:
-            return ""
-        parts = re.split(r'[,/|]+', str(raw_value))
-        cleaned = []
-        seen = set()
-        main_upper = str(main_position).strip().upper()
-        valid_positions = set(EFConstants.POSITIONS)
-        for part in parts:
-            token = re.sub(r'\s+', ' ', part).strip()
-            if not token:
-                continue
-            token_upper = token.upper()
-            if token_upper not in valid_positions:
-                continue
-            if token_upper == main_upper:
-                continue
-            if token_upper not in seen:
-                seen.add(token_upper)
-                cleaned.append(token)
-        return ', '.join(cleaned)
+    The literal "Secondary Positions" text field is not a familiarity
+    tier: for a card whose only Full position is its primary (e.g.
+    Tagliafico LB Full, CB/LMF Partial) that text lists the Partial
+    positions, so using it as a fallback promotes Partial to Full.
+    ``found`` distinguishes "pitch present, no Full secondary" from
+    "no familiarity data on the page".
+    """
+    def zones(cls):
+        out = []
+        for zone in soup.select(f'.position-pitch-zone.{cls}'):
+            position_class = next(
+                (class_name for class_name in zone.get('class', [])
+                 if class_name.startswith('position-pitch-')
+                 and class_name != 'position-pitch-zone'),
+                '')
+            if position_class:
+                pos = position_class.removeprefix('position-pitch-').upper()
+                if pos in EFConstants.POSITIONS and pos not in out:
+                    out.append(pos)
+        return out
 
-    full_positions = []
-    for zone in soup.select('.position-pitch-zone.is-full'):
-        position_class = next(
-            (class_name for class_name in zone.get('class', [])
-             if class_name.startswith('position-pitch-')
-             and class_name != 'position-pitch-zone'),
-            ''
-        )
-        if position_class:
-            full_positions.append(position_class.removeprefix('position-pitch-').upper())
-    if full_positions:
-        result = normalize_secondary_list(', '.join(full_positions))
-        if result:
-            return result
-
+    full, partial = zones('is-full'), zones('is-partial')
+    if full or partial:
+        return full, partial, True
     pitch = soup.select_one('.position-pitch[aria-label]')
     if pitch:
         aria_label = pitch.get('aria-label', '')
-        full_match = re.search(
-            r'Full Familiarity:\s*(.*?)(?:\.\s*Partial Familiarity:|$)',
-            aria_label,
-            flags=re.IGNORECASE,
-        )
-        if full_match:
-            result = normalize_secondary_list(full_match.group(1))
-            if result:
-                return result
+        def grab(label):
+            match = re.search(
+                label + r' Familiarity:\s*(.*?)(?:\.\s*(?:Full|Partial) Familiarity:|$)',
+                aria_label, flags=re.IGNORECASE)
+            return parse_position_list(match.group(1)) if match else []
+        full, partial = grab('Full'), grab('Partial')
+        if full or partial:
+            return full, partial, True
+    return [], [], False
 
-    value = _extract_field_from_rows(soup, 'Secondary Positions', ['player details', 'positions'])
-    if value:
-        result = normalize_secondary_list(value)
-        if result:
-            return result
 
-    for label in soup.select('dt'):
-        key_text = re.sub(r'\s+', ' ', label.get_text(' ', strip=True)).strip().lower()
-        if 'secondary positions' in key_text:
-            next_node = label.find_next_sibling('dd')
-            if next_node:
-                value = re.sub(r'\s+', ' ', next_node.get_text(' ', strip=True)).strip()
-                result = normalize_secondary_list(value)
-                if result:
-                    return result
-            raw = re.sub(r'\s+', ' ', label.parent.get_text(' ', strip=True)).strip()
-            if 'secondary positions' in raw.lower():
-                val = raw.split('Secondary Positions', 1)[1].strip()
-                result = normalize_secondary_list(val)
-                if result:
-                    return result
+def extract_secondary_positions(soup, main_position):
+    """Full Familiarity secondary positions only (column U).
 
-    return ""
+    Returns '' when the pitch shows no Full secondary; never falls
+    back to the literal Secondary Positions text, which may list
+    Partial positions.
+    """
+    main_upper = str(main_position or '').strip().upper()
+    if main_upper == 'GK':
+        return ''
+    full, _partial, _found = extract_familiarity_positions(soup, main_upper)
+    return ', '.join(pos for pos in full if pos != main_upper)
 
 
 # ==================== eFHUB FALLBACK (PESDB missing) ====================
@@ -1711,14 +1841,17 @@ def parse_efhub_player(html: str, player_id: str) -> dict:
     if not nation:
         nation = next((n for n in _EFHUB_NATIONS if re.search(r'\b' + re.escape(n) + r'\b', text)), '')
     style = next((s for s in _EFHUB_STYLES if s.lower() in text.lower()), '')
-    secondary = ''
+    # eFHUB does not expose Full/Partial tiers on the public page.
+    # Positions found beside the style are therefore Partial/unknown,
+    # never promoted to Full secondary for Squad eligibility.
+    partial_positions = []
     if style:
         for _m in re.finditer(re.escape(style), text, flags=re.IGNORECASE):
             tail = text[_m.end():_m.end() + 40]
             found = re.findall(r'\b(GK|CB|LB|RB|DMF|CMF|LMF|RMF|AMF|LWF|RWF|SS|CF)\b', tail)
-            cand = ', '.join(dict.fromkeys(p for p in found if p != position))
+            cand = [p for p in dict.fromkeys(found) if p != position]
             if cand:
-                secondary = cand
+                partial_positions = cand
                 break
     skills = []
     for span in soup.select('span.truncate'):
@@ -1754,7 +1887,9 @@ def parse_efhub_player(html: str, player_id: str) -> dict:
         card_type = 'EPIC'
     return {
         'id': player_id, 'name': name, 'base_ovr': base_ovr, 'position': position,
-        'secondary': secondary, 'style': style, 'club': club, 'league': league,
+        'secondary': '',
+        'full_positions': [position] if position else [],
+        'partial_positions': partial_positions, 'style': style, 'club': club, 'league': league,
         'nation': nation, 'height': _field('Height'), 'weight': _field('Weight'),
         'age': _field('Age'), 'foot': _field('Foot', r'(Right|Left)'),
         'weak_usage': _field('Weak Foot Usage', r'(Almost Never|Rarely|Occasionally|Regularly)'),
@@ -1788,19 +1923,29 @@ def efhub_to_pesdb_html(p: dict) -> str:
     model_rows = ''.join(
         f'<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>'
         for k, v in (p.get('player_model') or {}).items())
+    _full = p.get('full_positions') or ([p['position']] if p.get('position') else [])
+    _partial = p.get('partial_positions') or []
+    _zones = ''.join(
+        f'<div class="position-pitch-zone position-pitch-{pos.lower()} is-full"></div>'
+        for pos in _full) + ''.join(
+        f'<div class="position-pitch-zone position-pitch-{pos.lower()} is-partial"></div>'
+        for pos in _partial)
+    _pitch = (f'<div class="position-pitch" aria-label="Full Familiarity: '
+              f'{esc(", ".join(_full))}. Partial Familiarity: '
+              f'{esc(", ".join(_partial))}.">{_zones}</div>')
     rows = ''.join(f'<tr><th>{k}</th><td>{esc(v)}</td></tr>' for k, v in [
         ('Player Name', p['name']), ('Team Name', p['club']), ('League', p['league']),
         ('Nationality', p['nation']), ('Height', p['height']), ('Weight', p['weight']),
         ('Age', p['age']), ('Stronger Foot', p['foot']),
         ('Weak Foot Usage', p['weak_usage']), ('Weak Foot Accuracy', p['weak_accuracy']),
         ('Form', p['form']), ('Injury Resistance', p['injury']),
-        ('Position', p['position']), ('Secondary Positions', p['secondary']),
+        ('Position', p['position']), ('Secondary Positions', ''),
         ('Card Type', p['card_type']), ('Max Overall', p['base_ovr']),
     ] if v)
     return (f'<html><head><title>{esc(p["name"])} - eFootball Player | pesdb.net</title>'
             f'<link rel="canonical" href="https://pesdb.net/efootball/players/x-{p["id"]}"></head><body>'
             f'<h1>{esc(p["name"])}</h1><section><h2>Player Details</h2><table>{rows}</table></section>'
-            f'{stat_spans}<input data-max-level value="{p["max_level"]}">'
+            f'{_pitch}{stat_spans}<input data-max-level value="{p["max_level"]}">'
             f'{booster_html}{craft_html}'
             f'<section><h2>Physique Parameters</h2><table>{model_rows}</table></section>'
             f'<section><h2>Player Skills</h2><div class="skill-chips">{skills_html}</div></section>'
@@ -1944,6 +2089,10 @@ def extract_full_player_info(player_url: str) -> dict:
                 if normalized_key == 'stronger foot':
                     info['Foot'] = value
 
+            _full_pos, _partial_pos, _fam_found = extract_familiarity_positions(
+                soup, info.get('Position', ''))
+            info['Full Positions'] = _full_pos
+            info['Partial Positions'] = _partial_pos
             info['Secondary Positions'] = extract_secondary_positions(soup, info.get('Position', ''))
             if _efhub_source:
                 _chips = [c.get_text(' ', strip=True) for c in soup.select('.skill-chips span')]

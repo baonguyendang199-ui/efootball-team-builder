@@ -13,6 +13,7 @@ from scipy.optimize import linear_sum_assignment
 
 from ef_data import (
     PHYSIQUE_METRICS,
+    squad_secondary_positions,
     _actual_booster_rating,
     _booster_depth_type,
     _is_peak_booster_card,
@@ -25,6 +26,7 @@ from ef_data import (
 ACTUAL_SQUAD_DEPTH_LOGIC = True
 BALANCED_SQUAD_LOGIC = True
 PHYSIQUE_SQUAD_LOGIC = True
+SECONDARY_FAMILIARITY_LOGIC = True
 
 PHYSIQUE_SORT_MODES = {
     'leg_coverage': 'Leg Coverage',
@@ -118,6 +120,28 @@ def _parse_secondary_positions(raw):
         if pos.strip()
     }
 
+
+def _squad_secondary_positions(data):
+    """Squad eligibility: Full only, except FC Barcelona expansion.
+
+    Prefer the derived column when present; otherwise derive from
+    Club + column U + Build cardMeta so mock/legacy rows follow the
+    same rule.  Stored Secondary Positions itself stays Full-only.
+    """
+    if data is None:
+        data = {}
+    try:
+        derived = data.get('Squad Secondary Positions', None)
+    except AttributeError:
+        derived = None
+    if derived is not None and str(derived).strip() != '':
+        return _parse_secondary_positions(derived)
+    # An empty derived value is meaningful for a non-Barcelona card
+    # with no Full secondary, but a Barcelona card still expands from
+    # Partial/adjacent, so only trust emptiness off Barcelona.
+    if derived is not None and str(data.get('Club', '') or '').strip() != 'FC Barcelona':
+        return set()
+    return set(squad_secondary_positions(data))
 
 
 def squad_card_key(row):
@@ -459,7 +483,7 @@ def _cf_primary_at_amf_weight(starters):
             data.get('Position') or player.get('Real_Position') or ''
         ).strip().upper()
         assigned = str(player.get('Position', '')).strip().upper()
-        secondary = _parse_secondary_positions(data.get('Secondary Positions', ''))
+        secondary = _squad_secondary_positions(data)
         if primary == 'CF' and assigned == 'AMF' and {'SS', 'AMF'} <= secondary:
             count += 1
     return count * CF_PRIMARY_AT_AMF_WEIGHT
@@ -579,8 +603,7 @@ def _squad_balance_score(squad):
             data.get('Position') or player.get('Real_Position')
             or player.get('Position', '')
         ).strip().upper()
-        eligible = {primary, *_parse_secondary_positions(
-            data.get('Secondary Positions', ''))}
+        eligible = {primary, *_squad_secondary_positions(data)}
         for position in eligible:
             if position in coverage:
                 coverage[position] += 1
@@ -1094,7 +1117,7 @@ def _prefer_higher_rated_strikers_at_cf(starters, required_positions, designatio
             data.get('Position') or player.get('Real_Position')
             or player.get('Position', '')
         ).strip().upper()
-        return primary, {primary, *_parse_secondary_positions(data.get('Secondary Positions', ''))}
+        return primary, {primary, *_squad_secondary_positions(data)}
 
     designated_positions = {}
     for player in players:
@@ -1192,7 +1215,7 @@ def prioritize_strongest_starting_xi(squad, required_positions, sort_mode='ratin
             data.get('Position') or player.get('Real_Position')
             or player.get('Position', '')
         ).strip().upper()
-        secondary = _parse_secondary_positions(data.get('Secondary Positions', ''))
+        secondary = _squad_secondary_positions(data)
         player_positions.append(primary)
         final_rating = float(player.get('Rating', 0) or 0)
         if sort_mode == 'random':
@@ -1297,7 +1320,7 @@ def _pool_eligible_positions(df, filter_col=None, filter_val=None):
     by_player = {}
     for _, row in pool_df.iterrows():
         positions = {str(row.get('Position', '')).strip().upper(),
-                     *_parse_secondary_positions(row.get('Secondary Positions', ''))}
+                     *_squad_secondary_positions(row)}
         by_player.setdefault(str(row.get('Player', '')).strip(), set()).update(positions)
     if len(by_player) < 23:
         return []
@@ -1369,7 +1392,7 @@ def is_formation_feasible(df, formation_name, filter_col=None, filter_val=None,
         if player in designated_players:
             continue
         positions = {str(row.get('Position', '')).strip().upper(),
-                     *_parse_secondary_positions(row.get('Secondary Positions', ''))}
+                     *_squad_secondary_positions(row)}
         by_player.setdefault(player, set()).update(positions)
     # A random pool does not need a full 23: XI feasibility is the
     # threshold, with bench/second-half swaps using whoever remains.
@@ -1413,8 +1436,7 @@ def _random_formation_pool(df, filter_col=None, filter_val=None,
         if not player or player in designated_players:
             continue
         positions = {str(row.get('Position', '') or '').strip().upper(),
-                     *_parse_secondary_positions(
-                         row.get('Secondary Positions', ''))}
+                     *_squad_secondary_positions(row)}
         by_player.setdefault(player, set()).update(positions)
     distinct_players = len(by_player) + len(designated_players)
     return list(by_player.values()), starter_pin_positions, distinct_players
@@ -1534,8 +1556,7 @@ def eligible_random_categories(df, designations=None, locked_formation=None):
                 if player in designated_players:
                     continue
                 positions = {primary,
-                             *_parse_secondary_positions(
-                                 row.get('Secondary Positions', ''))}
+                             *_squad_secondary_positions(row)}
                 by_player.setdefault(player, set()).update(positions)
             distinct_players = len(by_player) + len(designated_players)
             # XI is the floor, never an empty/near-empty pool.  The
@@ -1619,7 +1640,7 @@ def _plan_second_half(squad, required_positions, seed=None, swap_count=5, design
     def eligible_positions(player):
         data = player.get('Data', {}) or {}
         return {primary_position(player),
-                *_parse_secondary_positions(data.get('Secondary Positions', ''))}
+                *_squad_secondary_positions(data)}
 
     rng = random.Random(seed)
     normalized_designations = _normalize_designations(designations)
@@ -1746,7 +1767,7 @@ def _united_nations_candidates(pool_df, rating_values=None):
     for row_pos in range(len(pool_df)):
         row = pool_df.iloc[row_pos]
         primary = str(row.get('Position', '') or '').strip().upper()
-        secondary = _parse_secondary_positions(row.get('Secondary Positions', ''))
+        secondary = _squad_secondary_positions(row)
         try:
             epic_priority = int(float(row.get('Epic_Priority', 1) or 1))
         except (TypeError, ValueError):
@@ -2011,7 +2032,7 @@ def _squad_candidates(pool_df, sort_mode, rating_values=None):
     for row_pos in range(len(pool_df)):
         row = pool_df.iloc[row_pos]
         primary = str(row.get('Position', '') or '').strip().upper()
-        secondary = _parse_secondary_positions(row.get('Secondary Positions', ''))
+        secondary = _squad_secondary_positions(row)
         rating = (
             float(rating_values[row_pos]) if rating_values is not None
             else float(row.get('_build_rating', row.get('Rating', 0)) or 0)
@@ -2326,6 +2347,12 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
             pool_df['Secondary Positions'].fillna("").astype(str)
             .str.upper().str.strip()
         )
+    # Recompute derived Squad eligibility from stored Full/Partial so a
+    # stale session column cannot resurrect Partial for non-Barcelona.
+    pool_df['Squad Secondary Positions'] = [
+        ', '.join(squad_secondary_positions(row))
+        for _, row in pool_df.iterrows()
+    ]
 
     if filter_col and filter_val and filter_val != "(All)":
         pool_df = pool_df[pool_df[filter_col].astype(str) == filter_val]
@@ -3050,7 +3077,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
                 def _cb_pass_rank(_pl):
                     _data = _pl.get('Data', {}) or {}
                     _positions = {str(_data.get('Position', '')).strip().upper(),
-                                  *_parse_secondary_positions(_data.get('Secondary Positions', ''))}
+                                  *_squad_secondary_positions(_data)}
                     if 'DMF' in _positions:
                         return 2
                     if _positions & {'LB', 'RB'}:
@@ -3080,7 +3107,7 @@ def render_pitch_view(squad_list, formation_name="", sort_mode='rating_desc', se
         def _eligible_positions(_player):
             _data = _player.get('Data', {}) or {}
             _positions = {str(_data.get('Position', '')).strip().upper(),
-                          *_parse_secondary_positions(_data.get('Secondary Positions', ''))}
+                          *_squad_secondary_positions(_data)}
             _positions.discard('')
             if not _positions:
                 _positions = {str(_player.get('Position', '')).strip().upper()}

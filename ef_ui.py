@@ -45,6 +45,7 @@ from ef_data import (
     fetch_pesdb_raw_html,
     make_pesdb_player_image_url,
     save_data_to_gsheet,
+    sync_build_familiarity,
     target_clubs,
     target_leagues,
     target_nations,
@@ -74,6 +75,7 @@ from ef_squad import (
     _generated_formation_coords,
     _get_squad_total_boosted_rating,
     _parse_secondary_positions,
+    _squad_secondary_positions,
     auto_build_squad,
     choose_random_category,
     eligible_random_categories,
@@ -1989,10 +1991,11 @@ def render_tab_squad(df):
                     if random_by_category:
                         _category_cols = [c for c in (
                             'Player', 'Position', 'Secondary Positions',
+                            'Squad Secondary Positions', 'Build',
                             'Club', 'Nation', 'League', 'Region',
                             'Player ID', 'Player URL') if c in df.columns]
                         _category_cache_key = (
-                            'xi-feasible-v2',
+                            'xi-feasible-familiarity-v3',
                             int(pd.util.hash_pandas_object(
                                 df[_category_cols].astype(str),
                                 index=False).sum()),
@@ -2273,7 +2276,7 @@ def render_tab_squad(df):
                 eligible_counts = {}
                 for _, _row in check_df.iterrows():
                     for _pos in {str(_row.get('Position', '')).strip().upper(),
-                                 *_parse_secondary_positions(_row.get('Secondary Positions', ''))}:
+                                 *_squad_secondary_positions(_row)}:
                         eligible_counts[_pos] = eligible_counts.get(_pos, 0) + 1
                 missing_msg = []
                 if eligible_counts.get('GK', 0) == 0: missing_msg.append("Missing GK")
@@ -2287,7 +2290,8 @@ def render_tab_squad(df):
 
 
         _squad_cols = [c for c in (
-            'Player', 'Rating', 'Position', 'Secondary Positions', 'Player Type',
+            'Player', 'Rating', 'Position', 'Secondary Positions',
+            'Squad Secondary Positions', 'Build', 'Player Type',
             'Nation', 'Club', 'League', 'Height', 'Weight', 'Age', 'Foot',
             'Weak Foot Usage', 'Weak Foot Accuracy', 'Skills', 'Booster Type',
             'Booster Rating 1-7', 'Booster Rating 8-10', 'Booster Rating 11-23',
@@ -2300,7 +2304,7 @@ def render_tab_squad(df):
             if lock_formation_enabled else None
         )
         _build_cache_key = (
-            'balanced-squad-v1',
+            'balanced-squad-familiarity-v2',
             build_mode, filter_col, filter_val, sort_mode,
             random_by_category,
             (random_category[0], random_category[1])
@@ -3346,6 +3350,19 @@ def render_tab_add(df):
                         if isinstance(data.get('Player Model'), dict) and data['Player Model']:
                             _meta = _panel_build.get('cardMeta') if isinstance(_panel_build.get('cardMeta'), dict) else {}
                             _panel_build['cardMeta'] = {**_meta, 'playerModel': data['Player Model']}
+                        _meta = _panel_build.get('cardMeta') if isinstance(_panel_build.get('cardMeta'), dict) else {}
+                        _full_secondary = [p for p in _parse_secondary_positions(secondary_pos)
+                                           if p != str(position).strip().upper()]
+                        _panel_build['cardMeta'] = {
+                            **_meta,
+                            'position': str(position).strip().upper(),
+                            'fullPositions': [str(position).strip().upper(), *_full_secondary],
+                            'partialPositions': [
+                                p for p in (data.get('Partial Positions')
+                                            or _meta.get('partialPositions') or [])
+                                if p not in _full_secondary
+                                and p != str(position).strip().upper()],
+                        }
 
                 if not _payload:
                     st.divider()
@@ -3636,6 +3653,13 @@ def render_tab_add(df):
                                     new_df.at[old_idx, 'Is Bench'] = is_bench_val
                                 if isinstance(_panel_build, dict):
                                     _write_build_fields(new_df, old_idx, _panel_build)
+                                else:
+                                    _synced = sync_build_familiarity(
+                                        new_df, old_idx, secondary=secondary_pos,
+                                        primary=position,
+                                        partial=data.get('Partial Positions'))
+                                    new_df.at[old_idx, 'Build'] = json.dumps(
+                                        _synced, ensure_ascii=False, separators=(',', ':'))
                                 
                                 try:
                                     if save_data_to_gsheet(new_df):
@@ -3693,6 +3717,13 @@ def render_tab_add(df):
                                 new_df = pd.concat([new_df, pd.DataFrame([new_player])], ignore_index=True)
                                 if isinstance(_panel_build, dict):
                                     _write_build_fields(new_df, new_df.index[-1], _panel_build)
+                                else:
+                                    _synced = sync_build_familiarity(
+                                        new_df, new_df.index[-1], secondary=secondary_pos,
+                                        primary=position,
+                                        partial=data.get('Partial Positions'))
+                                    new_df.at[new_df.index[-1], 'Build'] = json.dumps(
+                                        _synced, ensure_ascii=False, separators=(',', ':'))
                                 
                                 try:
                                     if save_data_to_gsheet(new_df):
@@ -3745,6 +3776,13 @@ def render_tab_add(df):
                             new_df = pd.concat([df, pd.DataFrame([new_player])], ignore_index=True)
                             if isinstance(_panel_build, dict):
                                 _write_build_fields(new_df, new_df.index[-1], _panel_build)
+                            else:
+                                _synced = sync_build_familiarity(
+                                    new_df, new_df.index[-1], secondary=secondary_pos,
+                                    primary=position,
+                                    partial=data.get('Partial Positions'))
+                                new_df.at[new_df.index[-1], 'Build'] = json.dumps(
+                                    _synced, ensure_ascii=False, separators=(',', ':'))
 
                             try:
                                 if save_data_to_gsheet(new_df):
