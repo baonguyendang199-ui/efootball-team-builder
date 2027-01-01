@@ -32,6 +32,7 @@ SECONDARY_FAMILIARITY_LOGIC = True
 SQUAD_PERFORMANCE_LOGIC = True
 BARCA_EXTRA_POSITIONS_LOGIC = True
 SQUAD_EXCLUDED_POSITIONS_LOGIC = True
+SQUAD_HIERARCHY_LOGIC = True
 
 PHYSIQUE_SORT_MODES = {
     'leg_coverage': 'Leg Coverage',
@@ -488,6 +489,19 @@ def _max_possible_booster_rating(row):
     return max(values)
 
 
+def _min_possible_booster_rating(row):
+    """Lowest rating a card can have in any squad (rating_asc bound).
+
+    Rating-ascending objective is -rating, so its preselection upper
+    bound must be solved at minimum reachable ratings, not maximum:
+    squad-link cards sit at their first depth tier when selected
+    alone and every other card keeps its stored Rating.
+    """
+    if _booster_depth_type(row) != 'None':
+        return _booster_tier_rating(row, 1)
+    return _squad_numeric(row, 'Rating')
+
+
 def _position_assignment_bonus(primary, secondary_positions, required_position):
     """Sub-point assignment tie-break; never offsets a rating point.
 
@@ -558,8 +572,8 @@ def _formation_preference_weight(positions):
 
 
 # Team balance is a lexicographic tie-break AFTER the mode objective
-# (filled XI -> XI objective -> bench count/objective inside a
-# formation; formation preference remains above bench across shapes).  It is never a
+# (filled XI -> XI objective -> bench count/objective -> formation
+# preference -> balance, inside and across formations).  It is never a
 # penalty that can trade away rating/objective.  Coverage counts every
 # selected card that can play a position (primary or secondary), with
 # capped marginal weights: reaching the defensive targets
@@ -2668,17 +2682,19 @@ def auto_build_squad(df, formation_name, sort_mode='rating_desc', filter_col=Non
 
 
 def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit=16, designations=None, return_bounds=False):
-    """Rank generated formations by objective, then balance.
+    """Rank generated formations by the standing Squad hierarchy.
 
-    Stage 1 exact-solves the XI for every formation at maximum
-    reachable booster ratings (a search bound; final squads are
-    re-rated at actual depth).  The best 32 by completeness -> XI
-    objective -> formation preference are then re-solved XI + bench
-    with the balance stage and re-ranked completeness -> XI
-    objective -> formation preference -> balance -> bench objective.
-    This preserves the app's standing formation-preference tier
-    above bench total, while balance decides between equal-XI,
-    equal-preference shapes before bench total.
+    Stage 1 exact-solves the XI for every formation at objective
+    upper-bound booster ratings (maximum reachable, or minimum for
+    rating_asc; final squads are
+    re-rated at actual depth).  Every formation tied on completeness
+    and XI objective is then screened XI + bench objective-only, so a
+    shape cannot be discarded for formation preference or balance
+    before its bench total is known.  The leading screened shapes are
+    re-solved with the balance stage and re-ranked completeness ->
+    XI objective -> bench count/objective -> formation preference ->
+    balance.  Preference and balance therefore never trade away XI
+    or bench objective.
     """
     pool_df = add_physique_metrics(df.copy())
     if filter_col and filter_val and filter_val != "(All)":
@@ -2701,15 +2717,25 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     max_ratings = np.array([
         float(_max_possible_booster_rating(row))
         for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)], dtype=float)
+    # Objective upper-bound ratings: maximum reachable rating for
+    # every mode whose score rises with rating; minimum reachable
+    # rating for rating_asc, whose score is -rating.
+    bound_ratings = (
+        np.array([
+            float(_min_possible_booster_rating(row))
+            for row in _pool_records(pool_df, _CANDIDATE_COLUMNS)],
+            dtype=float)
+        if sort_mode == 'rating_asc' else max_ratings)
 
     if sort_mode == 'united_nations':
         candidates = _united_nations_candidates(
-            pool_df, rating_values=max_ratings)
+            pool_df, rating_values=bound_ratings)
 
-        def solve(formation_name, objective_only):
+        def solve(formation_name, objective_only, bench_slots=None):
             return _solve_united_nations_assignment(
                 candidates, ALL_FORMATIONS[formation_name],
-                bench_slots=0 if objective_only else 12,
+                bench_slots=(0 if objective_only else 12)
+                if bench_slots is None else bench_slots,
                 designations=designations, objective_only=objective_only)
 
         def rank_key(item, include_balance):
@@ -2719,18 +2745,19 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf'])
             return (
                 -solution['missing'], solution['xi_total'],
+                len(solution['bench']), solution['bench_total'],
                 -preference_weight,
                 solution.get('balance_score', 0.0) if include_balance else 0.0,
-                solution['bench_total'], solution['primary_bonus'],
-                formation_name)
+                solution['primary_bonus'], formation_name)
     else:
         candidates = _squad_candidates(
-            pool_df, sort_mode, rating_values=max_ratings)
+            pool_df, sort_mode, rating_values=bound_ratings)
 
-        def solve(formation_name, objective_only):
+        def solve(formation_name, objective_only, bench_slots=None):
             return _solve_squad_assignment(
                 candidates, ALL_FORMATIONS[formation_name], sort_mode,
-                bench_slots=0 if objective_only else 12,
+                bench_slots=(0 if objective_only else 12)
+                if bench_slots is None else bench_slots,
                 designations=designations,
                 objective_only=objective_only)
 
@@ -2741,10 +2768,11 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 + CF_PRIMARY_AT_AMF_WEIGHT * solution['cf_primary_at_amf'])
             return (
                 -solution['missing'], solution['xi_score'],
+                len(solution['bench']), solution['bench_score'],
                 -preference_weight,
                 solution.get('balance_score', 0.0) if include_balance else 0.0,
-                solution['bench_score'], solution['secondary_score'],
-                solution['primary_bonus'], formation_name)
+                solution['secondary_score'], solution['primary_bonus'],
+                formation_name)
 
     ranked = []
     for formation_name in GENERATED_FORMATION_NAMES:
@@ -2755,13 +2783,36 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
                 reverse=True)
     if not ranked:
         return ([], {}) if return_bounds else []
-    best_tier = rank_key(ranked[0], include_balance=False)[:3]
+    # Only completeness + XI objective define the tied tier.  Screen
+    # every tied shape with an objective-only XI + bench solve before
+    # preference/balance can eliminate it (POTW can tie far more than
+    # 32 shapes on XI objective alone).
+    best_tier = rank_key(ranked[0], include_balance=False)[:2]
     tied = [
         item for item in ranked
-        if rank_key(item, include_balance=False)[:3] == best_tier
-    ][:32]
-    shortlisted = []
+        if rank_key(item, include_balance=False)[:2] == best_tier
+    ]
+    screened = []
     for formation_name, _solution in tied:
+        solution = solve(formation_name, objective_only=True, bench_slots=12)
+        if solution is not None:
+            screened.append((formation_name, solution))
+    screened.sort(key=lambda item: rank_key(item, include_balance=False),
+                  reverse=True)
+    # Balance-solve the leading screened shapes.  Keep at least the
+    # old 32-shape working set, and never cut through a group tied on
+    # XI + bench + preference: balance is the next tier, so any member
+    # of that group could still enter the returned limit.
+    balance_cutoff = min(len(screened), max(limit, 32))
+    if screened and balance_cutoff < len(screened):
+        cutoff_tier = rank_key(
+            screened[balance_cutoff - 1], include_balance=False)[:5]
+        while (balance_cutoff < len(screened)
+               and rank_key(screened[balance_cutoff],
+                            include_balance=False)[:5] == cutoff_tier):
+            balance_cutoff += 1
+    shortlisted = []
+    for formation_name, _solution in screened[:balance_cutoff]:
         solution = solve(formation_name, objective_only=False)
         if solution is not None:
             shortlisted.append((formation_name, solution))
@@ -2774,13 +2825,16 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
     if not return_bounds:
         return ordered_names
     # Lexicographic upper bounds for find_best_formation_for_team's
-    # exact key, component by component: preselect missing is the
-    # exact minimum, its XI objective is solved at maximum reachable
-    # booster ratings, preference weight can only grow by the
-    # CF-primary-at-AMF term, balance is capped by its weight tables,
-    # and bench/XI-rating bounds are the best unconstrained subsets.
-    # A formation whose bound tuple cannot beat the incumbent key
-    # therefore cannot win, so skipping its auto-build is exact.
+    # exact key, in the same component order: preselect missing is
+    # the exact minimum, its XI objective is solved at maximum
+    # reachable booster ratings, a screened shape's bench objective
+    # is the exact maximum bench objective among squads attaining
+    # that XI bound (other shapes use the best unconstrained bench
+    # subset), preference weight can only grow by the
+    # CF-primary-at-AMF term, and balance is capped by its weight
+    # tables.  A formation whose bound tuple cannot beat the
+    # incumbent key therefore cannot win, so skipping its auto-build
+    # is exact.
     balance_ub = (
         sum(sum(weights) for weights in BALANCE_COVERAGE_WEIGHTS.values())
         * (1.0 + BALANCE_PRIMARY_FACTOR)
@@ -2795,17 +2849,26 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
         float(value) for value in sorted(max_ratings, reverse=True)[:11]
         if value > 0)
     solution_by_name = dict(ranked)
+    screened_by_name = dict(screened)
     bounds = {}
     for formation_name in ordered_names:
         solution = solution_by_name[formation_name]
         xi_ub = float(solution.get(
             'xi_total' if sort_mode == 'united_nations' else 'xi_score', 0))
+        screened_solution = screened_by_name.get(formation_name)
+        if screened_solution is None:
+            formation_bench_ub = bench_ub
+        else:
+            formation_bench_ub = float(screened_solution.get(
+                'bench_total' if sort_mode == 'united_nations'
+                else 'bench_score', 0))
         bounds[formation_name] = (
             -solution['missing'],
             xi_ub,
+            12,
+            formation_bench_ub,
             -_formation_preference_weight(ALL_FORMATIONS[formation_name]),
             balance_ub,
-            bench_ub,
             xi_rating_ub,
             11 * 100 + 23 if sort_mode == 'rating_desc' else 0,
             11,
@@ -2814,14 +2877,13 @@ def _preselect_formation_candidates(df, sort_mode, filter_col, filter_val, limit
 
 
 def find_best_formation_for_team(df, sort_mode, filter_col, filter_val, designations=None):
-    """Choose a formation by objective, balance, then preference.
+    """Choose a formation by the standing Squad hierarchy.
 
-    Order: completeness -> XI objective -> formation preference ->
-    capped team balance -> bench objective -> rating/Barcelona/
-    natural-position tie-breaks.  This preserves the standing
-    preference tier above bench total; balance decides between
-    equal-XI, equal-preference formations and, inside each formation,
-    between equal XI + bench objective squads.
+    Order: completeness -> XI objective -> bench count/objective ->
+    formation preference -> capped team balance -> rating/Barcelona/
+    natural-position tie-breaks.  Preference and balance therefore
+    decide only between formations whose XI and bench objectives are
+    already equal; neither can trade away squad objective.
     """
     best_key = None
     best_squad = []
@@ -2881,9 +2943,10 @@ def find_best_formation_for_team(df, sort_mode, filter_col, filter_val, designat
         key = (
             -missing_count,
             objective_total(valid_starters),
+            len(bench),
+            objective_total(bench),
             -preference_weight,
             _squad_balance_score(squad),
-            objective_total(bench),
             sum(float(final_ratings.get(id(p), 0) or 0) for p in valid_starters),
             barca_starters * 100 + barca_total
             if sort_mode == 'rating_desc' else 0,

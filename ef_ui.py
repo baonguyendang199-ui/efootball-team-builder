@@ -59,7 +59,7 @@ from ef_skills import (
 # See app.py: guard against Streamlit keeping a stale ef_squad module.
 import importlib as _importlib
 import ef_squad as _ef_squad_module
-if not hasattr(_ef_squad_module, "BARCA_EXTRA_POSITIONS_LOGIC"):
+if not hasattr(_ef_squad_module, "SQUAD_HIERARCHY_LOGIC"):
     _importlib.reload(_ef_squad_module)
 
 from ef_squad import (
@@ -2305,7 +2305,7 @@ def render_tab_squad(df):
             if lock_formation_enabled else None
         )
         _build_cache_key = (
-            'balanced-squad-excluded-positions-v5',
+            'squad-hierarchy-xi-bench-pref-balance-v6',
             build_mode, filter_col, filter_val, sort_mode,
             random_by_category,
             (random_category[0], random_category[1])
